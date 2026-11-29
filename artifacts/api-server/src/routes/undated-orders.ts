@@ -4,6 +4,7 @@
  *
  *   GET  /api/undated-orders                    the orders, and the days to pick from
  *   POST /api/undated-orders/:id/mark-fine      doesn't need sending; off the list
+ *   GET  /api/undated-orders/:id/email-preview?deliveryDate=  the email that would go, to read first
  *   POST /api/undated-orders/:id/delivery-date  { deliveryDate, emailCustomer } — dates it in
  *                                               Shopify, then emails the customer the day
  *                                               and a link to choose another
@@ -12,8 +13,8 @@
  */
 import { Router, type IRouter, type Request, type Response } from "express";
 import { z } from "zod";
-import { validate } from "../middleware/validate";
-import { listUndatedOrders, markUndatedOrderFine, setUndatedOrderDeliveryDate, UndatedOrderError } from "../lib/undated-orders";
+import { validate, validateQuery } from "../middleware/validate";
+import { listUndatedOrders, markUndatedOrderFine, previewUndatedOrderEmail, setUndatedOrderDeliveryDate, UndatedOrderError } from "../lib/undated-orders";
 import { recordWarningAction, userNameOf } from "../lib/warning-log";
 
 const router: IRouter = Router();
@@ -52,6 +53,21 @@ const deliveryDateBody = z.object({
   deliveryDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a delivery day."),
   /** False sets the date without emailing the customer (they've been told already, say). */
   emailCustomer: z.boolean().default(true),
+});
+
+const previewQuery = z.object({ deliveryDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a delivery day.") });
+
+router.get("/:id/email-preview", validateQuery(previewQuery), async (req: Request, res: Response) => {
+  const orderId = orderIdOf(req);
+  if (orderId == null) { res.status(400).json({ error: "That isn't an order." }); return; }
+  const { deliveryDate } = res.locals["query"] as z.infer<typeof previewQuery>;
+  try {
+    res.json(await previewUndatedOrderEmail(orderId, deliveryDate, await userNameOf(req.session.userId)));
+  } catch (err) {
+    if (err instanceof UndatedOrderError) { res.status(err.status).json({ error: err.message }); return; }
+    console.error("[undated-orders] email preview failed:", err);
+    res.status(502).json({ error: "Couldn't make the preview just now. Try again in a moment." });
+  }
 });
 
 router.post("/:id/delivery-date", validate(deliveryDateBody), async (req: Request, res: Response) => {

@@ -8,11 +8,16 @@
  * off the list for good. Wholesale and 8-pack orders stay on the wholesale
  * list above.
  * Rules: api-server lib/undated-orders-rules.ts.
+ *
+ * With "Email the customer" ticked, Set delivery date first opens the email
+ * to read (Graeme, 29 Nov 2026): Cancel changes nothing; "Send email and set"
+ * sets the day and sends it. Unticked, the day is set straight away.
  */
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, CalendarCheck, Check, Loader2 } from "lucide-react";
+import { AlertTriangle, CalendarCheck, Check, Loader2, Mail } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 const KEY = ["undated-orders"] as const;
@@ -91,6 +96,8 @@ export function UndatedOrdersBanner({ userRole }: { userRole?: string }) {
   const [noEmail, setNoEmail] = useState<Record<number, boolean>>({});
   // "Mark as fine" asks once more before it goes for good.
   const [confirming, setConfirming] = useState<number | null>(null);
+  // The email being read before it's sent.
+  const [preview, setPreview] = useState<{ order: UndatedOrder; deliveryDate: string } | null>(null);
 
   const done = () => qc.invalidateQueries({ queryKey: KEY });
   const fail = (e: Error) => toast({ title: "Not done", description: e.message, variant: "destructive" });
@@ -98,6 +105,7 @@ export function UndatedOrdersBanner({ userRole }: { userRole?: string }) {
     mutationFn: (v: { order: UndatedOrder; deliveryDate: string; emailCustomer: boolean }) =>
       post<{ email?: EmailResult }>(`${v.order.id}/delivery-date`, { deliveryDate: v.deliveryDate, emailCustomer: v.emailCustomer }),
     onSuccess: (r, v) => {
+      setPreview(null);
       if (r.email?.error) {
         // The date is set; only the email failed. Say so loudly — the
         // customer doesn't know their day yet.
@@ -182,7 +190,8 @@ export function UndatedOrdersBanner({ userRole }: { userRole?: string }) {
                 >
                   {data.deliveryDates.map(d => <option key={d} value={d}>{niceDay(d)}</option>)}
                 </select>
-                <button type="button" disabled={busy || !day} onClick={() => setDate.mutate({ order, deliveryDate: day, emailCustomer })}
+                <button type="button" disabled={busy || !day}
+                  onClick={() => (emailCustomer ? setPreview({ order, deliveryDate: day }) : setDate.mutate({ order, deliveryDate: day, emailCustomer: false }))}
                   className="h-11 px-4 rounded-xl bg-primary text-primary-foreground font-bold flex items-center gap-2 disabled:opacity-50">
                   {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <CalendarCheck className="w-4 h-4" />} Set delivery date
                 </button>
@@ -226,6 +235,84 @@ export function UndatedOrdersBanner({ userRole }: { userRole?: string }) {
           );
         })}
       </ul>
+      {preview && (
+        <EmailPreviewDialog
+          order={preview.order}
+          deliveryDate={preview.deliveryDate}
+          sending={setDate.isPending}
+          onCancel={() => { if (!setDate.isPending) setPreview(null); }}
+          onSend={() => setDate.mutate({ order: preview.order, deliveryDate: preview.deliveryDate, emailCustomer: true })}
+        />
+      )}
     </div>
+  );
+}
+
+interface EmailPreview {
+  name: string;
+  to: string | null;
+  willSend: boolean;
+  skipped: "no_address" | "day_they_chose" | null;
+  subject: string;
+  body: string;
+}
+
+/** The customer's email, to read before anything is set or sent. */
+function EmailPreviewDialog({ order, deliveryDate, sending, onCancel, onSend }: {
+  order: UndatedOrder; deliveryDate: string; sending: boolean; onCancel: () => void; onSend: () => void;
+}) {
+  const q = useQuery<EmailPreview>({
+    queryKey: ["undated-orders", "email-preview", order.id, deliveryDate],
+    queryFn: async () => {
+      const res = await fetch(`${BASE}/api/undated-orders/${order.id}/email-preview?deliveryDate=${deliveryDate}`, { credentials: "include" });
+      if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? `HTTP ${res.status}`);
+      return res.json();
+    },
+    staleTime: 0,
+    retry: 1,
+  });
+  return (
+    <Dialog open onOpenChange={open => { if (!open) onCancel(); }}>
+      <DialogContent className="w-[calc(100vw-2rem)] sm:max-w-2xl max-h-[92dvh] flex flex-col gap-3 rounded-2xl">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2 text-xl"><Mail className="w-5 h-5" /> Email for {order.name}</DialogTitle>
+          <DialogDescription>Read it through. Nothing is set or sent until you press Send.</DialogDescription>
+        </DialogHeader>
+        <div className="min-h-0 flex-1 overflow-y-auto space-y-3">
+          {q.isPending ? (
+            <p className="flex items-center gap-2 text-base text-muted-foreground"><Loader2 className="w-5 h-5 animate-spin" /> Writing the email…</p>
+          ) : q.isError ? (
+            <p className="text-base font-semibold text-destructive">{q.error.message}</p>
+          ) : (
+            <>
+              <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
+                <dt className="text-muted-foreground">To</dt><dd className="font-semibold break-all">{q.data.to ?? "no email address"}</dd>
+                <dt className="text-muted-foreground">Subject</dt><dd className="font-semibold">{q.data.subject}</dd>
+              </dl>
+              {!q.data.willSend && (
+                <p className="rounded-xl border-2 border-amber-500 bg-amber-50 dark:bg-amber-950/30 px-3 py-2 text-sm font-medium">
+                  {q.data.skipped === "day_they_chose"
+                    ? "This is the day the customer chose at checkout, so no email will go. The day will just be set."
+                    : "There's no email address on this order, so no email will go. The day will just be set."}
+                </p>
+              )}
+              <div className="rounded-xl border border-border bg-background px-4 py-3 text-base whitespace-pre-wrap break-words">{q.data.body}</div>
+              <p className="text-xs text-muted-foreground">The link to choose another day is made when the email is sent. A copy goes to Graeme.</p>
+            </>
+          )}
+        </div>
+        <div className="flex flex-wrap gap-2 pt-1">
+          <button type="button" onClick={onSend} disabled={sending || !q.isSuccess}
+            className="min-h-12 px-5 rounded-xl bg-primary text-primary-foreground text-base font-bold flex items-center gap-2 disabled:opacity-50">
+            {sending ? <Loader2 className="w-5 h-5 animate-spin" /> : <CalendarCheck className="w-5 h-5" />}
+            {q.data && !q.data.willSend ? `Set ${niceDay(deliveryDate)}` : `Send email and set ${niceDay(deliveryDate)}`}
+          </button>
+          <button type="button" onClick={onCancel} disabled={sending}
+            className="min-h-12 px-5 rounded-xl border-2 border-border bg-card text-base font-semibold disabled:opacity-50">
+            Cancel
+          </button>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }

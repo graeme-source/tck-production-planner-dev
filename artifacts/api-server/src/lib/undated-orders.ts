@@ -121,6 +121,49 @@ export interface UndatedOrderEmailResult {
   error: string | null;
 }
 
+type RescheduleOrder = NonNullable<Awaited<ReturnType<typeof getOrderForReschedule>>>;
+
+/** The email exactly as it's sent — one place, so the preview can't drift. */
+function composeEmail(order: RescheduleOrder, deliveryDate: string, senderName: string | null, link: string | null) {
+  return undatedOrderEmail({
+    customerFirstName: greetingNameOf({ first: order.customerFirstName, last: order.customerLastName, full: order.shippingName }, "there"),
+    senderFirstName: firstNameOf(senderName, "The Calzone Kitchen"),
+    orderName: order.name,
+    deliveryDate,
+    link,
+  });
+}
+
+/** Stands in for the choose-a-day link in a preview: the real one is only
+ *  made when the email goes, so a preview never creates a live link. */
+export const PREVIEW_LINK = "[a link to choose another day, made when the email is sent]";
+
+export interface UndatedOrderEmailPreview {
+  name: string;
+  to: string | null;
+  /** False when nothing would be sent (see skipped). */
+  willSend: boolean;
+  skipped: "no_address" | "day_they_chose" | null;
+  subject: string;
+  body: string;
+}
+
+/**
+ * The email a manager is about to send, for reading before it goes
+ * (Graeme, 29 Nov 2026: "I should be able to see a preview of the email so
+ * I can read through and check it"). Reads the order; changes nothing.
+ */
+export async function previewUndatedOrderEmail(
+  orderId: number, deliveryDate: string, senderName: string | null,
+): Promise<UndatedOrderEmailPreview> {
+  const order = await getOrderForReschedule(orderId);
+  if (!order) throw new UndatedOrderError(502, "Couldn't read that order from Shopify. Try again in a moment.");
+  const bookedDate = zapietDeliveryDate(order.noteAttributes);
+  const skipped = !order.email ? "no_address" : !customerNeedsTelling(bookedDate, deliveryDate) ? "day_they_chose" : null;
+  const message = composeEmail(order, deliveryDate, senderName, PREVIEW_LINK);
+  return { name: order.name, to: order.email, willSend: skipped == null, skipped, subject: message.subject, body: message.body };
+}
+
 /**
  * Give the order its delivery date, then tell the customer.
  *
@@ -166,13 +209,7 @@ export async function setUndatedOrderDeliveryDate(
         orderId: order.id, orderName: order.name, expiresAt: chooseDayLinkExpiry(deliveryDate), excludeWeekdays: [],
       });
       if (!link.url) console.warn(`[undated-orders] no choose-a-day link for ${order.name}: ${link.error}`);
-      const message = undatedOrderEmail({
-        customerFirstName: greetingNameOf({ first: order.customerFirstName, last: order.customerLastName, full: order.shippingName }, "there"),
-        senderFirstName: firstNameOf(opts.senderName, "The Calzone Kitchen"),
-        orderName: order.name,
-        deliveryDate,
-        link: link.url,
-      });
+      const message = composeEmail(order, deliveryDate, opts.senderName, link.url);
       // Copied to the founder, as every customer email about a delivery
       // date is: a copy in a real inbox is the only proof it went.
       await sendEmail({ to: order.email, bcc: [CUSTOMER_EMAIL_BCC], subject: message.subject, text: message.body, html: message.html });
