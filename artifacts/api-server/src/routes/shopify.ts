@@ -1,3 +1,4 @@
+import { monthForecast } from "@workspace/revenue-targets";
 import { Router } from "express";
 import { getOrdersByTag, getProducts, countProductsByTag, getOrdersByLondonDays, countOrdersByTag, getOnlineStoreConversion, type ShopifyOrder, type ProductCount } from "../services/shopify";
 import { db, recipesTable } from "@workspace/db";
@@ -260,7 +261,13 @@ router.get("/sales-summary", requireNumbers, async (req, res) => {
     // Days in the current calendar month
     const now = new Date();
     const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
-    const estimatedMonthlyRevenue = averageDailyRevenue * daysInMonth;
+    // Today counts at the finished days' average or better, not at its
+    // half-day so far (Graeme, 29 Nov 2026 — @workspace/revenue-targets
+    // monthForecast). The Numbers page adds today's hourly pace on top.
+    const includesToday = todayStr >= from && todayStr <= to;
+    const estimatedMonthlyRevenue = includesToday
+      ? monthForecast({ monthToDate: totalRevenue, todaySoFar: todayRevenue, dayCount, daysInMonth }).estimatedMonthlyRevenue
+      : averageDailyRevenue * daysInMonth;
 
     // AOV divides by PAID orders only — £0 resends/replacements count as
     // orders but not as baskets (lib/order-revenue.ts averageOrderValue).

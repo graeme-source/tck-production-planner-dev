@@ -376,3 +376,5 @@ export function paceAgainstTargets(input: PaceInput, minimum: number, stretch: n
     },
   };
 }
+
+export { monthForecast, type MonthForecast, type MonthForecastInput } from "./month-forecast";

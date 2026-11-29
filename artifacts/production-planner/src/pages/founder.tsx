@@ -8,6 +8,7 @@ import { FounderNav } from "@/components/founder-nav";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useRefreshSpin } from "@/hooks/use-refresh-spin";
 import { format, startOfMonth, getDaysInMonth, formatDistanceToNow } from "date-fns";
+import { monthForecast } from "@workspace/revenue-targets";
 import {
   TrendingUp,
   Calendar,
@@ -682,6 +683,18 @@ function FounderDashboard() {
   const { data: dayPace } = useDayPace();
   const hoursGone = londonHoursGone(today);
   const dayShare = (kpi: KpiId) => shareOfDayDone(dayPace?.[kpi], hoursGone);
+  // Month-end forecast: today counts at the bigger of the finished days'
+  // average and where today's pace says it will finish (the Today's Sales
+  // tile's forecast) — Graeme, 29 Nov 2026. One rule with the server
+  // (@workspace/revenue-targets monthForecast).
+  const monthEnd = monthSummary ? monthForecast({
+    monthToDate: monthSummary.totalRevenue,
+    todaySoFar: monthSummary.todayRevenue,
+    dayCount: monthSummary.dayCount,
+    daysInMonth: getDaysInMonth(today),
+    todayEnd: dayForecast(monthSummary.todayRevenue, dayShare("sales")),
+  }) : null;
+  const forecastMonth = monthEnd?.estimatedMonthlyRevenue;
   const todayWindow = useMemo(() => periodWindow("today", today), [todayStr]);
   const periodDays = (kpi: KpiId) => benchmarkDays(period, dayShare(kpi));
   const { data: periodTrendData } = useSalesTrend(from, to, null, !period.empty);
@@ -1122,7 +1135,7 @@ function FounderDashboard() {
             loading={monthLoading}
             error={!!monthError}
             trend={glanceToggle("monthToDate")}
-            grade={<KpiGradeStrip kpi="monthlySales" value={monthSummary?.estimatedMonthlyRevenue} forecast={monthSummary?.estimatedMonthlyRevenue} />}
+            grade={<KpiGradeStrip kpi="monthlySales" value={forecastMonth} forecast={forecastMonth} />}
             // Two columns wide: sales so far against the minimum and this
             // month's stretch, and the projected month-end against each.
             className="sm:col-span-2"
@@ -1130,7 +1143,7 @@ function FounderDashboard() {
               <TargetsProgress
                 compact
                 monthToDate={monthSummary.totalRevenue}
-                projected={monthSummary.estimatedMonthlyRevenue}
+                projected={forecastMonth ?? monthSummary.estimatedMonthlyRevenue}
               />
             ) : undefined}
           />
@@ -1186,11 +1199,13 @@ function FounderDashboard() {
             title="Forecast"
             className="sm:col-span-2"
             qualifier="Estimated monthly"
-            value={monthSummary ? formatGBP(monthSummary.estimatedMonthlyRevenue) : "—"}
-            sub={`Based on ${getDaysInMonth(today)}-day month`}
+            value={forecastMonth != null ? formatGBP(forecastMonth) : "—"}
+            sub={monthEnd
+              ? `${getDaysInMonth(today)}-day month · today counted as ${formatGBP(monthEnd.todayCountedAs)} (${monthEnd.todayBasis === "pace" ? "on today's pace" : monthEnd.todayBasis === "average" ? "the daily average" : "taken so far"})`
+              : `Based on ${getDaysInMonth(today)}-day month`}
             loading={monthLoading}
             error={!!monthError}
-            grade={<KpiGradeStrip kpi="monthlySales" value={monthSummary?.estimatedMonthlyRevenue} />}
+            grade={<KpiGradeStrip kpi="monthlySales" value={forecastMonth} />}
           />
         </div>
         {/* Advertising efficiency (Graeme, 2026-10-11): new-customer ROAS
@@ -1256,7 +1271,7 @@ function FounderDashboard() {
                 error={!!periodError}
                 trend={periodToggle("revenue", ["orders"])}
                 grade={period.id === "monthToDate"
-                  ? <KpiGradeStrip kpi="monthlySales" value={monthSummary?.estimatedMonthlyRevenue} forecast={monthSummary?.estimatedMonthlyRevenue} />
+                  ? <KpiGradeStrip kpi="monthlySales" value={forecastMonth} forecast={forecastMonth} />
                   : <KpiGradeStrip kpi="sales" value={periodSummary?.totalRevenue} days={periodDays("sales")} />}
               />
               {periodPanel(["revenue", "orders"])}
