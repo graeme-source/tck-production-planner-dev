@@ -263,6 +263,42 @@ export async function getCachedOrderSummaries(fromDate: string, toDate: string):
 }
 
 /**
+ * Every mirrored order with just what the month-revenue rule reads, bucketed
+ * by London month — for the bonus calculator's best-ever month. Refunds are
+ * slimmed to their successful refund transactions so ~30k orders stay cheap.
+ * Reads only what's already mirrored (no Shopify sync or backfill); the
+ * caller gets coverageStart to leave out a partly covered first month.
+ */
+export async function getCachedRevenueByMonth(): Promise<{
+  coverageStart: string | null;
+  rows: Array<{ id: number; month: string; total_price: string; cancelled_at: string | null; financial_status: string; refunds: ShopifyOrder["refunds"] }>;
+}> {
+  const state = await readState();
+  const res = await db.execute<{ id: string | number; month: string; total_price: string | null; cancelled_at: string | null; financial_status: string | null; refund_txns: unknown }>(sql`
+    SELECT id,
+           to_char(created_at AT TIME ZONE 'Europe/London', 'YYYY-MM') AS month,
+           payload->>'total_price' AS total_price,
+           payload->>'cancelled_at' AS cancelled_at,
+           payload->>'financial_status' AS financial_status,
+           jsonb_path_query_array(payload, '$.refunds[*].transactions[*] ? (@.kind == "refund" && @.status == "success")') AS refund_txns
+    FROM shopify_orders_cache
+  `);
+  return {
+    coverageStart: state.coverageStart,
+    rows: res.rows.map(r => ({
+      id: Number(r.id),
+      month: r.month,
+      total_price: r.total_price ?? "0",
+      cancelled_at: r.cancelled_at,
+      financial_status: r.financial_status ?? "",
+      refunds: (Array.isArray(r.refund_txns) && r.refund_txns.length > 0
+        ? [{ transactions: r.refund_txns }]
+        : []) as ShopifyOrder["refunds"],
+    })),
+  };
+}
+
+/**
  * Boot-time warm (fire and forget): pre-cover from the 1st of last month so
  * the first founder page load after a deploy doesn't pay the backfill.
  */

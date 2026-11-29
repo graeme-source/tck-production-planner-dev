@@ -20,7 +20,8 @@ import { sql } from "drizzle-orm";
 import { z } from "zod";
 import { addMonths, isMonthKey, monthOf, targetsForMonths } from "@workspace/revenue-targets";
 import { getOrdersByLondonDays } from "../services/shopify";
-import { monthDays, monthRevenue } from "../lib/bonus-month-revenue";
+import { bestMonthBefore, monthDays, monthlyRevenueTotals, monthRevenue } from "../lib/bonus-month-revenue";
+import { getCachedRevenueByMonth } from "../lib/orders-cache";
 import { qboProfitForMonth } from "../lib/finance/qbo-profit";
 import { requireFounder } from "../middleware/founder-access";
 import { requirePeopleUnlock } from "../middleware/people-unlock";
@@ -65,8 +66,30 @@ router.get("/scheme", async (_req: Request, res: Response) => {
     // the page can show which finished months still await their profit.
     entries: await readMonthEntries(months),
     qboProfits,
+    // The best finished month before each month — its bonus curve tops out
+    // there when that's below the stretch (Graeme, 29 Nov 2026).
+    bestMonths: await readBestMonths(months),
   });
 });
+
+// Monthly totals over the whole order history change only as refunds land,
+// so they're worked out at most every 15 minutes.
+let monthTotalsCache: { at: number; totals: Map<string, number>; coverageStart: string | null } | null = null;
+const MONTH_TOTALS_TTL_MS = 15 * 60_000;
+
+async function readBestMonths(months: readonly string[]): Promise<Record<string, { month: string; revenue: number } | null>> {
+  try {
+    if (!monthTotalsCache || Date.now() - monthTotalsCache.at > MONTH_TOTALS_TTL_MS) {
+      const { coverageStart, rows } = await getCachedRevenueByMonth();
+      monthTotalsCache = { at: Date.now(), totals: monthlyRevenueTotals(rows), coverageStart };
+    }
+    const { totals, coverageStart } = monthTotalsCache;
+    return Object.fromEntries(months.map(m => [m, bestMonthBefore(totals, m, coverageStart)]));
+  } catch (err) {
+    console.warn("[staff-bonus] best-ever month failed:", err instanceof Error ? err.message : err);
+    return Object.fromEntries(months.map(m => [m, null]));
+  }
+}
 
 // ── One month: revenue + profit, each with a typed figure on top ─────────
 //

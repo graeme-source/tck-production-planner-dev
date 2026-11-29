@@ -40,6 +40,19 @@ export const DEFAULT_BONUS_SCHEME: BonusScheme = {
   employerNiPct: 15,
 };
 
+/**
+ * Where the curve tops out (Graeme, 29 Nov 2026): the stretch target, or the
+ * best-ever month when that's lower — "the bonus structure the same up to the
+ * best-ever month, as if we set the stretch target to the best-ever month",
+ * so a big stretch target never makes a record month pay little. Above it,
+ * the usual extra per step up to the most it pays. A best month at or under
+ * the minimum changes nothing.
+ */
+export function curveTop(minimum: number, stretch: number, bestMonth: number | null | undefined): number {
+  if (bestMonth == null || !Number.isFinite(bestMonth)) return stretch;
+  return bestMonth > minimum && bestMonth < stretch ? Math.round(bestMonth) : stretch;
+}
+
 /** The bonus the revenue earns, before the profit check (whole pounds). */
 export function revenueBonus(revenue: number, minimum: number, stretch: number, s: BonusScheme): number {
   if (!(revenue >= minimum) || !(minimum > 0)) return 0;

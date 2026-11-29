@@ -26,7 +26,7 @@ import { PageHeader } from "@/components/page-header";
 import { SaveChip } from "@/components/save-chip";
 import { cn } from "@/lib/utils";
 import {
-  DEFAULT_BONUS_SCHEME, bonusFor, bonusLadder, bonusRevenue, monthsAwaitingProfit,
+  DEFAULT_BONUS_SCHEME, bonusFor, curveTop, bonusLadder, bonusRevenue, monthsAwaitingProfit,
   type BonusMonthEntry, type BonusScheme,
 } from "@/lib/staff-bonus";
 
@@ -40,7 +40,11 @@ interface SchemeResponse {
   months: Array<{ month: string; minimum: number; stretch: number | null }>;
   entries?: Record<string, BonusMonthEntry>;
   qboProfits?: Record<string, number | null>;
+  /** Best finished month before each month — the curve tops out there when it's below the stretch. */
+  bestMonths?: Record<string, BestMonth | null>;
 }
+
+interface BestMonth { month: string; revenue: number }
 
 /** GET /api/staff-bonus/month/:month. */
 interface MonthResponse {
@@ -118,7 +122,12 @@ function Loaded({ data }: { data: SchemeResponse }) {
 
   const min = Number(minimum) || 0;
   const str = Number(stretch) || min;
-  const ladder = useMemo(() => (min > 0 ? bonusLadder(min, str, scheme) : []), [min, str, scheme]);
+  // The curve tops out at the best-ever month when that's below the stretch
+  // (Graeme, 29 Nov 2026) — lib/staff-bonus.ts curveTop.
+  const best = data.bestMonths?.[month] ?? null;
+  const top = curveTop(min, str, best?.revenue);
+  const bestTop = best != null && top !== str ? best : null;
+  const ladder = useMemo(() => (min > 0 ? bonusLadder(min, top, scheme) : []), [min, top, scheme]);
 
   // ── Autosave the scheme ──────────────────────────────────────────────
   const save = useMutation({
@@ -166,7 +175,8 @@ function Loaded({ data }: { data: SchemeResponse }) {
           month={month}
           isFuture={month > data.thisMonth}
           min={min}
-          str={str}
+          top={top}
+          bestTop={bestTop}
           scheme={scheme}
           targets={(
             <>
@@ -174,6 +184,11 @@ function Loaded({ data }: { data: SchemeResponse }) {
                 <MoneyField label="Minimum target" value={minimum} onChange={setMinimum} />
                 <MoneyField label="Stretch target" value={stretch} onChange={setStretch} placeholder="Not set" />
               </div>
+              {bestTop && (
+                <p className="text-sm rounded-xl bg-primary/10 px-3 py-2">
+                  <strong>Best month so far: {monthLabel(bestTop.month)}, {gbp(bestTop.revenue)}.</strong> That's under the stretch, so the bonus reaches {gbp(scheme.atStretch)} there, then adds {gbp(scheme.perStep)} for every {gbp(scheme.step)} above it, up to {gbp(Math.max(scheme.maxBonus, scheme.atStretch))}.
+                </p>
+              )}
               {targetsChanged && (
                 <button type="button" onClick={() => pickMonth(month)} className="text-sm font-semibold text-primary inline-flex items-center gap-1.5">
                   <RotateCcw className="w-4 h-4" /> Back to {monthLabel(month)}'s targets
@@ -187,7 +202,7 @@ function Loaded({ data }: { data: SchemeResponse }) {
       {/* ── What it pays ── */}
       <section className="rounded-2xl border-2 border-border bg-card p-5 space-y-3">
         <h2 className="text-xl font-bold flex items-center gap-2"><TableProperties className="w-6 h-6 text-primary" /> What it pays</h2>
-        <p className="text-sm text-muted-foreground">For {gbp(min)} minimum and {gbp(str)} stretch. "Profit needed" is the profit for the bonus in full: the {scheme.profitFloorPct}% we keep plus the bonus.</p>
+        <p className="text-sm text-muted-foreground">For {gbp(min)} minimum and {gbp(str)} stretch{bestTop ? `, topping out at the best month so far (${gbp(bestTop.revenue)})` : ""}. "Profit needed" is the profit for the bonus in full: the {scheme.profitFloorPct}% we keep plus the bonus.</p>
         <div className="overflow-x-auto">
           <table className="w-full text-base">
             <thead>
@@ -199,8 +214,8 @@ function Loaded({ data }: { data: SchemeResponse }) {
             </thead>
             <tbody>
               {ladder.map(r => (
-                <tr key={r.revenue} className={cn("border-b border-border/50", r.revenue === str && "font-bold bg-primary/5")}>
-                  <td className="py-2 pr-3 tabular-nums">{gbp(r.revenue)}{r.revenue === min ? " (minimum)" : r.revenue === str ? " (stretch)" : ""}</td>
+                <tr key={r.revenue} className={cn("border-b border-border/50", r.revenue === top && "font-bold bg-primary/5")}>
+                  <td className="py-2 pr-3 tabular-nums">{gbp(r.revenue)}{r.revenue === min ? " (minimum)" : r.revenue === top ? (bestTop ? " (best month)" : " (stretch)") : r.revenue === str ? " (stretch)" : ""}</td>
                   <td className="py-2 px-3 tabular-nums text-right">{gbp(r.bonus)}</td>
                   <td className="py-2 pl-3 tabular-nums text-right">{gbp(r.profitNeeded)}</td>
                 </tr>
@@ -247,7 +262,7 @@ function Loaded({ data }: { data: SchemeResponse }) {
           </div>
         </div>
         <p className="text-sm text-muted-foreground">
-          Revenue is that month's sales after refunds. Profit leaves out capital spending and one-offs you choose to leave out. Under the minimum there's no bonus; it climbs from the minimum bonus to the stretch bonus, then adds the extra for every step above stretch up to the most it pays. It's never paid from profit below the share we always keep.
+          Revenue is that month's sales after refunds. Profit leaves out capital spending and one-offs you choose to leave out. Under the minimum there's no bonus; it climbs from the minimum bonus to the stretch bonus, then adds the extra for every step above stretch up to the most it pays. When the stretch is above our best month so far, the climb tops out at the best month instead, and the extra builds from there. It's never paid from profit below the share we always keep.
         </p>
       </section>
     </div>
@@ -256,8 +271,8 @@ function Loaded({ data }: { data: SchemeResponse }) {
 
 // ── One month: revenue + profit (QuickBooks or typed) + the bonus ──────────
 
-function MonthFigures({ month, isFuture, min, str, scheme, targets }: {
-  month: string; isFuture: boolean; min: number; str: number; scheme: BonusScheme; targets: ReactNode;
+function MonthFigures({ month, isFuture, min, top, bestTop, scheme, targets }: {
+  month: string; isFuture: boolean; min: number; top: number; bestTop: BestMonth | null; scheme: BonusScheme; targets: ReactNode;
 }) {
   const q = useQuery({
     queryKey: ["staff-bonus-month", month],
@@ -286,11 +301,11 @@ function MonthFigures({ month, isFuture, min, str, scheme, targets }: {
       </>
     );
   }
-  return <MonthLoaded data={q.data} isFuture={isFuture} min={min} str={str} scheme={scheme} targets={targets} />;
+  return <MonthLoaded data={q.data} isFuture={isFuture} min={min} top={top} bestTop={bestTop} scheme={scheme} targets={targets} />;
 }
 
-function MonthLoaded({ data, isFuture, min, str, scheme, targets }: {
-  data: MonthResponse; isFuture: boolean; min: number; str: number; scheme: BonusScheme; targets: ReactNode;
+function MonthLoaded({ data, isFuture, min, top, bestTop, scheme, targets }: {
+  data: MonthResponse; isFuture: boolean; min: number; top: number; bestTop: BestMonth | null; scheme: BonusScheme; targets: ReactNode;
 }) {
   const qc = useQueryClient();
   const month = data.month;
@@ -340,7 +355,7 @@ function MonthLoaded({ data, isFuture, min, str, scheme, targets }: {
       : data.qboError ? `${data.qboError}. Type the figure instead.`
         : data.revenue?.complete ? "QuickBooks has no figure yet. Type it instead."
           : "QuickBooks fills this once the month has finished, or type a figure.";
-  const result = rev != null && pro != null ? bonusFor({ revenue: rev, profit: pro, minimum: min, stretch: str }, scheme) : null;
+  const result = rev != null && pro != null ? bonusFor({ revenue: rev, profit: pro, minimum: min, stretch: top }, scheme) : null;
 
   return (
     <>
@@ -373,7 +388,7 @@ function MonthLoaded({ data, isFuture, min, str, scheme, targets }: {
           status={<SaveChip state={profitSave.state} error={profitSave.error} onRetry={() => void profitSave.flush()} />} />
       </div>
       {targets}
-      {result && rev != null ? <BonusResultCard result={result} rev={rev} min={min} str={str} scheme={scheme} /> : (
+      {result && rev != null ? <BonusResultCard result={result} rev={rev} min={min} top={top} bestTop={bestTop} scheme={scheme} /> : (
         <p className="text-base text-muted-foreground rounded-xl border-2 border-dashed border-border px-4 py-5">
           {rev == null ? "Type a revenue figure to try this month." : "Enter the month's net operating profit to see the bonus."}
         </p>
@@ -382,8 +397,8 @@ function MonthLoaded({ data, isFuture, min, str, scheme, targets }: {
   );
 }
 
-function BonusResultCard({ result, rev, min, str, scheme }: {
-  result: ReturnType<typeof bonusFor>; rev: number; min: number; str: number; scheme: BonusScheme;
+function BonusResultCard({ result, rev, min, top, bestTop, scheme }: {
+  result: ReturnType<typeof bonusFor>; rev: number; min: number; top: number; bestTop: BestMonth | null; scheme: BonusScheme;
 }) {
   return (
     <div className={cn("rounded-2xl border-2 p-5 space-y-3",
@@ -402,12 +417,12 @@ function BonusResultCard({ result, rev, min, str, scheme }: {
         <Stat label="Room above it" value={gbp(result.room)} />
         <Stat label={`Cost with ${scheme.employerNiPct}% NI`} value={gbp(result.cost)} />
       </div>
-      {rev >= min && str > min && (
+      {rev >= min && top > min && (
         <div>
           <div className="h-3 rounded-full bg-secondary overflow-hidden">
             <div className="h-full bg-primary" style={{ width: `${Math.round(result.progress * 100)}%` }} />
           </div>
-          <p className="text-xs text-muted-foreground mt-1">{Math.round(result.progress * 100)}% of the way from minimum to stretch</p>
+          <p className="text-xs text-muted-foreground mt-1">{Math.round(result.progress * 100)}% of the way from minimum to {bestTop ? `the best month so far (${monthLabel(bestTop.month, { short: true })})` : "stretch"}</p>
         </div>
       )}
     </div>

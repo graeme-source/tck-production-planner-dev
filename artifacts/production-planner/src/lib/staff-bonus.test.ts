@@ -64,3 +64,27 @@ describe("bonusLadder", () => {
     expect(l.at(-1)?.bonus).toBe(750);
   });
 });
+
+import { curveTop, DEFAULT_BONUS_SCHEME } from "./staff-bonus";
+
+describe("curve tops out at the best-ever month (Graeme, 29 Nov 2026)", () => {
+  it("uses the best month when it's between the minimum and the stretch", () => {
+    expect(curveTop(120000, 180000, 148021)).toBe(148021);
+  });
+  it("keeps the stretch when the best month is higher, missing or under the minimum", () => {
+    expect(curveTop(120000, 140000, 148021)).toBe(140000);
+    expect(curveTop(120000, 180000, null)).toBe(180000);
+    expect(curveTop(120000, 180000, 110000)).toBe(180000);
+  });
+  it("November 2026: £136,849 against a £148,021 best month pays £213, not £85", () => {
+    const top = curveTop(120000, 180000, 148021);
+    expect(bonusFor({ revenue: 136849, profit: 10000, minimum: 120000, stretch: top }, DEFAULT_BONUS_SCHEME).paid).toBe(213);
+    expect(bonusFor({ revenue: 136849, profit: 10000, minimum: 120000, stretch: 180000 }, DEFAULT_BONUS_SCHEME).paid).toBe(85);
+  });
+  it("beating the record keeps adding £50 per £5k above it", () => {
+    const top = curveTop(120000, 180000, 148021);
+    expect(revenueBonus(148021, 120000, top, DEFAULT_BONUS_SCHEME)).toBe(500);
+    expect(revenueBonus(158021, 120000, top, DEFAULT_BONUS_SCHEME)).toBe(600);
+    expect(revenueBonus(180000, 120000, top, DEFAULT_BONUS_SCHEME)).toBe(750);
+  });
+});

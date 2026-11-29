@@ -16,3 +16,35 @@ export function monthRevenue(orders: RevenueOrder[]): { total: number; orders: n
   const pence = counted.reduce((sum, o) => sum + Math.round(getNetRevenue(o) * 100), 0);
   return { total: pence / 100, orders: counted.length };
 }
+
+/**
+ * Best-ever month (Graeme, 29 Nov 2026): "when the stretch target is a lot
+ * more than our best-ever month, calculate it as if we set the stretch
+ * target to the best-ever month." The bonus curve tops out at the best
+ * FINISHED month before the one being worked out, so a month's bonus never
+ * moves because a later month broke the record. Months the orders mirror
+ * only partly covers (they start before coverageStart) are left out.
+ */
+export function monthlyRevenueTotals(rows: Array<RevenueOrder & { month: string }>): Map<string, number> {
+  const byMonth = new Map<string, RevenueOrder[]>();
+  for (const r of rows) {
+    const list = byMonth.get(r.month) ?? [];
+    list.push(r);
+    byMonth.set(r.month, list);
+  }
+  return new Map([...byMonth].map(([m, orders]) => [m, monthRevenue(orders).total]));
+}
+
+export function bestMonthBefore(
+  totals: ReadonlyMap<string, number>,
+  before: string,
+  coverageStart: string | null,
+): { month: string; revenue: number } | null {
+  let best: { month: string; revenue: number } | null = null;
+  for (const [month, revenue] of totals) {
+    if (month >= before) continue;
+    if (coverageStart != null && `${month}-01` < coverageStart) continue;
+    if (best == null || revenue > best.revenue) best = { month, revenue };
+  }
+  return best;
+}
