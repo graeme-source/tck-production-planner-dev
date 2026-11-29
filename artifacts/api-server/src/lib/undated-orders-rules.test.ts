@@ -53,6 +53,34 @@ describe("undatedOrders", () => {
 });
 
 describe("deliveryDayOptions", () => {
+  // Graeme, 29 Nov 2026: three orders were offered Tuesday 1 December, a
+  // Zapiet blackout day — set to it, they would never have been sent.
+  it("never offers a day blacked out on the checkout's delivery calendar", () => {
+    const calendar = {
+      disabledWeekdays: new Set([0, 1]), blockedDates: new Set(["2026-12-01"]), nonDispatchDates: new Set<string>(),
+    };
+    expect(deliveryDayOptions("2026-12-01", 4, calendar)).toEqual(["2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05"]);
+    expect(suggestedDeliveryDate(null, null, deliveryDayOptions("2026-12-01", 4, calendar))).toBe("2026-12-02");
+    // A day the customer booked that has since been blacked out isn't suggested either.
+    expect(suggestedDeliveryDate("2026-12-01", null, deliveryDayOptions("2026-12-01", 4, calendar))).toBe("2026-12-02");
+  });
+
+  it("leaves out our own closures, and the delivery day after one (nothing is despatched on it)", () => {
+    const calendar = {
+      disabledWeekdays: new Set([0, 1]), blockedDates: new Set<string>(), nonDispatchDates: new Set(["2026-12-03"]),
+    };
+    // Thu 3 Dec closed: no delivery that day, and none on Fri 4th (its despatch day is the 3rd).
+    expect(deliveryDayOptions("2026-12-01", 4, calendar)).toEqual(["2026-12-01", "2026-12-02", "2026-12-05", "2026-12-08"]);
+  });
+
+  it("offers only the open days when the checkout calendar is an allow-list", () => {
+    const calendar = {
+      disabledWeekdays: new Set<number>(), blockedDates: new Set<string>(), nonDispatchDates: new Set<string>(),
+      allowedDates: new Set(["2026-12-02", "2026-12-09"]),
+    };
+    expect(deliveryDayOptions("2026-12-01", 5, calendar)).toEqual(["2026-12-02", "2026-12-09"]);
+  });
+
   it("offers Tuesday to Saturday only, starting from the earliest day", () => {
     // Tue 24 Nov 2026 onwards: no Sunday 29th or Monday 30th.
     expect(deliveryDayOptions("2026-11-24", 7)).toEqual([

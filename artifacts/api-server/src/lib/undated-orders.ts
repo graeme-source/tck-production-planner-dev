@@ -16,6 +16,7 @@ import { londonDateString } from "./london-time";
 import { suggestDeliveryDateFromNote } from "./note-delivery-date";
 import { withDeliveryDate } from "./order-reschedule";
 import { earliestTagOnlyDeliveryDay } from "./production-cutoff";
+import { loadDeliveryCalendar } from "./next-delivery-calendar";
 import {
   deliveryDayOptions, suggestedDeliveryDate, tagsWithDeliveryDate, undatedOrders, withDismissed,
   type DismissedOrder, type UndatedOrder,
@@ -64,23 +65,30 @@ export interface UndatedOrderRow extends UndatedOrder {
 
 export interface UndatedOrdersPayload {
   orders: UndatedOrderRow[];
-  /** Delivery days that can still be despatched for, earliest first. */
+  /** Delivery days that can still be despatched for and are open on the
+   *  checkout's delivery calendar, earliest first. */
   deliveryDates: string[];
+  /** False when Zapiet's calendar couldn't be read, so its blackout days
+   *  couldn't be left out — the panel says so. */
+  blackoutsChecked: boolean;
 }
 
-function dateOptions(now: Date): string[] {
-  return deliveryDayOptions(earliestTagOnlyDeliveryDay(now), DATE_OPTIONS);
+/** The days an undated order can be given: still despatchable, and open on
+ *  the checkout's delivery calendar (Zapiet's blackouts plus our closures). */
+async function dateOptions(now: Date): Promise<{ dates: string[]; blackoutsChecked: boolean }> {
+  const { calendar, zapiet } = await loadDeliveryCalendar();
+  return { dates: deliveryDayOptions(earliestTagOnlyDeliveryDay(now), DATE_OPTIONS, calendar), blackoutsChecked: zapiet };
 }
 
 export async function listUndatedOrders(now: Date = new Date()): Promise<UndatedOrdersPayload> {
-  const [orders, dismissed] = await Promise.all([unfulfilledOrders(), readDismissed()]);
-  const deliveryDates = dateOptions(now);
+  const [orders, dismissed, options] = await Promise.all([unfulfilledOrders(), readDismissed(), dateOptions(now)]);
+  const deliveryDates = options.dates;
   const today = londonDateString(now);
   const rows = undatedOrders(orders, now, new Set(dismissed.map(d => d.id))).map(o => {
     const noteDate = suggestDeliveryDateFromNote(o.note, londonDateString(new Date(o.placedAt)), today)?.date ?? null;
     return { ...o, adminUrl: shopifyAdminOrderUrl(o.id), suggestedDate: suggestedDeliveryDate(o.bookedDate, noteDate, deliveryDates) };
   });
-  return { orders: rows, deliveryDates };
+  return { orders: rows, deliveryDates, blackoutsChecked: options.blackoutsChecked };
 }
 
 /** A manager is happy this one doesn't need sending: off the list for good.
@@ -100,8 +108,8 @@ export class UndatedOrderError extends Error {
  *  if the customer booked a different day at checkout that booking is moved
  *  to match, so the planner and the customer see the same date. */
 export async function setUndatedOrderDeliveryDate(orderId: number, deliveryDate: string, now: Date = new Date()): Promise<{ name: string; previousBookedDate: string | null }> {
-  if (!dateOptions(now).includes(deliveryDate)) {
-    throw new UndatedOrderError(400, "That day can't be delivered any more. Pick another day.");
+  if (!(await dateOptions(now)).dates.includes(deliveryDate)) {
+    throw new UndatedOrderError(400, "That day isn't open for deliveries (it has passed, or it's a blackout day). Pick another day.");
   }
   const order = await getOrderForReschedule(orderId);
   if (!order) throw new UndatedOrderError(502, "Couldn't read that order from Shopify. Try again in a moment.");

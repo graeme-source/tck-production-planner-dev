@@ -26,7 +26,7 @@ interface UndatedOrder {
   adminUrl: string;
   suggestedDate: string | null;
 }
-interface Payload { orders: UndatedOrder[]; deliveryDates: string[] }
+interface Payload { orders: UndatedOrder[]; deliveryDates: string[]; blackoutsChecked?: boolean }
 
 /** "Tue 24 Nov" for a YYYY-MM-DD day. */
 const niceDay = (day: string) =>
@@ -97,6 +97,11 @@ export function UndatedOrdersBanner({ userRole }: { userRole?: string }) {
         <p className="text-sm text-muted-foreground">
           Without a delivery date an order never reaches a packing list. Give it a day, or mark it as fine if it doesn't need sending.
         </p>
+        {data.blackoutsChecked === false && (
+          <p className="mt-1 text-sm font-medium text-amber-900 dark:text-amber-100">
+            The website's delivery calendar couldn't be read just now, so blackout days aren't left out of the list. Check the day is open on the website before you set it.
+          </p>
+        )}
       </div>
       <ul className="space-y-3">
         {data.orders.map(order => {

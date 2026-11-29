@@ -19,6 +19,7 @@ import { isEightPackLine } from "./eight-pack-bags";
 import { isDeliveryDay } from "./production-cutoff";
 import { addDaysToDateString } from "./london-time";
 import { firstDateTag, hasWholesaleTag } from "./wholesale-order-tags";
+import { isOpenDeliveryDate, type DeliveryCalendar } from "./next-delivery-after-weekend";
 
 /** The date tag takes a few minutes to arrive, so younger orders are left alone. */
 export const MIN_AGE_MINUTES = 10;
@@ -75,12 +76,18 @@ export function undatedOrders(orders: UndatedCheckOrder[], now: Date, dismissed:
 }
 
 /** The next `count` delivery days (Tue–Sat) from `earliest`, which is
- *  itself the first one that can still be despatched for. */
-export function deliveryDayOptions(earliest: string, count: number): string[] {
+ *  itself the first one that can still be despatched for. With `calendar`
+ *  (the checkout's Zapiet calendar plus our closures, the same one the
+ *  reschedule pop-up and the Friday dispatch check use) blackout days are
+ *  left out, so one can never be offered or picked (Graeme, 29 Nov 2026:
+ *  it suggested Tuesday 1 December, a blackout — an order set to a blackout
+ *  day doesn't get sent). */
+export function deliveryDayOptions(earliest: string, count: number, calendar: DeliveryCalendar | null = null): string[] {
   const out: string[] = [];
   let d = earliest;
-  for (let guard = 0; out.length < count && guard < count * 3 + 14; guard++) {
-    if (isDeliveryDay(d)) out.push(d);
+  // Far enough to get past a long shutdown (Christmas) and still fill the list.
+  for (let guard = 0; out.length < count && guard < count * 3 + 42; guard++) {
+    if (isDeliveryDay(d) && (!calendar || isOpenDeliveryDate(d, calendar))) out.push(d);
     d = addDaysToDateString(d, 1);
   }
   return out;
