@@ -11,7 +11,7 @@
  */
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, CalendarCheck, Check, ExternalLink, Loader2 } from "lucide-react";
+import { AlertTriangle, CalendarCheck, Check, Loader2 } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
@@ -156,12 +156,13 @@ export function UndatedOrdersBanner({ userRole }: { userRole?: string }) {
           return (
             <li key={order.id} className="rounded-xl border border-border bg-card p-3 space-y-2">
               <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-                <b className="text-base">{order.name}</b>
+                {/* The order number is the link to the order in Shopify (Graeme, 29 Nov 2026). */}
+                <a href={order.adminUrl} target="_blank" rel="noreferrer" title="Open this order in Shopify"
+                  className="text-base font-bold text-primary underline underline-offset-2">
+                  {order.name}
+                </a>
                 {order.customer && <span>{order.customer}</span>}
                 <span className="text-sm text-muted-foreground">placed {placedWhen(order.placedAt)}</span>
-                <a href={order.adminUrl} target="_blank" rel="noreferrer" className="ml-auto inline-flex items-center gap-1 text-sm font-medium text-primary underline">
-                  Open in Shopify <ExternalLink className="w-3.5 h-3.5" />
-                </a>
               </div>
               <p className="text-sm">
                 {order.items.map(i => `${i.quantity} × ${i.title}${i.variant ? ` (${i.variant})` : ""}`).join(", ")}
