@@ -11,6 +11,11 @@
  * a delivery date here (the date tag is written to Shopify for them) or
  * marks it as fine (a test order, say), which takes it off the list for good.
  *
+ * Giving it a date also emails the customer, unless the manager unticks it
+ * (Graeme, 29 Nov 2026): the day it's booked for, and the website
+ * assistant's "choose a delivery day" link so they can pick another —
+ * the same link and the same date writes as the reschedule pop-up.
+ *
  * Wholesale and 8-pack orders are left out: they wait on the dashboard's
  * own wholesale list until someone processes them, which adds their date.
  */
@@ -20,6 +25,7 @@ import { isDeliveryDay } from "./production-cutoff";
 import { addDaysToDateString } from "./london-time";
 import { firstDateTag, hasWholesaleTag } from "./wholesale-order-tags";
 import { isOpenDeliveryDate, type DeliveryCalendar } from "./next-delivery-after-weekend";
+import { friendlyDate, plainEmailHtml } from "./order-reschedule";
 
 /** The date tag takes a few minutes to arrive, so younger orders are left alone. */
 export const MIN_AGE_MINUTES = 10;
@@ -32,7 +38,9 @@ export interface UndatedCheckOrder {
   tags?: string | null;
   created_at: string;
   note?: string | null;
-  customer?: { first_name?: string | null; last_name?: string | null } | null;
+  email?: string | null;
+  contact_email?: string | null;
+  customer?: { first_name?: string | null; last_name?: string | null; email?: string | null } | null;
   note_attributes?: Array<{ name?: string | null; value?: string | null }> | null;
   line_items?: Array<{ title?: string | null; variant_title?: string | null; quantity?: number | null }> | null;
 }
@@ -45,6 +53,8 @@ export interface UndatedOrder {
   /** The day the customer booked at checkout (Zapiet), if they did. */
   bookedDate: string | null;
   note: string | null;
+  /** Whether there's an address to email about the delivery day. */
+  hasEmail: boolean;
   items: Array<{ title: string; variant: string | null; quantity: number }>;
 }
 
@@ -69,6 +79,7 @@ export function undatedOrders(orders: UndatedCheckOrder[], now: Date, dismissed:
       placedAt: o.created_at,
       bookedDate: zapietDeliveryDate(o.note_attributes),
       note: o.note?.trim() || null,
+      hasEmail: !!(o.email ?? o.contact_email ?? o.customer?.email),
       items: lines.map(li => ({ title: li.title ?? "Item", variant: li.variant_title ?? null, quantity: li.quantity ?? 1 })),
     });
   }
@@ -107,6 +118,44 @@ export function tagsWithDeliveryDate(currentTags: string | null | undefined, del
   if (firstDateTag(currentTags) != null) return null;
   const tags = (currentTags ?? "").split(",").map(t => t.trim()).filter(Boolean);
   return [...tags, deliveryDate].join(", ");
+}
+
+/** Whether the customer needs telling about the day. Not when it's the day
+ *  they chose themselves at checkout: nothing has changed for them. */
+export function customerNeedsTelling(bookedDate: string | null, deliveryDate: string): boolean {
+  return bookedDate !== deliveryDate;
+}
+
+/**
+ * The email a customer gets when their order is given a delivery day here.
+ * With the assistant's "choose a delivery day" link they pick another day
+ * themselves; without one (the assistant didn't answer) they're asked to
+ * reply instead. Only the names, the order number, the date and the link
+ * are substituted — edit the wording in place.
+ */
+export function undatedOrderEmail(opts: {
+  customerFirstName: string; senderFirstName: string; orderName: string; deliveryDate: string; link?: string | null;
+}): { subject: string; body: string; html: string } {
+  const change = opts.link
+    ? `If that day doesn't suit you, you can choose a different day here — it only takes a minute:
+
+${opts.link}`
+    : `If that day doesn't suit you, please reply to this email with the day you'd prefer and we'll change it for you.`;
+  const body = `Hi ${opts.customerFirstName}
+
+Thank you for your order ${opts.orderName}. A delivery day wasn't saved with it when it was placed, so I've booked it in for delivery on ${friendlyDate(opts.deliveryDate)}.
+
+${change}
+
+Apologies for any confusion, and please let us know if you have any questions.
+
+Kind regards
+${opts.senderFirstName}`;
+  return {
+    subject: `Your Calzone Kitchen order ${opts.orderName} — your delivery day`,
+    body,
+    html: plainEmailHtml(body),
+  };
 }
 
 export interface DismissedOrder {

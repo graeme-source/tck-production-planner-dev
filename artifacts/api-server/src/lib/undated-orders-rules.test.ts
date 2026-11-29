@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { deliveryDayOptions, suggestedDeliveryDate, tagsWithDeliveryDate, undatedOrders, withDismissed } from "./undated-orders-rules";
+import {
+  customerNeedsTelling, deliveryDayOptions, suggestedDeliveryDate, tagsWithDeliveryDate, undatedOrderEmail, undatedOrders, withDismissed,
+} from "./undated-orders-rules";
 
 const now = new Date("2026-11-23T14:30:00Z");
 const line = (title = "Chicken & Chorizo", variant = "2 Pack") => ({ title, variant_title: variant, quantity: 1 });
@@ -12,7 +14,7 @@ const none = new Set<number>();
 describe("undatedOrders", () => {
   it("lists an order with no delivery date and no waiting tag", () => {
     expect(undatedOrders([order(1, "Small Box")], now, none)).toEqual([{
-      id: 1, name: "#1", customer: "Dennis Hunter", placedAt: "2026-11-23T11:52:00Z", bookedDate: null, note: null,
+      id: 1, name: "#1", customer: "Dennis Hunter", placedAt: "2026-11-23T11:52:00Z", bookedDate: null, note: null, hasEmail: false,
       items: [{ title: "Chicken & Chorizo", variant: "2 Pack", quantity: 1 }],
     }]);
   });
@@ -49,6 +51,41 @@ describe("undatedOrders", () => {
     const result = undatedOrders([order(1, "Small Box"), booked], now, none);
     expect(result.map(o => o.id)).toEqual([2, 1]);
     expect(result[0].bookedDate).toBe("2026-11-26");
+  });
+});
+
+describe("telling the customer", () => {
+  it("knows whether there is an address to email", () => {
+    const withEmail = order(1, "Small Box", "2026-11-23T11:52:00Z", { email: "dennis@example.com" });
+    const viaCustomer = order(2, "Small Box", "2026-11-23T11:53:00Z", { customer: { first_name: "A", last_name: "B", email: "a@example.com" } });
+    expect(undatedOrders([withEmail, viaCustomer, order(3, "Small Box", "2026-11-23T11:54:00Z")], now, none).map(o => o.hasEmail)).toEqual([true, true, false]);
+  });
+
+  it("doesn't email when the day set is the one the customer chose at checkout", () => {
+    expect(customerNeedsTelling("2026-12-02", "2026-12-02")).toBe(false);
+    expect(customerNeedsTelling("2026-12-01", "2026-12-02")).toBe(true);
+    expect(customerNeedsTelling(null, "2026-12-02")).toBe(true);
+  });
+
+  it("says which day it's booked for and gives the link to choose another", () => {
+    const email = undatedOrderEmail({
+      customerFirstName: "Laura", senderFirstName: "Graeme", orderName: "#141200", deliveryDate: "2026-12-02",
+      link: "https://thecalzonekitchen.co.uk/pages/contact-us?chat=open&tckl=abc",
+    });
+    expect(email.subject).toBe("Your Calzone Kitchen order #141200 — your delivery day");
+    expect(email.body).toContain("Hi Laura");
+    expect(email.body).toContain("booked it in for delivery on Wednesday 2 December");
+    expect(email.body).toContain("you can choose a different day here");
+    expect(email.body).toContain("https://thecalzonekitchen.co.uk/pages/contact-us?chat=open&tckl=abc");
+    expect(email.body).not.toContain("reply to this email");
+    expect(email.body.trimEnd().endsWith("Kind regards\nGraeme")).toBe(true);
+    expect(email.html).toContain("Wednesday 2 December");
+  });
+
+  it("asks them to reply when no link could be made", () => {
+    const email = undatedOrderEmail({ customerFirstName: "Laura", senderFirstName: "Graeme", orderName: "#141200", deliveryDate: "2026-12-02", link: null });
+    expect(email.body).toContain("please reply to this email with the day you'd prefer");
+    expect(email.body).not.toContain("choose a different day here");
   });
 });
 
