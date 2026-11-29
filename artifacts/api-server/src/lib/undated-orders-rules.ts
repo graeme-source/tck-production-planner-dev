@@ -104,6 +104,13 @@ export function deliveryDayOptions(earliest: string, count: number, calendar: De
   return out;
 }
 
+/** `day` if it's one of the open days, else the first open day after it —
+ *  so a default that lands on a blackout slides to the next day that's
+ *  open rather than being offered. Falls back to `day` if nothing is. */
+export function firstOpenDayFrom(day: string, openDays: readonly string[]): string {
+  return openDays.find(d => d >= day) ?? day;
+}
+
 /** The date to offer first: the day the customer booked, or one read from
  *  the order note, when it can still be delivered; otherwise the earliest. */
 export function suggestedDeliveryDate(bookedDate: string | null, noteDate: string | null, options: readonly string[]): string | null {

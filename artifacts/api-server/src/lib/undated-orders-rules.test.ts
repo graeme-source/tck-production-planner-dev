@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  customerNeedsTelling, deliveryDayOptions, suggestedDeliveryDate, tagsWithDeliveryDate, undatedOrderEmail, undatedOrders, withDismissed,
+  customerNeedsTelling, deliveryDayOptions, firstOpenDayFrom, suggestedDeliveryDate, tagsWithDeliveryDate, undatedOrderEmail, undatedOrders, withDismissed,
 } from "./undated-orders-rules";
 
 const now = new Date("2026-11-23T14:30:00Z");
@@ -100,6 +100,18 @@ describe("deliveryDayOptions", () => {
     expect(suggestedDeliveryDate(null, null, deliveryDayOptions("2026-12-01", 4, calendar))).toBe("2026-12-02");
     // A day the customer booked that has since been blacked out isn't suggested either.
     expect(suggestedDeliveryDate("2026-12-01", null, deliveryDayOptions("2026-12-01", 4, calendar))).toBe("2026-12-02");
+  });
+
+  // The wholesale pop-up's default day (Graeme, 29 Nov 2026): a default
+  // that lands on a blackout slides to the next open day.
+  it("slides a default day that is closed to the next open one", () => {
+    const calendar = {
+      disabledWeekdays: new Set([0, 1]), blockedDates: new Set(["2026-12-01"]), nonDispatchDates: new Set<string>(),
+    };
+    const open = deliveryDayOptions("2026-12-01", 4, calendar);
+    expect(firstOpenDayFrom("2026-12-01", open)).toBe("2026-12-02");
+    expect(firstOpenDayFrom("2026-12-03", open)).toBe("2026-12-03");
+    expect(firstOpenDayFrom("2026-12-01", [])).toBe("2026-12-01");
   });
 
   it("leaves out our own closures, and the delivery day after one (nothing is despatched on it)", () => {

@@ -44,6 +44,9 @@ import { suggestDeliveryDateFromNote } from "../lib/note-delivery-date";
 import { isEightPackLine } from "../lib/eight-pack-bags";
 import { loadProductTitleToRecipe } from "../lib/eight-pack-recipe-map";
 import { greetingNameOf } from "../lib/order-reschedule";
+import { loadDeliveryCalendar } from "../lib/next-delivery-calendar";
+import { isOpenDeliveryDate } from "../lib/next-delivery-after-weekend";
+import { deliveryDayOptions, firstOpenDayFrom } from "../lib/undated-orders-rules";
 
 const router: IRouter = Router();
 
@@ -57,19 +60,9 @@ function addDays(s: string, n: number): string { const d = parseDay(s); d.setUTC
 function weekday(s: string): number { return parseDay(s).getUTCDay(); } // 0 Sun … 6 Sat
 function isDeliveryDay(s: string): boolean { const w = weekday(s); return w >= 2 && w <= 6; } // Tue–Sat
 function despatchDateFor(deliveryDay: string): string { return addDays(deliveryDay, -1); }
-// Options start the day after the given earliest working day (production day
-// for 8-pack orders, despatch day for tag-only wholesale): working and
-// despatching on the same day is the tightest turnaround we ever offer.
-function deliveryDateOptions(earliestWorkDay: string, count: number): string[] {
-  const out: string[] = [];
-  let d = addDays(earliestWorkDay, 1);
-  let guard = 0;
-  while (out.length < count && guard++ < count * 3 + 14) {
-    if (isDeliveryDay(d)) out.push(d);
-    d = addDays(d, 1);
-  }
-  return out;
-}
+/** Said when a day that's closed on the checkout's delivery calendar is sent
+ *  (a stale screen; the pop-up no longer offers one). */
+const CLOSED_DAY_ERROR = "That day is closed for deliveries on the website's calendar (a blackout day or one of our closures). Pick another day.";
 
 // The bag-line rule and the product-title → recipe map are shared with the
 // despatch decrement (lib/eight-pack-bags.ts, lib/eight-pack-recipe-map.ts),
@@ -180,8 +173,15 @@ router.get("/queue", async (_req, res) => {
       loadCollectors(),
     ]);
 
-    const deliveryDates = deliveryDateOptions(earliestProductionDate, 18); // ~3 weeks of Tue–Sat
-    const wholesaleDeliveryDates = deliveryDateOptions(earliestDespatchDay(), 18);
+    // Options start the day after the earliest working day (production day
+    // for 8-pack orders, despatch day for tag-only wholesale): working and
+    // despatching on the same day is the tightest turnaround we ever offer.
+    // Days closed on the checkout's delivery calendar — Zapiet's blackouts
+    // and our own closures — are left out, as they are everywhere else a
+    // delivery day is picked (Graeme, 29 Nov 2026).
+    const { calendar, zapiet: blackoutsChecked } = await loadDeliveryCalendar();
+    const deliveryDates = deliveryDayOptions(addDays(earliestProductionDate, 1), 18, calendar); // ~3 weeks of Tue–Sat
+    const wholesaleDeliveryDates = deliveryDayOptions(addDays(earliestDespatchDay(), 1), 18, calendar);
     const plansByDate = await loadPlansByDate(addDays(today, -2), addDays(today, 25));
 
     const mapLine = (li: { id: number; title: string | null; variant_title: string | null; quantity: number }) => {
@@ -229,9 +229,12 @@ router.get("/queue", async (_req, res) => {
         // delivery. An explicit date tag (Zapiet / earlier processing) always
         // outranks a date read out of prose.
         const kindEarliest = kind === "wholesale_2pack" ? wholesaleEarliestDelivery : addDays(earliestProductionDate, 1);
-        const kindDefault = kind === "wholesale_2pack" ? wholesaleEarliestDelivery : defaultDeliveryDay();
+        // A default that lands on a blackout slides to the next open day.
+        const kindDefault = kind === "wholesale_2pack"
+          ? firstOpenDayFrom(wholesaleEarliestDelivery, wholesaleDeliveryDates)
+          : firstOpenDayFrom(defaultDeliveryDay(), deliveryDates);
         const feasible = (d: string | null | undefined): d is string =>
-          !!d && isDeliveryDay(d) && d >= kindEarliest;
+          !!d && isDeliveryDay(d) && d >= kindEarliest && isOpenDeliveryDate(d, calendar);
         const proposedDeliveryDate = feasible(existingDateTag)
           ? existingDateTag
           : feasible(noteSuggestion?.date)
@@ -259,6 +262,9 @@ router.get("/queue", async (_req, res) => {
       earliestProductionDate,
       deliveryDates,
       wholesaleDeliveryDates,
+      // False when Zapiet's calendar couldn't be read, so its blackout days
+      // couldn't be left out — the pop-up says so.
+      blackoutsChecked,
       plansByDespatchDate,
       // Who takes local-delivery orders (suppliers with the box ticked).
       collectors,
@@ -331,6 +337,10 @@ router.post("/process", async (req, res) => {
   }
   if (!isDeliveryDay(deliveryDate)) {
     res.status(400).json({ error: "Delivery date must be a Tue–Sat" });
+    return;
+  }
+  if (!isOpenDeliveryDate(deliveryDate, (await loadDeliveryCalendar()).calendar)) {
+    res.status(400).json({ error: CLOSED_DAY_ERROR });
     return;
   }
   const rawProductionDate = req.body?.productionDate;
@@ -538,6 +548,7 @@ router.post("/queue-order", validate(queueBody), async (req, res) => {
   const b = req.body as z.infer<typeof queueBody>;
   const deliveryDate = b.deliveryDate;
   if (!isDeliveryDay(deliveryDate)) { res.status(400).json({ error: "Delivery date must be a Tue–Sat" }); return; }
+  if (!isOpenDeliveryDate(deliveryDate, (await loadDeliveryCalendar()).calendar)) { res.status(400).json({ error: CLOSED_DAY_ERROR }); return; }
   const despatchDate = despatchDateFor(deliveryDate);
   const productionDate = b.productionDate || despatchDate;
   if (productionDate > despatchDate) {

@@ -52,6 +52,9 @@ interface QueuePayload {
   // 14:00 despatch cutoff rather than production, so after 2 p.m. next-day
   // delivery drops off. Optional for older cached server responses.
   wholesaleDeliveryDates?: string[];
+  // False when the website's delivery calendar couldn't be read, so blackout
+  // days couldn't be left out of the delivery days offered.
+  blackoutsChecked?: boolean;
   plansByDespatchDate: Record<string, PlanInfo>;
   // Suppliers whose driver collects our local-delivery orders.
   collectors?: Array<{ id: number; name: string }>;
@@ -605,6 +608,12 @@ function ReviewDialog({ data, onClose, onProcessed }: { data: QueuePayload; onCl
             Pick a delivery day (Tue–Sat) for each order. <span className="font-medium">8-pack bag orders</span> add the bags to a production plan up to 3 days before delivery — Make defaults to the earliest plan that already has the products, and you can change it. <span className="font-medium">Wholesale 2-pack orders</span> are just tagged for dispatch. Both get tagged with the delivery date + <span className="font-medium">production</span>.
           </DialogDescription>
         </DialogHeader>
+
+        {data.blackoutsChecked === false && (
+          <p className="rounded-lg border border-amber-400 bg-amber-50 dark:bg-amber-950/30 px-3 py-2 text-sm font-medium text-amber-900 dark:text-amber-100">
+            The website's delivery calendar couldn't be read just now, so blackout days aren't left out of the days below. Check the day is open on the website before you process an order.
+          </p>
+        )}
 
         <div className="space-y-5">
           {eightPackOrders.length > 0 && (
