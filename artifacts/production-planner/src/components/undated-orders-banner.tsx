@@ -2,14 +2,16 @@
  * Dashboard warning for managers: orders with no delivery date (Graeme,
  * 23 Nov 2026). An order more than ten minutes old with no delivery-date tag
  * and no "waiting" tag never reaches a packing list, so it's shown here to be
- * checked. A manager either picks its delivery day (the date tag is written
- * to Shopify for them) or marks it as fine, which takes it off the list for
- * good. Wholesale and 8-pack orders stay on the wholesale list above.
+ * checked. A manager either picks its delivery day (the date is written to
+ * Shopify for them, and the customer is emailed the day with a link to
+ * choose another unless that's unticked) or marks it as fine, which takes it
+ * off the list for good. Wholesale and 8-pack orders stay on the wholesale
+ * list above.
  * Rules: api-server lib/undated-orders-rules.ts.
  */
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, CalendarCheck, Check, ExternalLink, Loader2 } from "lucide-react";
+import { AlertTriangle, CalendarCheck, Check, Loader2 } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
@@ -22,11 +24,12 @@ interface UndatedOrder {
   placedAt: string;
   bookedDate: string | null;
   note: string | null;
+  hasEmail?: boolean;
   items: Array<{ title: string; variant: string | null; quantity: number }>;
   adminUrl: string;
   suggestedDate: string | null;
 }
-interface Payload { orders: UndatedOrder[]; deliveryDates: string[] }
+interface Payload { orders: UndatedOrder[]; deliveryDates: string[]; blackoutsChecked?: boolean }
 
 /** "Tue 24 Nov" for a YYYY-MM-DD day. */
 const niceDay = (day: string) =>
@@ -35,7 +38,16 @@ const niceDay = (day: string) =>
 const placedWhen = (iso: string) =>
   new Date(iso).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/London" });
 
-async function post(path: string, body: unknown): Promise<void> {
+/** What the server says happened about emailing the customer. */
+interface EmailResult {
+  sent: boolean;
+  to: string | null;
+  withLink: boolean;
+  skipped: "not_asked" | "no_address" | "day_they_chose" | null;
+  error: string | null;
+}
+
+async function post<T = unknown>(path: string, body: unknown): Promise<T> {
   const res = await fetch(`${BASE}/api/undated-orders/${path}`, {
     method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
   });
@@ -43,6 +55,21 @@ async function post(path: string, body: unknown): Promise<void> {
     const failed = (await res.json().catch(() => ({}))) as { error?: string };
     throw new Error(failed.error ?? `HTTP ${res.status}`);
   }
+  return res.json() as Promise<T>;
+}
+
+/** The second line of the "date set" message: what the customer was told. */
+function emailOutcome(email: EmailResult | undefined): string {
+  if (!email) return "The delivery date has been added in Shopify.";
+  if (email.sent) {
+    return email.withLink
+      ? `Emailed ${email.to} with a link to choose another day.`
+      : `Emailed ${email.to}. The link couldn't be made, so they're asked to reply if the day doesn't suit.`;
+  }
+  if (email.skipped === "not_asked") return "The customer wasn't emailed.";
+  if (email.skipped === "no_address") return "There's no email address on the order, so the customer wasn't emailed.";
+  if (email.skipped === "day_they_chose") return "It's the day the customer chose at checkout, so no email was needed.";
+  return "The delivery date has been added in Shopify.";
 }
 
 export function UndatedOrdersBanner({ userRole }: { userRole?: string }) {
@@ -60,15 +87,28 @@ export function UndatedOrdersBanner({ userRole }: { userRole?: string }) {
   });
   // The day picked for each order, until it's saved.
   const [picked, setPicked] = useState<Record<number, string>>({});
+  // Orders whose "email the customer" tick has been taken off (it starts on).
+  const [noEmail, setNoEmail] = useState<Record<number, boolean>>({});
   // "Mark as fine" asks once more before it goes for good.
   const [confirming, setConfirming] = useState<number | null>(null);
 
   const done = () => qc.invalidateQueries({ queryKey: KEY });
   const fail = (e: Error) => toast({ title: "Not done", description: e.message, variant: "destructive" });
   const setDate = useMutation({
-    mutationFn: (v: { order: UndatedOrder; deliveryDate: string }) => post(`${v.order.id}/delivery-date`, { deliveryDate: v.deliveryDate }),
-    onSuccess: (_r, v) => {
-      toast({ title: `${v.order.name} is set for ${niceDay(v.deliveryDate)}`, description: "The delivery date tag has been added in Shopify." });
+    mutationFn: (v: { order: UndatedOrder; deliveryDate: string; emailCustomer: boolean }) =>
+      post<{ email?: EmailResult }>(`${v.order.id}/delivery-date`, { deliveryDate: v.deliveryDate, emailCustomer: v.emailCustomer }),
+    onSuccess: (r, v) => {
+      if (r.email?.error) {
+        // The date is set; only the email failed. Say so loudly — the
+        // customer doesn't know their day yet.
+        toast({
+          title: `${v.order.name} is set for ${niceDay(v.deliveryDate)}, but the email didn't send`,
+          description: `Tell the customer another way. (${r.email.error})`,
+          variant: "destructive",
+        });
+      } else {
+        toast({ title: `${v.order.name} is set for ${niceDay(v.deliveryDate)}`, description: emailOutcome(r.email) });
+      }
       return done();
     },
     onError: fail,
@@ -97,21 +137,32 @@ export function UndatedOrdersBanner({ userRole }: { userRole?: string }) {
         <p className="text-sm text-muted-foreground">
           Without a delivery date an order never reaches a packing list. Give it a day, or mark it as fine if it doesn't need sending.
         </p>
+        {data.blackoutsChecked === false && (
+          <p className="mt-1 text-sm font-medium text-amber-900 dark:text-amber-100">
+            The website's delivery calendar couldn't be read just now, so blackout days aren't left out of the list. Check the day is open on the website before you set it.
+          </p>
+        )}
       </div>
       <ul className="space-y-3">
         {data.orders.map(order => {
           const day = picked[order.id] ?? order.suggestedDate ?? data.deliveryDates[0] ?? "";
           const saving = setDate.isPending && setDate.variables?.order.id === order.id;
+          // No email when it's the day they chose at checkout (nothing has
+          // changed for them) or there's no address to send to.
+          const sameAsBooked = !!order.bookedDate && order.bookedDate === day;
+          const canEmail = order.hasEmail !== false && !sameAsBooked;
+          const emailCustomer = canEmail && !noEmail[order.id];
           const marking = markFine.isPending && markFine.variables?.id === order.id;
           return (
             <li key={order.id} className="rounded-xl border border-border bg-card p-3 space-y-2">
               <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-                <b className="text-base">{order.name}</b>
+                {/* The order number is the link to the order in Shopify (Graeme, 29 Nov 2026). */}
+                <a href={order.adminUrl} target="_blank" rel="noreferrer" title="Open this order in Shopify"
+                  className="text-base font-bold text-primary underline underline-offset-2">
+                  {order.name}
+                </a>
                 {order.customer && <span>{order.customer}</span>}
                 <span className="text-sm text-muted-foreground">placed {placedWhen(order.placedAt)}</span>
-                <a href={order.adminUrl} target="_blank" rel="noreferrer" className="ml-auto inline-flex items-center gap-1 text-sm font-medium text-primary underline">
-                  Open in Shopify <ExternalLink className="w-3.5 h-3.5" />
-                </a>
               </div>
               <p className="text-sm">
                 {order.items.map(i => `${i.quantity} × ${i.title}${i.variant ? ` (${i.variant})` : ""}`).join(", ")}
@@ -131,7 +182,7 @@ export function UndatedOrdersBanner({ userRole }: { userRole?: string }) {
                 >
                   {data.deliveryDates.map(d => <option key={d} value={d}>{niceDay(d)}</option>)}
                 </select>
-                <button type="button" disabled={busy || !day} onClick={() => setDate.mutate({ order, deliveryDate: day })}
+                <button type="button" disabled={busy || !day} onClick={() => setDate.mutate({ order, deliveryDate: day, emailCustomer })}
                   className="h-11 px-4 rounded-xl bg-primary text-primary-foreground font-bold flex items-center gap-2 disabled:opacity-50">
                   {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <CalendarCheck className="w-4 h-4" />} Set delivery date
                 </button>
@@ -153,6 +204,24 @@ export function UndatedOrdersBanner({ userRole }: { userRole?: string }) {
                   </button>
                 )}
               </div>
+              {canEmail ? (
+                <label className="flex items-start gap-2 text-sm cursor-pointer">
+                  <input type="checkbox" className="mt-0.5 h-5 w-5 flex-shrink-0 accent-primary" checked={emailCustomer} disabled={busy}
+                    onChange={e => setNoEmail(prev => ({ ...prev, [order.id]: !e.target.checked }))} />
+                  <span>
+                    <b>Email the customer.</b>{" "}
+                    <span className="text-muted-foreground">
+                      They're told it's booked for {day ? niceDay(day) : "the day you pick"} and given a link to choose another day themselves.
+                    </span>
+                  </span>
+                </label>
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  {sameAsBooked
+                    ? "No email will be sent: it's the day the customer chose at checkout."
+                    : "No email will be sent: there's no email address on this order."}
+                </p>
+              )}
             </li>
           );
         })}

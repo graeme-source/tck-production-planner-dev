@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { deliveryDayOptions, suggestedDeliveryDate, tagsWithDeliveryDate, undatedOrders, withDismissed } from "./undated-orders-rules";
+import {
+  customerNeedsTelling, deliveryDayOptions, firstOpenDayFrom, suggestedDeliveryDate, tagsWithDeliveryDate, undatedOrderEmail, undatedOrders, withDismissed,
+} from "./undated-orders-rules";
 
 const now = new Date("2026-11-23T14:30:00Z");
 const line = (title = "Chicken & Chorizo", variant = "2 Pack") => ({ title, variant_title: variant, quantity: 1 });
@@ -12,7 +14,7 @@ const none = new Set<number>();
 describe("undatedOrders", () => {
   it("lists an order with no delivery date and no waiting tag", () => {
     expect(undatedOrders([order(1, "Small Box")], now, none)).toEqual([{
-      id: 1, name: "#1", customer: "Dennis Hunter", placedAt: "2026-11-23T11:52:00Z", bookedDate: null, note: null,
+      id: 1, name: "#1", customer: "Dennis Hunter", placedAt: "2026-11-23T11:52:00Z", bookedDate: null, note: null, hasEmail: false,
       items: [{ title: "Chicken & Chorizo", variant: "2 Pack", quantity: 1 }],
     }]);
   });
@@ -52,7 +54,82 @@ describe("undatedOrders", () => {
   });
 });
 
+describe("telling the customer", () => {
+  it("knows whether there is an address to email", () => {
+    const withEmail = order(1, "Small Box", "2026-11-23T11:52:00Z", { email: "dennis@example.com" });
+    const viaCustomer = order(2, "Small Box", "2026-11-23T11:53:00Z", { customer: { first_name: "A", last_name: "B", email: "a@example.com" } });
+    expect(undatedOrders([withEmail, viaCustomer, order(3, "Small Box", "2026-11-23T11:54:00Z")], now, none).map(o => o.hasEmail)).toEqual([true, true, false]);
+  });
+
+  it("doesn't email when the day set is the one the customer chose at checkout", () => {
+    expect(customerNeedsTelling("2026-12-02", "2026-12-02")).toBe(false);
+    expect(customerNeedsTelling("2026-12-01", "2026-12-02")).toBe(true);
+    expect(customerNeedsTelling(null, "2026-12-02")).toBe(true);
+  });
+
+  it("says which day it's booked for and gives the link to choose another", () => {
+    const email = undatedOrderEmail({
+      customerFirstName: "Laura", senderFirstName: "Graeme", orderName: "#141200", deliveryDate: "2026-12-02",
+      link: "https://thecalzonekitchen.co.uk/pages/contact-us?chat=open&tckl=abc",
+    });
+    expect(email.subject).toBe("Your Calzone Kitchen order #141200 — your delivery day");
+    expect(email.body).toContain("Hi Laura");
+    expect(email.body).toContain("booked it in for delivery on Wednesday 2 December");
+    expect(email.body).toContain("you can choose a different day here");
+    expect(email.body).toContain("https://thecalzonekitchen.co.uk/pages/contact-us?chat=open&tckl=abc");
+    expect(email.body).not.toContain("reply to this email");
+    expect(email.body.trimEnd().endsWith("Kind regards\nGraeme")).toBe(true);
+    expect(email.html).toContain("Wednesday 2 December");
+  });
+
+  it("asks them to reply when no link could be made", () => {
+    const email = undatedOrderEmail({ customerFirstName: "Laura", senderFirstName: "Graeme", orderName: "#141200", deliveryDate: "2026-12-02", link: null });
+    expect(email.body).toContain("please reply to this email with the day you'd prefer");
+    expect(email.body).not.toContain("choose a different day here");
+  });
+});
+
 describe("deliveryDayOptions", () => {
+  // Graeme, 29 Nov 2026: three orders were offered Tuesday 1 December, a
+  // Zapiet blackout day — set to it, they would never have been sent.
+  it("never offers a day blacked out on the checkout's delivery calendar", () => {
+    const calendar = {
+      disabledWeekdays: new Set([0, 1]), blockedDates: new Set(["2026-12-01"]), nonDispatchDates: new Set<string>(),
+    };
+    expect(deliveryDayOptions("2026-12-01", 4, calendar)).toEqual(["2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05"]);
+    expect(suggestedDeliveryDate(null, null, deliveryDayOptions("2026-12-01", 4, calendar))).toBe("2026-12-02");
+    // A day the customer booked that has since been blacked out isn't suggested either.
+    expect(suggestedDeliveryDate("2026-12-01", null, deliveryDayOptions("2026-12-01", 4, calendar))).toBe("2026-12-02");
+  });
+
+  // The wholesale pop-up's default day (Graeme, 29 Nov 2026): a default
+  // that lands on a blackout slides to the next open day.
+  it("slides a default day that is closed to the next open one", () => {
+    const calendar = {
+      disabledWeekdays: new Set([0, 1]), blockedDates: new Set(["2026-12-01"]), nonDispatchDates: new Set<string>(),
+    };
+    const open = deliveryDayOptions("2026-12-01", 4, calendar);
+    expect(firstOpenDayFrom("2026-12-01", open)).toBe("2026-12-02");
+    expect(firstOpenDayFrom("2026-12-03", open)).toBe("2026-12-03");
+    expect(firstOpenDayFrom("2026-12-01", [])).toBe("2026-12-01");
+  });
+
+  it("leaves out our own closures, and the delivery day after one (nothing is despatched on it)", () => {
+    const calendar = {
+      disabledWeekdays: new Set([0, 1]), blockedDates: new Set<string>(), nonDispatchDates: new Set(["2026-12-03"]),
+    };
+    // Thu 3 Dec closed: no delivery that day, and none on Fri 4th (its despatch day is the 3rd).
+    expect(deliveryDayOptions("2026-12-01", 4, calendar)).toEqual(["2026-12-01", "2026-12-02", "2026-12-05", "2026-12-08"]);
+  });
+
+  it("offers only the open days when the checkout calendar is an allow-list", () => {
+    const calendar = {
+      disabledWeekdays: new Set<number>(), blockedDates: new Set<string>(), nonDispatchDates: new Set<string>(),
+      allowedDates: new Set(["2026-12-02", "2026-12-09"]),
+    };
+    expect(deliveryDayOptions("2026-12-01", 5, calendar)).toEqual(["2026-12-02", "2026-12-09"]);
+  });
+
   it("offers Tuesday to Saturday only, starting from the earliest day", () => {
     // Tue 24 Nov 2026 onwards: no Sunday 29th or Monday 30th.
     expect(deliveryDayOptions("2026-11-24", 7)).toEqual([

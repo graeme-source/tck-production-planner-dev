@@ -5,6 +5,17 @@
  * with the shared key CS_AGENT_SHARED_SECRET. Never throws: no link (not set
  * up, or the assistant didn't answer) comes back as { url: null, error }.
  */
+import { addDaysToDateString, londonDayStartUtc } from "./london-time";
+
+/** When a "choose a delivery day" link for an order now set to `deliveryDate`
+ *  stops working: 1:45pm on its dispatch day (the day before), after which
+ *  the order is being packed. One definition, shared by the reschedule
+ *  pop-up and the no-delivery-date warning. */
+export function chooseDayLinkExpiry(deliveryDate: string): string {
+  const dispatch = addDaysToDateString(deliveryDate, -1);
+  return new Date(londonDayStartUtc(dispatch).getTime() + (13 * 60 + 45) * 60_000).toISOString();
+}
+
 export interface RescheduleLinkRequest {
   orderId: number;
   orderName: string;

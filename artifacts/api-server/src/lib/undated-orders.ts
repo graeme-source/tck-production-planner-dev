@@ -1,23 +1,30 @@
 /**
  * Orders with no delivery date, for the managers' dashboard (rules:
  * undated-orders-rules.ts). Reads Shopify's unfulfilled orders, remembers
- * which ones a manager marked as fine (app_settings, one list), and writes
- * the delivery-date tag when a manager picks a date.
+ * which ones a manager marked as fine (app_settings, one list), and when a
+ * manager picks a date writes it to Shopify (the date tag and Zapiet's
+ * Delivery-Date together, as a reschedule does) and emails the customer the
+ * day with the website assistant's "choose a delivery day" link.
  */
 import { db, appSettingsTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
 import {
-  addTagsToOrder, getOrderForReschedule, getRecentUnfulfilledOrders, shopifyAdminOrderUrl,
+  getOrderForReschedule, getRecentUnfulfilledOrders, shopifyAdminOrderUrl,
   updateOrderTagsAndAttributes, type ShopifyOrder,
 } from "../services/shopify";
+import { sendEmail } from "./email";
+import { CUSTOMER_EMAIL_BCC } from "./apc-issue-emails";
+import { chooseDayLinkExpiry, rescheduleLinkFor } from "./cs-agent-links";
+import { zapietDeliveryDate } from "./dispatch-cutoff-rules";
 import { ensureFreshDisputes, loadOpenDisputes } from "./order-disputes-store";
 import { DISPUTE_ON_DEMAND_MIN_AGE_MS, isHeldForChargeback } from "./order-disputes";
 import { londonDateString } from "./london-time";
 import { suggestDeliveryDateFromNote } from "./note-delivery-date";
-import { withDeliveryDate } from "./order-reschedule";
+import { firstNameOf, greetingNameOf, withDeliveryDate } from "./order-reschedule";
 import { earliestTagOnlyDeliveryDay } from "./production-cutoff";
+import { loadDeliveryCalendar } from "./next-delivery-calendar";
 import {
-  deliveryDayOptions, suggestedDeliveryDate, tagsWithDeliveryDate, undatedOrders, withDismissed,
+  customerNeedsTelling, deliveryDayOptions, suggestedDeliveryDate, tagsWithDeliveryDate, undatedOrderEmail, undatedOrders, withDismissed,
   type DismissedOrder, type UndatedOrder,
 } from "./undated-orders-rules";
 
@@ -64,23 +71,30 @@ export interface UndatedOrderRow extends UndatedOrder {
 
 export interface UndatedOrdersPayload {
   orders: UndatedOrderRow[];
-  /** Delivery days that can still be despatched for, earliest first. */
+  /** Delivery days that can still be despatched for and are open on the
+   *  checkout's delivery calendar, earliest first. */
   deliveryDates: string[];
+  /** False when Zapiet's calendar couldn't be read, so its blackout days
+   *  couldn't be left out — the panel says so. */
+  blackoutsChecked: boolean;
 }
 
-function dateOptions(now: Date): string[] {
-  return deliveryDayOptions(earliestTagOnlyDeliveryDay(now), DATE_OPTIONS);
+/** The days an undated order can be given: still despatchable, and open on
+ *  the checkout's delivery calendar (Zapiet's blackouts plus our closures). */
+async function dateOptions(now: Date): Promise<{ dates: string[]; blackoutsChecked: boolean }> {
+  const { calendar, zapiet } = await loadDeliveryCalendar();
+  return { dates: deliveryDayOptions(earliestTagOnlyDeliveryDay(now), DATE_OPTIONS, calendar), blackoutsChecked: zapiet };
 }
 
 export async function listUndatedOrders(now: Date = new Date()): Promise<UndatedOrdersPayload> {
-  const [orders, dismissed] = await Promise.all([unfulfilledOrders(), readDismissed()]);
-  const deliveryDates = dateOptions(now);
+  const [orders, dismissed, options] = await Promise.all([unfulfilledOrders(), readDismissed(), dateOptions(now)]);
+  const deliveryDates = options.dates;
   const today = londonDateString(now);
   const rows = undatedOrders(orders, now, new Set(dismissed.map(d => d.id))).map(o => {
     const noteDate = suggestDeliveryDateFromNote(o.note, londonDateString(new Date(o.placedAt)), today)?.date ?? null;
     return { ...o, adminUrl: shopifyAdminOrderUrl(o.id), suggestedDate: suggestedDeliveryDate(o.bookedDate, noteDate, deliveryDates) };
   });
-  return { orders: rows, deliveryDates };
+  return { orders: rows, deliveryDates, blackoutsChecked: options.blackoutsChecked };
 }
 
 /** A manager is happy this one doesn't need sending: off the list for good.
@@ -96,25 +110,78 @@ export class UndatedOrderError extends Error {
   constructor(public status: number, message: string) { super(message); }
 }
 
-/** Give the order its delivery date: the date tag is added in Shopify, and
- *  if the customer booked a different day at checkout that booking is moved
- *  to match, so the planner and the customer see the same date. */
-export async function setUndatedOrderDeliveryDate(orderId: number, deliveryDate: string, now: Date = new Date()): Promise<{ name: string; previousBookedDate: string | null }> {
-  if (!dateOptions(now).includes(deliveryDate)) {
-    throw new UndatedOrderError(400, "That day can't be delivered any more. Pick another day.");
+/** What happened about telling the customer. */
+export interface UndatedOrderEmailResult {
+  sent: boolean;
+  to: string | null;
+  /** Whether the email carried the "choose a delivery day" link. */
+  withLink: boolean;
+  /** Why nothing was sent, when nothing was. */
+  skipped: "not_asked" | "no_address" | "day_they_chose" | null;
+  error: string | null;
+}
+
+/**
+ * Give the order its delivery date, then tell the customer.
+ *
+ * The date goes to Shopify the way a reschedule writes it: the date tag and
+ * Zapiet's Delivery-Date in ONE request, so the planner, the website
+ * assistant and the customer all see the same day (an order with no Zapiet
+ * date gets one). The write goes first: if the email then fails, the order
+ * is still correctly dated and the panel says the email didn't go.
+ *
+ * The email (on unless the manager unticked it) says which day it's booked
+ * for and carries the assistant's "choose a delivery day" link, good until
+ * 1:45pm on the dispatch day. Skipped when the day set is the one the
+ * customer chose at checkout, or the order has no email address.
+ */
+export async function setUndatedOrderDeliveryDate(
+  orderId: number,
+  deliveryDate: string,
+  opts: { emailCustomer: boolean; senderName: string | null },
+  now: Date = new Date(),
+): Promise<{ name: string; previousBookedDate: string | null; email: UndatedOrderEmailResult }> {
+  if (!(await dateOptions(now)).dates.includes(deliveryDate)) {
+    throw new UndatedOrderError(400, "That day isn't open for deliveries (it has passed, or it's a blackout day). Pick another day.");
   }
   const order = await getOrderForReschedule(orderId);
   if (!order) throw new UndatedOrderError(502, "Couldn't read that order from Shopify. Try again in a moment.");
   const tags = tagsWithDeliveryDate(order.tags, deliveryDate);
   if (tags == null) throw new UndatedOrderError(409, `${order.name} already has a delivery date. Nothing was changed.`);
 
-  const hasBooking = order.noteAttributes.some(a => a.name === "Delivery-Date");
-  const booking = hasBooking ? withDeliveryDate(order.noteAttributes, deliveryDate) : null;
-  if (booking?.changed) {
-    await updateOrderTagsAndAttributes(orderId, tags, booking.attributes);
-  } else {
-    await addTagsToOrder(orderId, order.tags, [deliveryDate]);
-  }
+  const bookedDate = zapietDeliveryDate(order.noteAttributes);
+  const booking = withDeliveryDate(order.noteAttributes, deliveryDate);
+  await updateOrderTagsAndAttributes(orderId, tags, booking.attributes);
   ordersCache = null;
-  return { name: order.name, previousBookedDate: booking?.changed ? booking.previous : null };
+
+  const email: UndatedOrderEmailResult = { sent: false, to: order.email, withLink: false, skipped: null, error: null };
+  if (!opts.emailCustomer) email.skipped = "not_asked";
+  else if (!order.email) email.skipped = "no_address";
+  else if (!customerNeedsTelling(bookedDate, deliveryDate)) email.skipped = "day_they_chose";
+  else {
+    try {
+      // No weekdays ruled out: nothing was wrong with any day, it just wasn't
+      // saved. The assistant keeps Zapiet's blackouts and Tue–Sat itself.
+      const link = await rescheduleLinkFor({
+        orderId: order.id, orderName: order.name, expiresAt: chooseDayLinkExpiry(deliveryDate), excludeWeekdays: [],
+      });
+      if (!link.url) console.warn(`[undated-orders] no choose-a-day link for ${order.name}: ${link.error}`);
+      const message = undatedOrderEmail({
+        customerFirstName: greetingNameOf({ first: order.customerFirstName, last: order.customerLastName, full: order.shippingName }, "there"),
+        senderFirstName: firstNameOf(opts.senderName, "The Calzone Kitchen"),
+        orderName: order.name,
+        deliveryDate,
+        link: link.url,
+      });
+      // Copied to the founder, as every customer email about a delivery
+      // date is: a copy in a real inbox is the only proof it went.
+      await sendEmail({ to: order.email, bcc: [CUSTOMER_EMAIL_BCC], subject: message.subject, text: message.body, html: message.html });
+      email.sent = true;
+      email.withLink = !!link.url;
+    } catch (err) {
+      email.error = err instanceof Error ? err.message : String(err);
+      console.error(`[undated-orders] email failed for ${order.name}:`, email.error);
+    }
+  }
+  return { name: order.name, previousBookedDate: booking.previous && bookedDate !== deliveryDate ? bookedDate ?? booking.previous : null, email };
 }

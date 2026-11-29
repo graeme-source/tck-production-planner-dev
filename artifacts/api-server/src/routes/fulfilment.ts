@@ -33,7 +33,7 @@ import { waybillSendDate, friendlyIsoDate } from "../lib/apc-consignment-reuse";
 import { londonDateString, londonDayStartUtc, addDaysToDateString } from "../lib/london-time";
 import { loadDeliveryCalendar } from "../lib/next-delivery-calendar";
 import { isOpenDeliveryDate } from "../lib/next-delivery-after-weekend";
-import { rescheduleLinkFor } from "../lib/cs-agent-links";
+import { chooseDayLinkExpiry, rescheduleLinkFor } from "../lib/cs-agent-links";
 import { DISPATCH_PATHS, DISPUTE_ON_DEMAND_MIN_AGE_MS, isHeldForChargeback, type DispatchPath, type DispatchRefusalCode } from "../lib/order-disputes";
 import { checkDispatch, ensureFreshDisputes, loadOpenDisputes, orderIdForWaybill, DispatchHeldError, disputeListState } from "../lib/order-disputes-store";
 
@@ -1722,11 +1722,10 @@ async function buildReschedulePlan(orderId: number, fromDate: string, toDate: st
  *  No Saturdays when the order came off a Saturday or the postcode never
  *  gets one; the assistant keeps Zapiet's blackouts itself. */
 function chooseDayLink(order: { id: number; name: string }, fromDate: string, toDate: string, weekdaysOnly: boolean) {
-  const dispatch = addDaysToDateString(toDate, -1);
   return rescheduleLinkFor({
     orderId: order.id,
     orderName: order.name,
-    expiresAt: new Date(londonDayStartUtc(dispatch).getTime() + (13 * 60 + 45) * 60_000).toISOString(),
+    expiresAt: chooseDayLinkExpiry(toDate),
     excludeWeekdays: weekdaysOnly || isSaturdayDate(fromDate) ? [6] : [],
   });
 }

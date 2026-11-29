@@ -4,7 +4,9 @@
  *
  *   GET  /api/undated-orders                    the orders, and the days to pick from
  *   POST /api/undated-orders/:id/mark-fine      doesn't need sending; off the list
- *   POST /api/undated-orders/:id/delivery-date  { deliveryDate } — tags it in Shopify
+ *   POST /api/undated-orders/:id/delivery-date  { deliveryDate, emailCustomer } — dates it in
+ *                                               Shopify, then emails the customer the day
+ *                                               and a link to choose another
  *
  * Managers and admins only (guarded where the router is mounted).
  */
@@ -46,19 +48,30 @@ router.post("/:id/mark-fine", validate(z.object({})), async (req: Request, res: 
   }
 });
 
-const deliveryDateBody = z.object({ deliveryDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a delivery day.") });
+const deliveryDateBody = z.object({
+  deliveryDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a delivery day."),
+  /** False sets the date without emailing the customer (they've been told already, say). */
+  emailCustomer: z.boolean().default(true),
+});
 
 router.post("/:id/delivery-date", validate(deliveryDateBody), async (req: Request, res: Response) => {
   const orderId = orderIdOf(req);
   if (orderId == null) { res.status(400).json({ error: "That isn't an order." }); return; }
-  const { deliveryDate } = req.body as z.infer<typeof deliveryDateBody>;
+  const { deliveryDate, emailCustomer } = req.body as z.infer<typeof deliveryDateBody>;
   try {
-    const done = await setUndatedOrderDeliveryDate(orderId, deliveryDate);
+    const done = await setUndatedOrderDeliveryDate(orderId, deliveryDate, {
+      emailCustomer, senderName: await userNameOf(req.session.userId),
+    });
+    const emailNote = done.email.sent ? `; customer emailed${done.email.withLink ? " with a choose-a-day link" : " (no link, asked to reply)"}`
+      : done.email.error ? `; the customer email FAILED (${done.email.error})`
+      : done.email.skipped === "not_asked" ? "; customer not emailed (unticked)"
+      : done.email.skipped === "no_address" ? "; no email address on the order"
+      : "; no email needed (the day the customer chose)";
     await recordWarningAction({
       warning: "undated_order", action: "set_delivery_date", page: req.get("referer") ?? null, userId: req.session.userId,
-      detail: `${done.name} given delivery date ${deliveryDate}${done.previousBookedDate ? ` (customer had booked ${done.previousBookedDate})` : ""}`,
+      detail: `${done.name} given delivery date ${deliveryDate}${done.previousBookedDate ? ` (customer had booked ${done.previousBookedDate})` : ""}${emailNote}`,
     });
-    res.json({ ok: true, name: done.name, deliveryDate });
+    res.json({ ok: true, name: done.name, deliveryDate, email: done.email });
   } catch (err) {
     if (err instanceof UndatedOrderError) { res.status(err.status).json({ error: err.message }); return; }
     console.error("[undated-orders] set delivery date failed:", err);
