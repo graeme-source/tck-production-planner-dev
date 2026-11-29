@@ -17,7 +17,9 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Redirect } from "wouter";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BarChart2, Check, Loader2, Lock, LockOpen, PiggyBank, RotateCcw, Scale, SlidersHorizontal, TableProperties } from "lucide-react";
-import { monthLabel } from "@workspace/revenue-targets";
+import { monthForecast, monthLabel } from "@workspace/revenue-targets";
+import { useDayPace } from "@/components/numbers-benchmarks/api";
+import { dayForecast, londonHoursGone, shareOfDayDone } from "@/lib/numbers-benchmarks";
 import { useFounderArea } from "@/hooks/use-founder-area";
 import { useSensitivePinGate } from "@/hooks/use-sensitive-pin-gate";
 import { useAutosave } from "@/hooks/use-autosave";
@@ -50,7 +52,11 @@ interface BestMonth { month: string; revenue: number }
 /** GET /api/staff-bonus/month/:month. */
 interface MonthResponse {
   month: string;
-  revenue: { total: number; orders: number; complete: boolean } | null;
+  revenue: {
+    total: number; orders: number; complete: boolean;
+    /** A month still running: what the projection needs. */
+    running?: { todaySoFar: number; dayCount: number; daysInMonth: number } | null;
+  } | null;
   revenueError: string | null;
   /** Net operating profit from QuickBooks, for a finished month. */
   qboProfit: number | null;
@@ -260,7 +266,7 @@ function Loaded({ data }: { data: SchemeResponse }) {
           <div className="space-y-1">
             <span className="block text-sm font-semibold">How it climbs to stretch</span>
             <div className="flex flex-wrap gap-2">
-              {[{ v: 1, l: "Straight" }, { v: 1.5, l: "Gentle" }, { v: 2, l: "Steep (agreed)" }, { v: 3, l: "Very steep" }].map(o => (
+              {[{ v: 1, l: "Straight" }, { v: 1.5, l: "Gentle (agreed 29 Nov)" }, { v: 2, l: "Steep" }, { v: 3, l: "Very steep" }].map(o => (
                 <button key={o.v} type="button" onClick={() => setScheme(s => ({ ...s, curve: o.v }))}
                   className={cn("min-h-11 px-3 rounded-xl border-2 text-sm font-semibold",
                     scheme.curve === o.v ? "border-primary bg-primary text-primary-foreground" : "border-border bg-background hover:bg-secondary/60")}>
@@ -371,6 +377,23 @@ function MonthLoaded({ data, isFuture, min, str, best, top, bestTop, scheme, tar
           : "QuickBooks fills this once the month has finished, or type a figure.";
   const result = rev != null && pro != null ? bonusFor({ revenue: rev, profit: pro, minimum: min, stretch: top }, scheme) : null;
 
+  // ── Projected (a month still running) ──
+  // The Numbers forecast: finished days, today at the bigger of the daily
+  // average and its hourly pace, the average for each day to come
+  // (@workspace/revenue-targets monthForecast). Graeme, 29 Nov 2026.
+  const { data: dayPace } = useDayPace();
+  const running = s?.running ?? null;
+  const projectedRevenue = running && !usingOverride ? monthForecast({
+    monthToDate: s!.total,
+    todaySoFar: running.todaySoFar,
+    dayCount: running.dayCount,
+    daysInMonth: running.daysInMonth,
+    todayEnd: dayForecast(running.todaySoFar, shareOfDayDone(dayPace?.sales, londonHoursGone(new Date()))),
+  }).estimatedMonthlyRevenue : null;
+  const projected = projectedRevenue != null
+    ? bonusFor({ revenue: projectedRevenue, profit: pro ?? Number.POSITIVE_INFINITY, minimum: min, stretch: top }, scheme)
+    : null;
+
   // ── Lock it in (finished months only) ──
   const lock = data.entry.lock ?? null;
   const finished = !isFuture && data.revenue?.complete === true;
@@ -439,6 +462,22 @@ function MonthLoaded({ data, isFuture, min, str, best, top, bestTop, scheme, tar
           ) : undefined} />
       </div>
       {targets}
+      {projected && projectedRevenue != null && (
+        <div className="rounded-2xl border-2 border-sky-400 bg-sky-50 dark:bg-sky-950/30 p-5 space-y-2">
+          <p className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">Projected for {monthLabel(month)}</p>
+          <p className="text-5xl font-black tabular-nums">{gbp(projected.paid)}</p>
+          <p className="text-base">
+            If the month ends on the projected <strong>{gbp(projectedRevenue)}</strong>, revenue earns {gbp(projected.revenueBonus)}
+            {pro == null
+              ? " (before the profit check: enter the profit to see that)."
+              : projected.reason === "full" ? `, paid in full with ${gbp(pro)} profit.`
+                : projected.reason === "cut-by-profit" ? `, cut to ${gbp(projected.paid)} by the ${scheme.profitFloorPct}% we keep on ${gbp(pro)} profit.`
+                  : projected.reason === "no-profit-room" ? `, but ${gbp(pro)} profit isn't above the ${scheme.profitFloorPct}% we keep, so nothing would be paid.`
+                    : "."}
+          </p>
+          <p className="text-xs text-muted-foreground">The same forecast as Numbers: today at the daily average or its own pace if better, then the average for each day left.</p>
+        </div>
+      )}
       {lock ? (
         <LockedCard lock={lock} month={month} revenueNow={s?.total ?? null} profitNow={data.qboProfit}
           onUnlock={() => unlock.mutate()} unlocking={unlock.isPending} error={unlock.error?.message ?? null} />

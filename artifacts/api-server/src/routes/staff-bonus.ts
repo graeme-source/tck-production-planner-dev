@@ -20,7 +20,7 @@ import { sql } from "drizzle-orm";
 import { z } from "zod";
 import { addMonths, isMonthKey, monthOf, targetsForMonths } from "@workspace/revenue-targets";
 import { getOrdersByLondonDays } from "../services/shopify";
-import { bestMonthBefore, monthDays, monthlyRevenueTotals, monthRevenue } from "../lib/bonus-month-revenue";
+import { bestMonthBefore, monthDays, monthlyRevenueTotals, monthRevenue, runningMonth } from "../lib/bonus-month-revenue";
 import { getCachedRevenueByMonth } from "../lib/orders-cache";
 import { qboProfitForMonth } from "../lib/finance/qbo-profit";
 import { requireFounder } from "../middleware/founder-access";
@@ -164,10 +164,16 @@ router.get("/month/:month", async (req: Request, res: Response) => {
   const none = { qboProfit: null, qboError: null };
   if (m > monthOf(today)) { res.json({ month: m, revenue: null, revenueError: null, ...none, entry }); return; }
   const days = monthDays(m, today);
-  let revenue: (ReturnType<typeof monthRevenue> & { complete: boolean }) | null = null;
+  let revenue: (ReturnType<typeof monthRevenue> & { complete: boolean; running: ReturnType<typeof runningMonth> | null }) | null = null;
   let revenueError: string | null = null;
   try {
-    revenue = { ...monthRevenue(await getOrdersByLondonDays(days.from, days.to)), complete: days.complete };
+    const orders = await getOrdersByLondonDays(days.from, days.to);
+    revenue = {
+      ...monthRevenue(orders),
+      complete: days.complete,
+      // A running month's projection needs today's sales so far.
+      running: days.complete ? null : runningMonth(orders, today, iso => londonDateString(new Date(iso))),
+    };
   } catch (err) {
     console.error("[staff-bonus] month revenue failed:", err);
     revenueError = "Couldn't reach Shopify just now. Try again, or type a figure";

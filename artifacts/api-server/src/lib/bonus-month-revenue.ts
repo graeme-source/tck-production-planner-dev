@@ -48,3 +48,23 @@ export function bestMonthBefore(
   }
   return best;
 }
+
+/**
+ * For a month still running, what the projection needs (Graeme, 29 Nov 2026:
+ * "a projected bonus number, based on the projected revenue for this
+ * month"): today's sales so far, the day of the month and the month's
+ * length. The page projects with @workspace/revenue-targets monthForecast and
+ * today's hourly pace — the same forecast as Numbers.
+ */
+export function runningMonth(
+  orders: Array<RevenueOrder & { created_at: string }>,
+  today: string,
+  londonDay: (iso: string) => string,
+): { todaySoFar: number; dayCount: number; daysInMonth: number } {
+  const [y, m] = today.split("-").map(Number);
+  return {
+    todaySoFar: monthRevenue(orders.filter(o => londonDay(o.created_at) === today)).total,
+    dayCount: Number(today.slice(8, 10)),
+    daysInMonth: new Date(Date.UTC(y!, m!, 0)).getUTCDate(),
+  };
+}

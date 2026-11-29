@@ -59,3 +59,15 @@ describe("best-ever month (29 Nov 2026)", () => {
     expect(bestMonthBefore(totals, "2025-09", null)).toBeNull();
   });
 });
+
+import { runningMonth } from "./bonus-month-revenue";
+
+describe("running month, for the projected bonus (29 Nov 2026)", () => {
+  it("takes today's sales, the day of the month and the month's length", () => {
+    const o = (id: number, at: string, total: string) =>
+      ({ id, created_at: at, total_price: total, financial_status: "paid", cancelled_at: null, refunds: [] }) as never;
+    const r = runningMonth([o(1, "2026-11-28T23:30:00Z", "50.00"), o(2, "2026-11-29T08:00:00Z", "40.00"), o(3, "2026-11-29T09:00:00Z", "10.00")],
+      "2026-11-29", iso => iso.slice(0, 10));
+    expect(r).toEqual({ todaySoFar: 50, dayCount: 29, daysInMonth: 30 });
+  });
+});
