@@ -16,7 +16,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Redirect } from "wouter";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BarChart2, Check, Loader2, Lock, PiggyBank, RotateCcw, SlidersHorizontal, TableProperties } from "lucide-react";
+import { BarChart2, Check, Loader2, Lock, LockOpen, PiggyBank, RotateCcw, Scale, SlidersHorizontal, TableProperties } from "lucide-react";
 import { monthLabel } from "@workspace/revenue-targets";
 import { useFounderArea } from "@/hooks/use-founder-area";
 import { useSensitivePinGate } from "@/hooks/use-sensitive-pin-gate";
@@ -26,12 +26,13 @@ import { PageHeader } from "@/components/page-header";
 import { SaveChip } from "@/components/save-chip";
 import { cn } from "@/lib/utils";
 import {
-  DEFAULT_BONUS_SCHEME, bonusFor, curveTop, bonusLadder, bonusRevenue, monthsAwaitingProfit,
-  type BonusMonthEntry, type BonusScheme,
+  DEFAULT_BONUS_SCHEME, bonusFor, curveTop, bonusLadder, bonusRevenue, lockFigures, lockedVsNow, monthsAwaitingProfit,
+  type BonusLock, type BonusMonthEntry, type BonusScheme,
 } from "@/lib/staff-bonus";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
-const gbp = (n: number) => `£${Math.round(n).toLocaleString("en-GB")}`;
+const gbp = (n: number) => `${n < 0 ? "−" : ""}£${Math.abs(Math.round(n)).toLocaleString("en-GB")}`;
+const dayLabel = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Europe/London" });
 
 interface SchemeResponse {
   scheme: Partial<BonusScheme> | null;
@@ -175,6 +176,8 @@ function Loaded({ data }: { data: SchemeResponse }) {
           month={month}
           isFuture={month > data.thisMonth}
           min={min}
+          str={str}
+          best={best}
           top={top}
           bestTop={bestTop}
           scheme={scheme}
@@ -226,6 +229,12 @@ function Loaded({ data }: { data: SchemeResponse }) {
         </div>
       </section>
 
+      {/* ── Locked bonuses ── */}
+      <section className="xl:col-span-2 rounded-2xl border-2 border-border bg-card p-5 space-y-3">
+        <h2 className="text-xl font-bold flex items-center gap-2"><Scale className="w-6 h-6 text-primary" /> Locked bonuses: paid vs now</h2>
+        <LockedMonths />
+      </section>
+
       {/* ── The scheme ── */}
       <section className="xl:col-span-2 rounded-2xl border-2 border-border bg-card p-5 space-y-4">
         <div className="flex items-center gap-3 flex-wrap">
@@ -271,9 +280,11 @@ function Loaded({ data }: { data: SchemeResponse }) {
 
 // ── One month: revenue + profit (QuickBooks or typed) + the bonus ──────────
 
-function MonthFigures({ month, isFuture, min, top, bestTop, scheme, targets }: {
-  month: string; isFuture: boolean; min: number; top: number; bestTop: BestMonth | null; scheme: BonusScheme; targets: ReactNode;
-}) {
+interface MonthProps {
+  isFuture: boolean; min: number; str: number; best: BestMonth | null; top: number; bestTop: BestMonth | null; scheme: BonusScheme; targets: ReactNode;
+}
+
+function MonthFigures({ month, ...props }: MonthProps & { month: string }) {
   const q = useQuery({
     queryKey: ["staff-bonus-month", month],
     queryFn: async (): Promise<MonthResponse> => {
@@ -289,7 +300,7 @@ function MonthFigures({ month, isFuture, min, top, bestTop, scheme, targets }: {
         <div className="rounded-xl border-2 border-dashed border-border px-4 py-5 flex items-center gap-2 text-base text-muted-foreground">
           <Loader2 className="w-5 h-5 animate-spin" /> Adding up {monthLabel(month)}…
         </div>
-        {targets}
+        {props.targets}
       </>
     );
   }
@@ -297,16 +308,14 @@ function MonthFigures({ month, isFuture, min, top, bestTop, scheme, targets }: {
     return (
       <>
         <p className="text-destructive text-base">Couldn't load {monthLabel(month)}: {q.error.message}</p>
-        {targets}
+        {props.targets}
       </>
     );
   }
-  return <MonthLoaded data={q.data} isFuture={isFuture} min={min} top={top} bestTop={bestTop} scheme={scheme} targets={targets} />;
+  return <MonthLoaded data={q.data} {...props} />;
 }
 
-function MonthLoaded({ data, isFuture, min, top, bestTop, scheme, targets }: {
-  data: MonthResponse; isFuture: boolean; min: number; top: number; bestTop: BestMonth | null; scheme: BonusScheme; targets: ReactNode;
-}) {
+function MonthLoaded({ data, isFuture, min, str, best, top, bestTop, scheme, targets }: MonthProps & { data: MonthResponse }) {
   const qc = useQueryClient();
   const month = data.month;
   const [profit, setProfit] = useState(data.entry.profit != null ? String(data.entry.profit) : "");
@@ -336,6 +345,11 @@ function MonthLoaded({ data, isFuture, min, top, bestTop, scheme, targets }: {
     const v = parseMoney(text);
     if (v !== undefined) overrideSave.schedule(v);
   };
+  const switchToQuickBooks = () => {
+    setProfit("");
+    profitSave.schedule(null);
+    void profitSave.flush();
+  };
   const backToActual = () => {
     setOverride("");
     setShowOverride(false);
@@ -356,6 +370,38 @@ function MonthLoaded({ data, isFuture, min, top, bestTop, scheme, targets }: {
         : data.revenue?.complete ? "QuickBooks has no figure yet. Type it instead."
           : "QuickBooks fills this once the month has finished, or type a figure.";
   const result = rev != null && pro != null ? bonusFor({ revenue: rev, profit: pro, minimum: min, stretch: top }, scheme) : null;
+
+  // ── Lock it in (finished months only) ──
+  const lock = data.entry.lock ?? null;
+  const finished = !isFuture && data.revenue?.complete === true;
+  const [confirmLock, setConfirmLock] = useState(false);
+  const onEntry = (entry: BonusMonthEntry) => {
+    qc.setQueryData<MonthResponse>(["staff-bonus-month", month], old => (old ? { ...old, entry } : old));
+    void qc.invalidateQueries({ queryKey: ["staff-bonus-locked"] });
+  };
+  const lockIn = useMutation({
+    mutationFn: async () => {
+      if (rev == null || pro == null) throw new Error("Revenue and profit are needed first");
+      const body = lockFigures({
+        revenue: rev, profit: pro, profitSource: typedProfit != null ? "typed" : "quickbooks",
+        minimum: min, stretch: str, bestMonth: best,
+      }, scheme);
+      const r = await fetch(`${BASE}/api/staff-bonus/month/${month}/lock`, {
+        method: "PUT", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+      });
+      if (!r.ok) throw new Error(((await r.json().catch(() => ({}))) as { error?: string }).error ?? `HTTP ${r.status}`);
+      return ((await r.json()) as { entry: BonusMonthEntry }).entry;
+    },
+    onSuccess: entry => { setConfirmLock(false); onEntry(entry); },
+  });
+  const unlock = useMutation({
+    mutationFn: async () => {
+      const r = await fetch(`${BASE}/api/staff-bonus/month/${month}/lock`, { method: "DELETE", credentials: "include" });
+      if (!r.ok) throw new Error(((await r.json().catch(() => ({}))) as { error?: string }).error ?? `HTTP ${r.status}`);
+      return ((await r.json()) as { entry: BonusMonthEntry }).entry;
+    },
+    onSuccess: onEntry,
+  });
 
   return (
     <>
@@ -385,10 +431,42 @@ function MonthLoaded({ data, isFuture, min, top, bestTop, scheme, targets }: {
         </div>
         <MoneyField label="Net operating profit" value={profit} onChange={onProfit} onBlur={() => void profitSave.flush()}
           placeholder={data.qboProfit != null ? String(Math.round(data.qboProfit)) : "e.g. 7000"} big hint={profitHint}
-          status={<SaveChip state={profitSave.state} error={profitSave.error} onRetry={() => void profitSave.flush()} />} />
+          status={<SaveChip state={profitSave.state} error={profitSave.error} onRetry={() => void profitSave.flush()} />}
+          after={typedProfit != null && data.qboProfit != null ? (
+            <button type="button" onClick={switchToQuickBooks} className="min-h-11 text-sm font-semibold text-primary inline-flex items-center gap-1.5">
+              <RotateCcw className="w-4 h-4" /> Use QuickBooks ({gbp(data.qboProfit)})
+            </button>
+          ) : undefined} />
       </div>
       {targets}
-      {result && rev != null ? <BonusResultCard result={result} rev={rev} min={min} top={top} bestTop={bestTop} scheme={scheme} /> : (
+      {lock ? (
+        <LockedCard lock={lock} month={month} revenueNow={s?.total ?? null} profitNow={data.qboProfit}
+          onUnlock={() => unlock.mutate()} unlocking={unlock.isPending} error={unlock.error?.message ?? null} />
+      ) : result && rev != null ? (
+        <>
+          <BonusResultCard result={result} rev={rev} min={min} top={top} bestTop={bestTop} scheme={scheme} />
+          {finished && (confirmLock ? (
+            <div className="rounded-2xl border-2 border-primary bg-primary/5 p-4 space-y-3">
+              <p className="text-base">
+                <strong>Lock in {gbp(result.paid)} for {monthLabel(month)}?</strong> It keeps these figures ({gbp(rev)} revenue, {gbp(pro!)} profit{typedProfit != null ? ", your figure" : " from QuickBooks"}) and this scheme. Later changes are shown beside it but never change it.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" onClick={() => lockIn.mutate()} disabled={lockIn.isPending}
+                  className="min-h-12 px-5 rounded-xl bg-primary text-primary-foreground text-base font-bold inline-flex items-center gap-2 disabled:opacity-60">
+                  {lockIn.isPending ? <Loader2 className="w-5 h-5 animate-spin" /> : <Lock className="w-5 h-5" />} Yes, lock it in
+                </button>
+                <button type="button" onClick={() => setConfirmLock(false)} className="min-h-12 px-5 rounded-xl border-2 border-border text-base font-semibold">Cancel</button>
+              </div>
+              {lockIn.error && <p className="text-sm font-semibold text-destructive">{lockIn.error.message}</p>}
+            </div>
+          ) : (
+            <button type="button" onClick={() => setConfirmLock(true)}
+              className="w-full min-h-14 rounded-2xl border-2 border-primary text-primary text-lg font-bold inline-flex items-center justify-center gap-2 hover:bg-primary/5">
+              <Lock className="w-5 h-5" /> Fix the bonus and lock it in
+            </button>
+          ))}
+        </>
+      ) : (
         <p className="text-base text-muted-foreground rounded-xl border-2 border-dashed border-border px-4 py-5">
           {rev == null ? "Type a revenue figure to try this month." : "Enter the month's net operating profit to see the bonus."}
         </p>
@@ -429,8 +507,108 @@ function BonusResultCard({ result, rev, min, top, bestTop, scheme }: {
   );
 }
 
-function MoneyField({ label, value, onChange, onBlur, placeholder, big, hint, status }: {
-  label: string; value: string; onChange: (v: string) => void; onBlur?: () => void; placeholder?: string; big?: boolean; hint?: string; status?: ReactNode;
+/** A locked month: what was paid, and what today's figures would pay. */
+function LockedCard({ lock, month, revenueNow, profitNow, onUnlock, unlocking, error }: {
+  lock: BonusLock; month: string; revenueNow: number | null; profitNow: number | null;
+  onUnlock: () => void; unlocking: boolean; error: string | null;
+}) {
+  const [confirm, setConfirm] = useState(false);
+  const v = lockedVsNow(lock, { revenue: revenueNow, profit: profitNow });
+  return (
+    <div className="rounded-2xl border-2 border-emerald-400 bg-emerald-50 dark:bg-emerald-950/30 p-5 space-y-3">
+      <p className="text-sm font-semibold uppercase tracking-wide text-muted-foreground flex items-center gap-1.5">
+        <Lock className="w-4 h-4" /> Locked in {dayLabel(lock.lockedAt)}
+      </p>
+      <p className="text-5xl font-black tabular-nums">{gbp(lock.paid)}</p>
+      <p className="text-base">
+        Paid on {gbp(lock.revenue)} revenue and {gbp(lock.profit)} profit ({lock.profitSource === "typed" ? "your figure" : "QuickBooks"}),
+        with {gbp(lock.minimum)} minimum and {gbp(lock.stretch)} stretch{lock.bestMonth ? `, topping out at ${monthLabel(lock.bestMonth.month)}'s ${gbp(lock.bestMonth.revenue)}` : ""}.
+        Cost with NI {gbp(lock.cost)}.
+      </p>
+      <NowVsPaid v={v} paid={lock.paid} profitKnown={profitNow != null} />
+      {confirm ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-sm font-semibold">Unlock {monthLabel(month)}? The locked figures are thrown away.</span>
+          <button type="button" onClick={onUnlock} disabled={unlocking} className="min-h-11 px-4 rounded-xl border-2 border-destructive text-destructive text-sm font-bold">
+            {unlocking ? "Unlocking…" : "Yes, unlock"}
+          </button>
+          <button type="button" onClick={() => setConfirm(false)} className="min-h-11 px-4 rounded-xl border-2 border-border text-sm font-semibold">Keep it locked</button>
+        </div>
+      ) : (
+        <button type="button" onClick={() => setConfirm(true)} className="min-h-11 text-sm font-semibold text-muted-foreground inline-flex items-center gap-1.5">
+          <LockOpen className="w-4 h-4" /> Unlock
+        </button>
+      )}
+      {error && <p className="text-sm font-semibold text-destructive">{error}</p>}
+    </div>
+  );
+}
+
+/** "Actual profit is this, but we paid this." */
+function NowVsPaid({ v, paid, profitKnown }: { v: ReturnType<typeof lockedVsNow>; paid: number; profitKnown: boolean }) {
+  const moved = v.revenueChange !== 0 || v.profitChange !== 0;
+  return (
+    <div className={cn("rounded-xl px-3 py-2 text-base",
+      v.difference === 0 ? "bg-background/70 border border-border" : "bg-amber-50 dark:bg-amber-950/30 border-2 border-amber-400")}>
+      {!moved ? (
+        <>Figures unchanged since it was locked{profitKnown ? "" : " (QuickBooks couldn't be read just now)"}.</>
+      ) : (
+        <>
+          <strong>Now:</strong> {gbp(v.revenueNow)} revenue ({signed(v.revenueChange)}), {gbp(v.profitNow)} profit ({signed(v.profitChange)}).{" "}
+          {v.difference === 0
+            ? <>The bonus would still be {gbp(paid)}.</>
+            : <>That would pay <strong>{gbp(v.wouldPay)}</strong>, so we paid <strong>{gbp(Math.abs(v.difference))} too {v.difference < 0 ? "much" : "little"}</strong>.</>}
+        </>
+      )}
+    </div>
+  );
+}
+
+const signed = (n: number) => (n === 0 ? "no change" : `${n > 0 ? "+" : "−"}£${Math.abs(n).toLocaleString("en-GB")}`);
+
+interface LockedMonth { month: string; lock: BonusLock; revenueNow: number | null; qboProfitNow: number | null; qboError: string | null }
+
+/** Every locked month, paid vs today's figures — are we over- or underpaying? */
+function LockedMonths() {
+  const q = useQuery({
+    queryKey: ["staff-bonus-locked"],
+    queryFn: async (): Promise<{ months: LockedMonth[] }> => {
+      const r = await fetch(`${BASE}/api/staff-bonus/locked`, { credentials: "include" });
+      if (!r.ok) throw new Error(((await r.json().catch(() => ({}))) as { error?: string }).error ?? `HTTP ${r.status}`);
+      return r.json();
+    },
+    staleTime: 5 * 60_000,
+  });
+  if (q.isPending) return <p className="text-base text-muted-foreground flex items-center gap-2"><Loader2 className="w-5 h-5 animate-spin" /> Loading locked bonuses…</p>;
+  if (q.isError) return <p className="text-destructive text-base">{q.error.message}</p>;
+  const rows = q.data.months.map(m => ({ ...m, v: lockedVsNow(m.lock, { revenue: m.revenueNow, profit: m.qboProfitNow }) }));
+  if (rows.length === 0) return <p className="text-base text-muted-foreground">Nothing locked in yet. Pick a finished month above and tap "Fix the bonus and lock it in".</p>;
+  const paid = rows.reduce((t, r) => t + r.lock.paid, 0);
+  const net = rows.reduce((t, r) => t + r.v.difference, 0);
+  return (
+    <div className="space-y-3">
+      <p className="text-base">
+        {gbp(paid)} paid over {rows.length} month{rows.length === 1 ? "" : "s"}.{" "}
+        {net === 0 ? "Today's figures agree with every one." : <>Today's figures would pay <strong>{gbp(paid + net)}</strong>: we've paid <strong>{gbp(Math.abs(net))} too {net < 0 ? "much" : "little"}</strong> overall.</>}
+      </p>
+      <div className="grid grid-cols-1 sm:grid-cols-2 2xl:grid-cols-3 gap-3">
+        {rows.map(r => (
+          <div key={r.month} className="rounded-2xl border-2 border-border bg-background p-4 space-y-2">
+            <div className="flex items-baseline justify-between gap-2">
+              <p className="text-lg font-bold">{monthLabel(r.month)}</p>
+              <p className="text-xs text-muted-foreground">locked {dayLabel(r.lock.lockedAt)}</p>
+            </div>
+            <p className="text-3xl font-black tabular-nums">{gbp(r.lock.paid)} <span className="text-base font-semibold text-muted-foreground">paid</span></p>
+            <NowVsPaid v={r.v} paid={r.lock.paid} profitKnown={r.qboProfitNow != null} />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function MoneyField({ label, value, onChange, onBlur, placeholder, big, hint, status, after }: {
+  label: string; value: string; onChange: (v: string) => void; onBlur?: () => void; placeholder?: string; big?: boolean; hint?: string; status?: ReactNode; after?: ReactNode;
 }) {
   return (
     <label className="block space-y-1">
@@ -451,6 +629,7 @@ function MoneyField({ label, value, onChange, onBlur, placeholder, big, hint, st
         />
       </span>
       {hint && <span className="block text-xs text-muted-foreground">{hint}</span>}
+      {after}
     </label>
   );
 }

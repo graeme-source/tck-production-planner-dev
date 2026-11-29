@@ -102,6 +102,8 @@ export function bonusFor(input: { revenue: number; profit: number; minimum: numb
 export interface BonusMonthEntry {
   profit: number | null;
   revenueOverride: number | null;
+  /** Set once the month's bonus is locked in. */
+  lock?: BonusLock | null;
 }
 
 /** Finished months (before `thisMonth`) with no net operating profit: none
@@ -137,4 +139,68 @@ export function bonusLadder(minimum: number, stretch: number, s: BonusScheme): A
     const bonus = revenueBonus(revenue, minimum, stretch, s);
     return { revenue, bonus, profitNeeded: Math.ceil(revenue * s.profitFloorPct / 100 + bonus) };
   });
+}
+
+/**
+ * "Fix the bonus and lock it in" (Graeme, 29 Nov 2026). What was decided for
+ * a finished month, kept as it stood — figures, targets and the scheme — so
+ * later changes to QuickBooks or refunds never change what was paid. The
+ * page shows the latest figures beside it: "actual profit is this, but we
+ * paid this".
+ */
+export interface BonusLockFigures {
+  revenue: number;
+  profit: number;
+  profitSource: "quickbooks" | "typed";
+  minimum: number;
+  stretch: number;
+  curveTop: number;
+  bestMonth: { month: string; revenue: number } | null;
+  scheme: BonusScheme;
+  revenueBonus: number;
+  paid: number;
+  cost: number;
+}
+export interface BonusLock extends BonusLockFigures { lockedAt: string }
+
+/** Just the scheme's own numbers, so a lock never carries stray fields. */
+export function schemeNumbers(s: BonusScheme): BonusScheme {
+  return {
+    atMinimum: s.atMinimum, atStretch: s.atStretch, curve: s.curve, step: s.step, perStep: s.perStep,
+    maxBonus: s.maxBonus, profitFloorPct: s.profitFloorPct, employerNiPct: s.employerNiPct,
+  };
+}
+
+export function lockFigures(input: {
+  revenue: number; profit: number; profitSource: "quickbooks" | "typed";
+  minimum: number; stretch: number; bestMonth: { month: string; revenue: number } | null;
+}, scheme: BonusScheme): BonusLockFigures {
+  const top = curveTop(input.minimum, input.stretch, input.bestMonth?.revenue);
+  const r = bonusFor({ revenue: input.revenue, profit: input.profit, minimum: input.minimum, stretch: top }, scheme);
+  return {
+    revenue: input.revenue, profit: input.profit, profitSource: input.profitSource,
+    minimum: input.minimum, stretch: input.stretch, curveTop: top,
+    bestMonth: top !== input.stretch ? input.bestMonth : null,
+    scheme: schemeNumbers(scheme), revenueBonus: r.revenueBonus, paid: r.paid, cost: r.cost,
+  };
+}
+
+/**
+ * The locked bonus against today's figures, worked out with the scheme and
+ * targets AS LOCKED — so the only thing that can differ is the figures.
+ * A missing figure today (QuickBooks down) falls back to the locked one.
+ * difference > 0: today's figures would pay more (we underpaid).
+ */
+export function lockedVsNow(lock: BonusLockFigures, now: { revenue: number | null; profit: number | null }) {
+  const revenueNow = now.revenue ?? lock.revenue;
+  const profitNow = now.profit ?? lock.profit;
+  const wouldPay = bonusFor({ revenue: revenueNow, profit: profitNow, minimum: lock.minimum, stretch: lock.curveTop }, lock.scheme).paid;
+  return {
+    revenueNow,
+    profitNow,
+    revenueChange: Math.round(revenueNow - lock.revenue),
+    profitChange: Math.round(profitNow - lock.profit),
+    wouldPay,
+    difference: wouldPay - lock.paid,
+  };
 }

@@ -25,7 +25,10 @@ import { getCachedRevenueByMonth } from "../lib/orders-cache";
 import { qboProfitForMonth } from "../lib/finance/qbo-profit";
 import { requireFounder } from "../middleware/founder-access";
 import { requirePeopleUnlock } from "../middleware/people-unlock";
-import { validate } from "../middleware/validate";
+import { rawBody, validate } from "../middleware/validate";
+import { LockBody, SchemeBody, type BonusLock } from "../lib/staff-bonus-schemas";
+
+export { LockBody, SchemeBody };
 import { loadRevenueTargetsState } from "../lib/revenue-targets-store";
 import { londonDateString } from "../lib/london-time";
 
@@ -34,16 +37,7 @@ router.use(requireFounder, requirePeopleUnlock);
 
 const KEY = "staff_bonus_scheme";
 
-export const SchemeBody = z.object({
-  atMinimum: z.number().min(0).max(100_000),
-  atStretch: z.number().min(0).max(100_000),
-  curve: z.number().min(0.1).max(5),
-  step: z.number().min(0).max(10_000_000),
-  perStep: z.number().min(0).max(100_000),
-  maxBonus: z.number().min(0).max(100_000),
-  profitFloorPct: z.number().min(0).max(100),
-  employerNiPct: z.number().min(0).max(100),
-}).strict();
+
 
 router.get("/scheme", async (_req: Request, res: Response) => {
   const row = (await db.execute<{ value: string; updated_at: string | null }>(
@@ -77,13 +71,17 @@ router.get("/scheme", async (_req: Request, res: Response) => {
 let monthTotalsCache: { at: number; totals: Map<string, number>; coverageStart: string | null } | null = null;
 const MONTH_TOTALS_TTL_MS = 15 * 60_000;
 
+async function readMonthTotals(): Promise<{ totals: Map<string, number>; coverageStart: string | null }> {
+  if (!monthTotalsCache || Date.now() - monthTotalsCache.at > MONTH_TOTALS_TTL_MS) {
+    const { coverageStart, rows } = await getCachedRevenueByMonth();
+    monthTotalsCache = { at: Date.now(), totals: monthlyRevenueTotals(rows), coverageStart };
+  }
+  return monthTotalsCache;
+}
+
 async function readBestMonths(months: readonly string[]): Promise<Record<string, { month: string; revenue: number } | null>> {
   try {
-    if (!monthTotalsCache || Date.now() - monthTotalsCache.at > MONTH_TOTALS_TTL_MS) {
-      const { coverageStart, rows } = await getCachedRevenueByMonth();
-      monthTotalsCache = { at: Date.now(), totals: monthlyRevenueTotals(rows), coverageStart };
-    }
-    const { totals, coverageStart } = monthTotalsCache;
+    const { totals, coverageStart } = await readMonthTotals();
     return Object.fromEntries(months.map(m => [m, bestMonthBefore(totals, m, coverageStart)]));
   } catch (err) {
     console.warn("[staff-bonus] best-ever month failed:", err instanceof Error ? err.message : err);
@@ -110,14 +108,24 @@ async function readQboProfit(month: string, today: string): Promise<{ profit: nu
 
 const MONTH_KEY_PREFIX = "staff_bonus_month:";
 
+
+
 export interface MonthEntry {
   profit: number | null;
   profitSavedAt: string | null;
   revenueOverride: number | null;
   revenueOverrideSavedAt: string | null;
+  lock: BonusLock | null;
 }
 
-const EMPTY_ENTRY: MonthEntry = { profit: null, profitSavedAt: null, revenueOverride: null, revenueOverrideSavedAt: null };
+const EMPTY_ENTRY: MonthEntry = { profit: null, profitSavedAt: null, revenueOverride: null, revenueOverrideSavedAt: null, lock: null };
+
+function parseLock(x: unknown): BonusLock | null {
+  if (!x || typeof x !== "object") return null;
+  const { lockedAt, ...rest } = x as Record<string, unknown>;
+  const body = LockBody.safeParse(rest);
+  return body.success && typeof lockedAt === "string" ? { ...body.data, lockedAt } : null;
+}
 
 function parseEntry(raw: string | null | undefined): MonthEntry {
   if (!raw) return { ...EMPTY_ENTRY };
@@ -125,7 +133,7 @@ function parseEntry(raw: string | null | undefined): MonthEntry {
     const v = JSON.parse(raw) as Partial<MonthEntry>;
     const n = (x: unknown) => (typeof x === "number" && Number.isFinite(x) ? x : null);
     const s = (x: unknown) => (typeof x === "string" ? x : null);
-    return { profit: n(v.profit), profitSavedAt: s(v.profitSavedAt), revenueOverride: n(v.revenueOverride), revenueOverrideSavedAt: s(v.revenueOverrideSavedAt) };
+    return { profit: n(v.profit), profitSavedAt: s(v.profitSavedAt), revenueOverride: n(v.revenueOverride), revenueOverrideSavedAt: s(v.revenueOverrideSavedAt), lock: parseLock(v.lock) };
   } catch {
     return { ...EMPTY_ENTRY };
   }
@@ -186,6 +194,59 @@ router.put("/month/:month", validate(MonthEntryBody), async (req: Request, res: 
     RETURNING value
   `)).rows[0];
   res.json({ ok: true, entry: parseEntry(row?.value) });
+});
+
+// ── Lock in a finished month's bonus ─────────────────────────────────────
+
+router.put("/month/:month/lock", validate(LockBody), async (req: Request, res: Response) => {
+  const month = MonthParam.safeParse(req.params.month);
+  if (!month.success) { res.status(400).json({ error: "month must be YYYY-MM" }); return; }
+  if (month.data >= monthOf(londonDateString())) { res.status(400).json({ error: "A month can only be locked in once it has finished" }); return; }
+  const body = LockBody.safeParse(rawBody(req));
+  if (!body.success) { res.status(400).json({ error: "Invalid figures", details: body.error.flatten() }); return; }
+  const lock: BonusLock = { ...body.data, lockedAt: new Date().toISOString() };
+  const key = `${MONTH_KEY_PREFIX}${month.data}`;
+  // Only if not already locked — a second tap can never overwrite what was decided.
+  const row = (await db.execute<{ value: string }>(sql`
+    INSERT INTO founder_settings (key, value, updated_at) VALUES (${key}, ${JSON.stringify({ lock })}, NOW())
+    ON CONFLICT (key) DO UPDATE SET value = (founder_settings.value::jsonb || EXCLUDED.value::jsonb)::text, updated_at = NOW()
+      WHERE (founder_settings.value::jsonb -> 'lock') IS NULL OR (founder_settings.value::jsonb -> 'lock') = 'null'::jsonb
+    RETURNING value
+  `)).rows[0];
+  if (!row) { res.status(409).json({ error: "This month is already locked in" }); return; }
+  res.json({ ok: true, entry: parseEntry(row.value) });
+});
+
+router.delete("/month/:month/lock", async (req: Request, res: Response) => {
+  const month = MonthParam.safeParse(req.params.month);
+  if (!month.success) { res.status(400).json({ error: "month must be YYYY-MM" }); return; }
+  const key = `${MONTH_KEY_PREFIX}${month.data}`;
+  const row = (await db.execute<{ value: string }>(sql`
+    UPDATE founder_settings SET value = (value::jsonb || '{"lock": null}'::jsonb)::text, updated_at = NOW()
+    WHERE key = ${key} RETURNING value
+  `)).rows[0];
+  res.json({ ok: true, entry: parseEntry(row?.value) });
+});
+
+/** Every locked month with its figures now — paid vs what today's figures say. */
+router.get("/locked", async (_req: Request, res: Response) => {
+  const rows = (await db.execute<{ key: string; value: string }>(
+    sql`SELECT key, value FROM founder_settings WHERE key LIKE ${`${MONTH_KEY_PREFIX}%`}`,
+  )).rows;
+  const locked = rows
+    .map(r => ({ month: r.key.slice(MONTH_KEY_PREFIX.length), lock: parseEntry(r.value).lock }))
+    .filter((x): x is { month: string; lock: BonusLock } => x.lock != null && isMonthKey(x.month))
+    .sort((a, b) => b.month.localeCompare(a.month));
+  const today = londonDateString();
+  let totals: Map<string, number> | null = null;
+  try { totals = (await readMonthTotals()).totals; } catch (err) {
+    console.warn("[staff-bonus] locked: month totals failed:", err instanceof Error ? err.message : err);
+  }
+  const months = await Promise.all(locked.map(async x => {
+    const q = await readQboProfit(x.month, today);
+    return { ...x, revenueNow: totals?.get(x.month) ?? null, qboProfitNow: q.profit, qboError: q.error };
+  }));
+  res.json({ months });
 });
 
 router.put("/scheme", validate(SchemeBody), async (req: Request, res: Response) => {

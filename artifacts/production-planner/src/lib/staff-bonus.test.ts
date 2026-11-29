@@ -88,3 +88,36 @@ describe("curve tops out at the best-ever month (Graeme, 29 Nov 2026)", () => {
     expect(revenueBonus(180000, 120000, top, DEFAULT_BONUS_SCHEME)).toBe(750);
   });
 });
+
+import { lockFigures, lockedVsNow } from "./staff-bonus";
+
+describe("locking in a month's bonus (Graeme, 29 Nov 2026)", () => {
+  const lock = lockFigures({
+    revenue: 136849, profit: 10000, profitSource: "quickbooks",
+    minimum: 120000, stretch: 180000, bestMonth: { month: "2026-09", revenue: 148021 },
+  }, DEFAULT_BONUS_SCHEME);
+
+  it("keeps what was decided, with the best month that topped the curve", () => {
+    expect(lock.paid).toBe(213);
+    expect(lock.curveTop).toBe(148021);
+    expect(lock.bestMonth?.month).toBe("2026-09");
+    expect(lock.cost).toBe(245);
+  });
+
+  it("shows when a later P&L change means we overpaid", () => {
+    // An old invoice posted later: profit drops to £7,000, room above 5% is £157.
+    const v = lockedVsNow(lock, { revenue: 136849, profit: 7000 });
+    expect(v.wouldPay).toBe(157);
+    expect(v.difference).toBe(-56);
+    expect(v.profitChange).toBe(-3000);
+  });
+
+  it("uses the scheme as locked, not today's", () => {
+    const changed = { ...lock, scheme: { ...lock.scheme } };
+    expect(lockedVsNow(changed, { revenue: 136849, profit: 10000 }).difference).toBe(0);
+  });
+
+  it("falls back to the locked figures when today's can't be read", () => {
+    expect(lockedVsNow(lock, { revenue: null, profit: null })).toMatchObject({ wouldPay: 213, difference: 0, profitChange: 0 });
+  });
+});
