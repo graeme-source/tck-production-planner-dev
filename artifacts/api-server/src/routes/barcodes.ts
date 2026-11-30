@@ -9,6 +9,7 @@
  *   GET  /recipes/:id                    a recipe's barcode groups + recent history (signed in)
  *   PUT  /recipes/:id/:kind              set a group's barcode (or, with no pack listing yet, the
  *                                        barcode HELD for the recipe); 409 asks to confirm a move (manager/admin)
+ *   POST /recipes/:id/check-shopify      re-read this recipe's listings from Shopify now — READS only (manager/admin)
  *   POST /variants/:variantId/use-shopify   take Shopify's barcode (manager/admin)
  *   POST /variants/:variantId/send-ours     send ours over a different number in Shopify (manager/admin)
  *   POST /variants/:variantId/retry-push    send again after "Not sent" (manager/admin)
@@ -34,7 +35,7 @@ import { rawBody, validate, validateQuery } from "../middleware/validate";
 import { requireFulfilmentAccess } from "../lib/fulfilment-access";
 import {
   BarcodeRefused, actorOf, applyF2fLinks, applySync, f2fSuggestions, loadOwnership, loadEvents, loadGroups, loadOverview, loadScanRejections, logScanRejection,
-  previewSync, reconcileBarcodes, retryPush, scanMap, sendOursToShopify,
+  previewSync, reconcileBarcodes, refreshShopifyForRecipe, retryPush, scanMap, sendOursToShopify,
   setGroupBarcode, setPackerBarcode, setSameProductAs, sharePackerBarcode, useShopifyBarcode, type Actor,
 } from "../lib/barcode-store";
 
@@ -79,6 +80,18 @@ router.put("/recipes/:id/:kind", requireManagerOrAdmin, validate(SetBody), async
 });
 
 const ConfirmBody = z.object(Confirm);
+
+// "Get from Shopify" on the recipe page: read this recipe's listings now, so
+// the cards show what Shopify holds this minute. Writes nothing to Shopify.
+router.post("/recipes/:id/check-shopify", requireManagerOrAdmin, validate(z.object({})), async (req, res) => {
+  const p = RecipeParams.safeParse(req.params);
+  if (!p.success) { res.status(400).json({ error: "Invalid recipe id" }); return; }
+  try {
+    const checked = await refreshShopifyForRecipe(p.data.id);
+    const { groups } = await loadGroups(p.data.id);
+    res.json({ checked, groups });
+  } catch (err) { fail(res, err, "POST /recipes/:id/check-shopify"); }
+});
 
 router.post("/variants/:variantId/use-shopify", requireManagerOrAdmin, validate(ConfirmBody), async (req, res) => {
   const p = VariantParams.safeParse(req.params);

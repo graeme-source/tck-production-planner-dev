@@ -10,11 +10,16 @@
  *   - Prep oven timings: when each meat goes in, self-correcting from what
  *     really happened.
  *   - UPF & nutrition on the website: what each product page shows.
+ *   - Barcodes: a link to the Barcodes page (not a pop-up), including what
+ *     the Calzone Club Special scans as (Graeme, 30 Nov 2026: "add it into
+ *     the recipe tools button" — at a special changeover he went looking
+ *     for the barcodes from the Recipes page).
  * Same look as the Station menu. Objectives F, G.
  */
 import { useEffect, useState } from "react";
 import type React from "react";
-import { Clock, Globe, MoreHorizontal, Sparkles } from "lucide-react";
+import { Barcode, ChevronRight, Clock, Globe, MoreHorizontal, Sparkles } from "lucide-react";
+import { useLocation } from "wouter";
 import { cn } from "@/lib/utils";
 import { TimingHealthCard, useTimingHealth } from "@/components/timing-health-card";
 import { MeatTimingReview } from "@/components/meat-timing-learning-card";
@@ -34,6 +39,7 @@ interface Tool {
 
 export function RecipeToolsMenu({ onEditRecipe }: { onEditRecipe: (recipeId: number) => void }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [, navigate] = useLocation();
   const [tool, setTool] = useState<ToolKey | null>(() =>
     typeof window !== "undefined" && window.location.hash === "#timing-data" ? "timing" : null);
   const timing = useTimingHealth();
@@ -129,6 +135,19 @@ export function RecipeToolsMenu({ onEditRecipe }: { onEditRecipe: (recipeId: num
                 </button>
               );
             })}
+            <button
+              role="menuitem"
+              type="button"
+              onClick={() => { setMenuOpen(false); navigate("/barcodes"); }}
+              className="w-full flex items-center gap-3 px-4 min-h-14 py-2.5 text-left hover:bg-secondary/60 active:bg-secondary transition-colors border-t border-border"
+            >
+              <Barcode className="w-5 h-5 flex-shrink-0 text-lime-700 dark:text-lime-400" />
+              <span className="flex-1 min-w-0">
+                <span className="block text-base font-semibold">Barcodes</span>
+                <span className="block text-xs text-muted-foreground">Every recipe's barcodes, and what the Calzone Club Special scans as</span>
+              </span>
+              <ChevronRight className="w-5 h-5 flex-shrink-0 text-muted-foreground" />
+            </button>
           </div>
         </>
       )}

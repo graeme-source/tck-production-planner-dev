@@ -979,6 +979,31 @@ export async function useShopifyBarcode(variantId: string, actor: Actor, confirm
   await pushProduct(link?.recipeId ?? null, link?.kind ?? null, link ? null : variantId, before, actor);
 }
 
+/**
+ * Re-reads ONE recipe's listings from Shopify now, instead of waiting for the
+ * hourly check, and records what Shopify holds. Only the Shopify-side fields
+ * change (what "Shopify and the app disagree" is worked out from); ours never
+ * does here. The recipe page's "Get from Shopify" then takes Shopify's number
+ * through "Use Shopify's" (shopifyFetchPlan, @workspace/barcodes).
+ * Returns how many listings were read.
+ */
+export async function refreshShopifyForRecipe(recipeId: number): Promise<number> {
+  const s = await loadOwnership();
+  const ids = s.links.filter(l => l.recipeId === recipeId).map(l => l.variantId);
+  if (!ids.length) return 0;
+  const live = await getVariantBarcodeDetails(ids);
+  const now = new Date();
+  for (const id of ids) {
+    const d = live.get(id);
+    await db.update(skuBarcodesTable)
+      .set(d
+        ? { shopifyBarcode: (d.barcode ?? "").trim() || null, shopifyProductId: d.productId, shopifyCheckedAt: now, shopifyMissing: false }
+        : { shopifyMissing: true, shopifyCheckedAt: now })
+      .where(eq(skuBarcodesTable.variantId, id));
+  }
+  return ids.length;
+}
+
 /** "Same product as": this listing is the same physical product as another
  *  (an F2F / CFF / discounted copy), so it may share that product's code.
  *  null clears it. */

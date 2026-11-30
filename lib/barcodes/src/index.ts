@@ -14,3 +14,4 @@ export * from "./reconcile";
 export * from "./push";
 export * from "./scan";
 export * from "./packer";
+export * from "./fetch";

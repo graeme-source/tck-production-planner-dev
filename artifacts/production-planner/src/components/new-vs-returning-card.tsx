@@ -35,7 +35,10 @@ export function NewVsReturningCard({
   trendOpen,
   onToggleTrend,
   grade,
+  change,
 }: {
+  /** Up or down on the previous period, beside the headline. */
+  change?: React.ReactNode;
   from: string;
   to: string;
   periodLabel: string;
@@ -75,11 +78,14 @@ export function NewVsReturningCard({
       ) : (
         <>
           {/* Panel-sized like every other Numbers tile (13 Nov 2026). */}
-          <p className="text-2xl font-display font-bold leading-tight">
-            <span className="text-primary">{bySales.new}% new</span>
-            <span className="text-muted-foreground font-normal"> · </span>
-            <span>{bySales.returning}% returning</span>
-          </p>
+          <div className="flex items-baseline gap-2 flex-wrap">
+            <p className="text-2xl font-display font-bold leading-tight">
+              <span className="text-primary">{bySales.new}% new</span>
+              <span className="text-muted-foreground font-normal"> · </span>
+              <span>{bySales.returning}% returning</span>
+            </p>
+            {change}
+          </div>
           {/* Two-colour bar: brand green for new, a calm neutral for returning. */}
           <div
             className="flex h-2.5 w-full overflow-hidden rounded-full bg-muted-foreground/20"
