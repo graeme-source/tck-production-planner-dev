@@ -292,3 +292,25 @@ html.dev-env.dark {
 @media (prefers-reduced-motion: reduce) {
   .stock-alarm-flash { animation: none; }
 }
+
+/* New message (components/messages/messages-button.tsx, Graeme 30 Nov 2026):
+   the button glows in brand green and the speech bubble wiggles like a bell
+   for a few seconds. Reduced motion → a steady green outline instead. */
+@keyframes message-ring-glow {
+  0%, 100% { box-shadow: 0 0 0 0 rgb(124 179 66 / 0.7); background-color: rgb(124 179 66 / 0.12); }
+  50% { box-shadow: 0 0 0 8px rgb(124 179 66 / 0); background-color: rgb(124 179 66 / 0.3); }
+}
+@keyframes message-ring-wiggle {
+  0%, 60%, 100% { transform: rotate(0deg) scale(1); }
+  10% { transform: rotate(-18deg) scale(1.25); }
+  20% { transform: rotate(16deg) scale(1.25); }
+  30% { transform: rotate(-12deg) scale(1.2); }
+  40% { transform: rotate(8deg) scale(1.1); }
+  50% { transform: rotate(-4deg) scale(1.05); }
+}
+.message-ringing { animation: message-ring-glow 1s ease-in-out infinite; }
+.message-ringing-icon { animation: message-ring-wiggle 1.2s ease-in-out infinite; transform-origin: 50% 20%; }
+@media (prefers-reduced-motion: reduce) {
+  .message-ringing { animation: none; box-shadow: 0 0 0 2px rgb(124 179 66); }
+  .message-ringing-icon { animation: none; }
+}

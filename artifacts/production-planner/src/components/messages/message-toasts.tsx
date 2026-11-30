@@ -22,6 +22,7 @@ import { conversationTitle, previewText, type Audience } from "@workspace/messag
 import { useAuth } from "@/contexts/auth-context";
 import { cn } from "@/lib/utils";
 import { openMessages, stationLabel, usePeople } from "./messages-api";
+import { announceNewMessage } from "@/lib/message-alert";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 const POLL_MS = 20_000;
@@ -88,6 +89,8 @@ export function MessageToasts({ at, paused }: { at: string[]; paused: boolean })
     }
     // While the chat panel is open they're reading anyway.
     if (first || paused || d.messages.length === 0) return;
+    // Ding, and the Messages button rings (Graeme, 30 Nov 2026).
+    announceNewMessage();
     setToasts(prev => {
       const seen = new Set(prev.map(t => t.id));
       const fresh = d.messages.filter(m => !seen.has(m.id));
