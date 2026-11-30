@@ -55,6 +55,9 @@ import { KpiGradeStrip, type KpiGradeStripProps } from "@/components/numbers-ben
 import { useDayPace } from "@/components/numbers-benchmarks/api";
 import { useSalesTrend } from "@/hooks/use-sales-trend";
 import { benchmarkDays, dayForecast, londonHoursGone, shareOfDayDone, type KpiId } from "@/lib/numbers-benchmarks";
+import { PeriodChange, previousCaption, usePreviousPeriod } from "@/components/period-change";
+import { completeSpend } from "@/lib/period-compare";
+import { useEmailRevenue } from "@/components/email-revenue-card";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 
@@ -333,8 +336,11 @@ function RoasTile({
   windowLabel,
   trend,
   grade,
+  change,
 }: {
   grade: GradeBar;
+  /** Up or down on the previous period (PeriodChange). */
+  change?: React.ReactNode;
   title: string;
   result: RoasResult;
   loading?: boolean;
@@ -351,7 +357,10 @@ function RoasTile({
           <Skeleton className="h-7 w-16 mt-1" />
         ) : result.available ? (
           <>
-            <p className="text-2xl font-display font-bold">{result.percent}%</p>
+            <div className="flex items-baseline gap-2 flex-wrap">
+              <p className="text-2xl font-display font-bold">{result.percent}%</p>
+              {change}
+            </div>
             <p className="text-xs text-muted-foreground mt-0.5 truncate">
               {formatGBP(result.revenue)} ÷ {formatGBP(result.spend)} spend
             </p>
@@ -384,8 +393,10 @@ function MoneyTile({
   loading,
   trend,
   grade,
+  change,
 }: {
   grade: GradeBar;
+  change?: React.ReactNode;
   title: string;
   value: number | null;
   sub?: string;
@@ -401,9 +412,12 @@ function MoneyTile({
           <Skeleton className="h-7 w-20 mt-1" />
         ) : (
           <>
-            <p className={`text-2xl font-display font-bold ${value == null ? "text-muted-foreground" : ""}`}>
-              {value == null ? "—" : formatGBP(value)}
-            </p>
+            <div className="flex items-baseline gap-2 flex-wrap">
+              <p className={`text-2xl font-display font-bold ${value == null ? "text-muted-foreground" : ""}`}>
+                {value == null ? "—" : formatGBP(value)}
+              </p>
+              {value != null && change}
+            </div>
             {sub && <p className="text-xs text-muted-foreground mt-0.5 truncate">{sub}</p>}
           </>
         )}
@@ -426,9 +440,12 @@ function KpiCard({
   belowValue,
   className,
   grade,
+  change,
 }: {
   /** The coloured title bar. */
   grade: GradeBar;
+  /** Up or down on the previous period (PeriodChange), beside the figure. */
+  change?: React.ReactNode;
   title: string;
   /** Small grey words under the title that pin down what it means, e.g.
    *  "Sales this month" under "Average Daily". */
@@ -457,7 +474,10 @@ function KpiCard({
         </p>
       ) : (
         <>
-          <p className="text-3xl font-display font-bold">{value}</p>
+          <div className="flex items-baseline gap-2 flex-wrap">
+            <p className="text-3xl font-display font-bold">{value}</p>
+            {change}
+          </div>
           {sub && <p className="text-xs text-muted-foreground">{sub}</p>}
           {belowValue}
           {extra}
@@ -566,8 +586,10 @@ function OrderTypeCard({
   loading,
   trend,
   grade,
+  change,
 }: {
   grade: GradeBar;
+  change?: React.ReactNode;
   type: (typeof CUSTOMER_TYPES)[number];
   count: number;
   dayCount: number;
@@ -595,7 +617,10 @@ function OrderTypeCard({
           <Skeleton className="h-7 w-12 mt-1" />
         ) : (
           <>
-            <p className="text-2xl font-display font-bold">{count}</p>
+            <div className="flex items-baseline gap-2 flex-wrap">
+              <p className="text-2xl font-display font-bold">{count}</p>
+              {change}
+            </div>
             {dailyAvg !== null && (
               <p className="text-xs text-muted-foreground mt-0.5">Daily avg: {dailyAvg}</p>
             )}
@@ -699,6 +724,34 @@ function FounderDashboard() {
   const periodDays = (kpi: KpiId) => benchmarkDays(period, dayShare(kpi));
   const { data: periodTrendData } = useSalesTrend(from, to, null, !period.empty);
 
+  // ── Up or down on the previous period (Graeme, 30 Nov 2026) ──────────────
+  // Like Shopify: the same length straight before, months by the calendar,
+  // and a running period against the previous one at the same time of day
+  // (lib/period-compare.ts). Both sides from the trend read, so they're
+  // counted by the same rules.
+  const prevPeriod = usePreviousPeriod(period, hoursGone);
+  const curFig = periodTrendData?.totals;
+  const prevFig = prevPeriod.figures;
+  const vsPrev = (
+    current: number | null | undefined,
+    previous: number | null | undefined,
+    fmt: (v: number) => string = formatGBP,
+    caption = prevPeriod.caption,
+  ) => <PeriodChange current={current} previous={previous} caption={caption} formatValue={fmt} />;
+  const fmtCount = (v: number) => (Math.round(v * 10) / 10).toLocaleString("en-GB");
+  const fmtPercent = (v: number) => `${Math.round(v)}%`;
+  // At a Glance: today against yesterday at this time; the month so far
+  // against the same days of last month at this time; the forecast against
+  // last month's whole total.
+  const prevToday = usePreviousPeriod(todayWindow, hoursGone);
+  const { data: todayTrend } = useSalesTrend(todayWindow.from, todayWindow.to, null);
+  const monthWindow = useMemo(() => periodWindow("monthToDate", today), [todayStr]);
+  const prevMonth = usePreviousPeriod(monthWindow, hoursGone);
+  const { data: monthTrend } = useSalesTrend(monthWindow.from, monthWindow.to, null);
+  const lastMonthWindow = useMemo(() => periodWindow("lastMonth", today), [todayStr]);
+  const { data: lastMonthTrend } = useSalesTrend(lastMonthWindow.from, lastMonthWindow.to, null);
+  const lastMonthName = format(new Date(`${lastMonthWindow.from}T12:00:00`), "MMMM");
+
   function applyPreset(id: PeriodPresetId) {
     const win = periodWindow(id, new Date());
     setCustomFrom(win.from);
@@ -763,6 +816,20 @@ function FounderDashboard() {
     staleTime: 5 * 60 * 1000,
     enabled: periodEnabled,
   });
+  // The previous period's conversion. Shopify's sessions come by the day, so
+  // a running period is set against the previous period's whole days — fine
+  // for a rate, and the caption says so.
+  const prevWin = prevPeriod.window;
+  const { data: prevConversion } = useQuery({
+    queryKey: ["founder-conversion", prevWin?.from, prevWin?.to],
+    queryFn: () => fetchConversion(prevWin!.from, prevWin!.to),
+    staleTime: 5 * 60 * 1000,
+    enabled: periodEnabled && !!prevWin,
+  });
+  const conversionCaption = previousCaption(prevWin ? { ...prevWin, cutAtHour: null } : null);
+  // Klaviyo's email revenue is by the day too, so it gets no arrow while
+  // the period is still running.
+  const { data: prevEmail } = useEmailRevenue(prevWin?.from ?? "", prevWin?.to ?? "", periodEnabled && !!prevWin && prevWin.cutAtHour == null);
 
   // Ad spend for every day of the period. Days with nothing recorded are
   // absent rather than zero, which is what lets the ROAS tile tell "we spent
@@ -1077,6 +1144,7 @@ function FounderDashboard() {
             loading={monthLoading}
             error={!!monthError}
             trend={glanceToggle("todaySales")}
+            change={vsPrev(todayTrend?.totals.revenue, prevToday.figures?.revenue, formatGBP, prevToday.caption)}
             grade={<KpiGradeStrip kpi="sales" value={monthSummary?.todayRevenue} days={benchmarkDays(todayWindow, dayShare("sales"))} forecast={dayForecast(monthSummary?.todayRevenue, dayShare("sales"))} />}
           />
           {glanceTrend === "todaySales" && (
@@ -1106,6 +1174,7 @@ function FounderDashboard() {
             loading={monthLoading}
             error={!!monthError}
             trend={glanceToggle("newCustomersToday")}
+            change={vsPrev(todayTrend?.totals.newCustomerRevenue, prevToday.figures?.newCustomerRevenue, formatGBP, prevToday.caption)}
             grade={<KpiGradeStrip kpi="newCustomerRevenue" value={monthSummary?.todayNewCustomerRevenue} days={benchmarkDays(todayWindow, dayShare("newCustomerRevenue"))} forecast={dayForecast(monthSummary?.todayNewCustomerRevenue, dayShare("newCustomerRevenue"))} />}
           />
           {glanceTrend === "newCustomersToday" && (
@@ -1135,6 +1204,7 @@ function FounderDashboard() {
             loading={monthLoading}
             error={!!monthError}
             trend={glanceToggle("monthToDate")}
+            change={vsPrev(monthTrend?.totals.revenue, prevMonth.figures?.revenue, formatGBP, prevMonth.caption)}
             grade={<KpiGradeStrip kpi="monthlySales" value={forecastMonth} forecast={forecastMonth} />}
             // Two columns wide: sales so far against the minimum and this
             // month's stretch, and the projected month-end against each.
@@ -1169,6 +1239,7 @@ function FounderDashboard() {
             loading={monthLoading}
             error={!!monthError}
             trend={glanceToggle("todayAov")}
+            change={vsPrev(todayTrend?.totals.aov, prevToday.figures?.aov, formatGBP, prevToday.caption)}
             grade={<KpiGradeStrip kpi="aov" value={monthSummary?.todayAov} />}
           />
           {glanceTrend === "todayAov" && (
@@ -1191,6 +1262,8 @@ function FounderDashboard() {
             qualifier="Sales this month"
             value={monthSummary ? formatGBP(monthSummary.averageDailyRevenue) : "—"}
             sub={monthSummary ? `Over ${monthSummary.dayCount} day${monthSummary.dayCount !== 1 ? "s" : ""} so far` : undefined}
+            // Same days on both sides, so the daily averages move exactly as the totals do.
+            change={vsPrev(monthTrend?.totals.revenue, prevMonth.figures?.revenue, formatGBP, prevMonth.caption)}
             loading={monthLoading}
             error={!!monthError}
             grade={<KpiGradeStrip kpi="sales" value={monthSummary?.averageDailyRevenue} />}
@@ -1206,6 +1279,7 @@ function FounderDashboard() {
             loading={monthLoading}
             error={!!monthError}
             grade={<KpiGradeStrip kpi="monthlySales" value={forecastMonth} />}
+            change={vsPrev(forecastMonth, lastMonthTrend?.totals.revenue, formatGBP, `vs ${lastMonthName}'s total`)}
           />
         </div>
         {/* Advertising efficiency (Graeme, 2026-10-11): new-customer ROAS
@@ -1270,6 +1344,7 @@ function FounderDashboard() {
                 loading={periodLoading}
                 error={!!periodError}
                 trend={periodToggle("revenue", ["orders"])}
+                change={vsPrev(curFig?.revenue, prevFig?.revenue)}
                 grade={period.id === "monthToDate"
                   ? <KpiGradeStrip kpi="monthlySales" value={forecastMonth} forecast={forecastMonth} />
                   : <KpiGradeStrip kpi="sales" value={periodSummary?.totalRevenue} days={periodDays("sales")} />}
@@ -1282,6 +1357,7 @@ function FounderDashboard() {
                 loading={periodLoading}
                 error={!!periodError}
                 trend={periodToggle("aov")}
+                change={vsPrev(curFig?.aov, prevFig?.aov)}
                 grade={<KpiGradeStrip kpi="aov" value={periodSummary?.aov} />}
               />
               {periodPanel(["aov"])}
@@ -1296,6 +1372,7 @@ function FounderDashboard() {
                 onClick={() => handleTypeClick(customerType("newCustomer").tag)}
                 loading={orderTypesLoading}
                 trend={periodToggle("newCustomerOrders")}
+                change={vsPrev(curFig?.newCustomerOrders, prevFig?.newCustomerOrders, fmtCount)}
                 grade={<KpiGradeStrip kpi="newCustomers" value={orderTypesLoading ? null : getGroupCount(customerType("newCustomer").tag)} days={periodDays("newCustomers")} />}
               />
               {periodPanel(["newCustomerOrders"])}
@@ -1304,6 +1381,7 @@ function FounderDashboard() {
                 value={newCustomerRevenue}
                 loading={orderTypesLoading}
                 trend={periodToggle("newCustomerRevenue")}
+                change={vsPrev(curFig?.newCustomerRevenue, prevFig?.newCustomerRevenue)}
                 grade={<KpiGradeStrip kpi="newCustomerRevenue" value={newCustomerRevenue} days={periodDays("newCustomerRevenue")} />}
               />
               {periodPanel(["newCustomerRevenue"])}
@@ -1312,6 +1390,7 @@ function FounderDashboard() {
                 result={periodRoas}
                 loading={roasLoading}
                 trend={periodToggle("roas")}
+                change={vsPrev(curFig?.roasPercent, prevFig?.roasPercent, fmtPercent)}
                 grade={<KpiGradeStrip kpi="newCustomerRoas" value={periodRoas.available ? periodRoas.percent : null} />}
               />
               {periodPanel(["roas"])}
@@ -1376,12 +1455,16 @@ function FounderDashboard() {
                           <span className={`text-2xl font-display font-bold ${periodSpendTotal == null ? "text-muted-foreground" : ""}`}>
                             {periodSpendTotal != null ? formatGBP(periodSpendTotal) : "Set…"}
                           </span>
+                          {vsPrev(completeSpend(curFig), completeSpend(prevFig))}
                           <Pencil className="w-3.5 h-3.5 text-muted-foreground opacity-60 group-hover:opacity-100" />
                         </button>
                       ) : (
-                        <p className={`text-2xl font-display font-bold ${periodSpendTotal == null ? "text-muted-foreground" : ""}`}>
-                          {periodSpendTotal != null ? formatGBP(periodSpendTotal) : "—"}
-                        </p>
+                        <div className="flex items-baseline gap-2 flex-wrap">
+                          <p className={`text-2xl font-display font-bold ${periodSpendTotal == null ? "text-muted-foreground" : ""}`}>
+                            {periodSpendTotal != null ? formatGBP(periodSpendTotal) : "—"}
+                          </p>
+                          {vsPrev(completeSpend(curFig), completeSpend(prevFig))}
+                        </div>
                       )}
                       {/* One honest line about where this number came from. It
                           never fills in a figure the app doesn't actually have. */}
@@ -1419,6 +1502,9 @@ function FounderDashboard() {
                   onClick={() => handleTypeClick(customerType(id).tag)}
                   loading={orderTypesLoading}
                   trend={periodToggle(id === "recurringSub" ? "recurringSubOrders" : "newSubOrders")}
+                  change={id === "recurringSub"
+                    ? vsPrev(curFig?.recurringSubOrders, prevFig?.recurringSubOrders, fmtCount)
+                    : vsPrev(curFig?.newSubOrders, prevFig?.newSubOrders, fmtCount)}
                   grade={<KpiGradeStrip kpi={id === "recurringSub" ? "recurringSubs" : "newSubs"} value={orderTypesLoading ? null : getGroupCount(customerType(id).tag)} days={periodDays(id === "recurringSub" ? "recurringSubs" : "newSubs")} />}
                 />
                 {periodPanel([id === "recurringSub" ? "recurringSubOrders" : "newSubOrders"])}
@@ -1432,6 +1518,7 @@ function FounderDashboard() {
                 sub="Recurring and new combined"
                 loading={orderTypesLoading}
                 trend={periodToggle("subscriptionRevenue")}
+                change={vsPrev(curFig?.subscriptionRevenue, prevFig?.subscriptionRevenue)}
                 grade={<KpiGradeStrip kpi="subscriptionRevenue" value={subscriptionRevenue} days={periodDays("subscriptionRevenue")} />}
               />
               {periodPanel(["subscriptionRevenue"])}
@@ -1449,7 +1536,10 @@ function FounderDashboard() {
                     <Skeleton className="h-7 w-16 mt-1" />
                   ) : periodConversion?.conversionRate != null ? (
                     <>
-                      <p className="text-2xl font-display font-bold">{(periodConversion.conversionRate * 100).toFixed(2)}%</p>
+                      <div className="flex items-baseline gap-2 flex-wrap">
+                        <p className="text-2xl font-display font-bold">{(periodConversion.conversionRate * 100).toFixed(2)}%</p>
+                        {vsPrev(periodConversion.conversionRate * 100, prevConversion?.conversionRate == null ? null : prevConversion.conversionRate * 100, (v) => `${v.toFixed(2)}%`, conversionCaption)}
+                      </div>
                       <p className="text-xs text-muted-foreground mt-0.5 truncate">
                         {periodConversion.orderCount != null && periodConversion.sessions != null
                           ? `${periodConversion.orderCount} of ${periodConversion.sessions} sessions · Shopify metric`
@@ -1472,6 +1562,8 @@ function FounderDashboard() {
                 to={to}
                 periodLabel={period.label}
                 trendOpen={periodTrend === "newCustomerRevenueShare" || periodTrend === "newCustomerShare"}
+                // New customers' share of sales, up or down.
+                change={vsPrev(curFig?.newCustomerRevenueSharePercent, prevFig?.newCustomerRevenueSharePercent, fmtPercent)}
                 // Revenue first; Orders is a flick away in the graph (Graeme, 26 Nov 2026).
                 onToggleTrend={periodToggle("newCustomerRevenueShare", ["newCustomerShare"]).onToggle}
                 // The grade stays on share of ORDERS — that's what the benchmark was set on.
@@ -1479,7 +1571,14 @@ function FounderDashboard() {
               />
               {periodPanel(["newCustomerRevenueShare", "newCustomerShare"])}
               {/* Klaviyo's email revenue, flows vs campaigns (Graeme, 2026-11-09). */}
-              <EmailRevenueCard from={from} to={to} periodLabel={period.label} totalSales={periodSummary?.totalRevenue} />
+              <EmailRevenueCard
+                from={from}
+                to={to}
+                periodLabel={period.label}
+                totalSales={periodSummary?.totalRevenue}
+                previousRevenue={prevWin?.cutAtHour == null && prevEmail?.connected && prevEmail.ok ? prevEmail.split.revenue : null}
+                previousCaption={prevPeriod.caption}
+              />
             </div>
 
             {/* Drill-down. Tap any count tile above to open the orders behind

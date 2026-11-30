@@ -12,6 +12,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { AlertCircle, ChevronDown, Mail } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
+import { PeriodChange } from "@/components/period-change";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 
@@ -24,8 +25,9 @@ export type EmailRevenueReport =
     split: Part & { campaigns: Part; flows: Part; byFlow: Array<Part & { flowId: string; name: string }> };
   };
 
-export function useEmailRevenue(from: string, to: string) {
+export function useEmailRevenue(from: string, to: string, enabled = true) {
   return useQuery<EmailRevenueReport>({
+    enabled,
     queryKey: ["klaviyo-email-revenue", from, to],
     queryFn: async () => {
       const res = await fetch(`${BASE}/api/klaviyo-email-revenue?${new URLSearchParams({ from, to })}`, { credentials: "include" });
@@ -41,7 +43,10 @@ export function useEmailRevenue(from: string, to: string) {
 const gbp = (n: number) => `£${Math.round(n).toLocaleString("en-GB")}`;
 const orders = (n: number) => `${n.toLocaleString("en-GB")} order${n === 1 ? "" : "s"}`;
 
-export function EmailRevenueCard({ from, to, periodLabel, totalSales }: {
+export function EmailRevenueCard({ from, to, periodLabel, totalSales, previousRevenue, previousCaption = "" }: {
+  /** The previous period's email revenue, for the up/down arrow. Null = none. */
+  previousRevenue?: number | null;
+  previousCaption?: string;
   from: string;
   to: string;
   periodLabel: string;
@@ -83,7 +88,10 @@ export function EmailRevenueCard({ from, to, periodLabel, totalSales }: {
       ) : s && (
         <>
           <div>
-            <p className="text-2xl font-display font-bold">{gbp(s.revenue)}</p>
+            <div className="flex items-baseline gap-2 flex-wrap">
+              <p className="text-2xl font-display font-bold">{gbp(s.revenue)}</p>
+              <PeriodChange current={s.revenue} previous={previousRevenue} caption={previousCaption} formatValue={gbp} />
+            </div>
             <p className="text-xs text-muted-foreground">
               {orders(s.orders)}{salesPct != null ? ` · ${salesPct}% of total sales` : ""}
             </p>

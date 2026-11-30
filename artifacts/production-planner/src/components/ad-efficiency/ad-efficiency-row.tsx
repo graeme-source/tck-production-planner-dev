@@ -15,10 +15,11 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { useSalesTrend } from "@/hooks/use-sales-trend";
 import {
-  adWindows, earliestDayNeeded, measureWindow, roasBand, roasShade, roasVerdict, rollingSeries, shadeAtRatio, ROAS_SHADE_ANCHORS, ROAS_SHADE_STEPS,
+  adWindows, earliestDayNeeded, measureWindow, windowOf, roasBand, roasShade, roasVerdict, rollingSeries, shadeAtRatio, ROAS_SHADE_ANCHORS, ROAS_SHADE_STEPS,
   type AdDay, type AdEfficiencySettings, type SparkPoint,
 } from "@/lib/ad-efficiency";
-import { yesterdayLondon, type RoasResult, type RoasWindow } from "@/lib/roas";
+import { addDays, yesterdayLondon, type RoasResult, type RoasWindow } from "@/lib/roas";
+import { PeriodChange, previousCaption } from "@/components/period-change";
 import {
   canExpandDayList, dayListCaption, dayListToggleLabel, readDayListExpanded, visibleDayRows, writeDayListExpanded,
 } from "@/lib/kpi-day-list";
@@ -230,8 +231,11 @@ function LastSevenDays({ points, dayOnly, target, caption, expandId }: {
 }
 
 function RoasCard({
-  title, qualifier, result, target, settings, spark, daily, dailyCaption, dayListId, sparkCaption, window: win, revenueLabel, onShowHistory,
+  title, qualifier, result, target, settings, spark, daily, dailyCaption, dayListId, sparkCaption, window: win, revenueLabel, onShowHistory, previous, previousWindow,
 }: {
+  /** The same measure over the window straight before, for the up/down arrow. */
+  previous?: RoasResult;
+  previousWindow?: RoasWindow;
   title: string;
   /** The window, under the title: "Last 7 days". */
   qualifier: string;
@@ -275,7 +279,17 @@ function RoasCard({
           <div className="min-w-0">
             {result.available ? (
               <>
-                <p className="text-5xl font-display font-bold tabular-nums leading-none">{result.percent}%</p>
+                <div className="flex items-baseline gap-2 flex-wrap">
+                  <p className="text-5xl font-display font-bold tabular-nums leading-none">{result.percent}%</p>
+                  {previous && previousWindow && (
+                    <PeriodChange
+                      current={result.percent}
+                      previous={previous.available ? previous.percent : null}
+                      caption={previousCaption({ ...previousWindow, cutAtHour: null })}
+                      formatValue={(v) => `${v}%`}
+                    />
+                  )}
+                </div>
                 <p className="text-sm text-muted-foreground mt-2">{Math.round((result.percent / target) * 100)}% of target</p>
               </>
             ) : (
@@ -321,11 +335,18 @@ function RoasCard({
 
 export function AdEfficiencyRow() {
   const lastDay = yesterdayLondon(Date.now());
-  const from = earliestDayNeeded(lastDay);
+  // Back far enough for the 30 days before the 30-day cards' window too,
+  // for their up/down arrows (Graeme, 30 Nov 2026).
+  const needed = earliestDayNeeded(lastDay);
+  const from = needed < addDays(lastDay, -59) ? needed : addDays(lastDay, -59);
   const trend = useSalesTrend(from, lastDay, "day");
   const settingsQ = useAdEfficiencySettings();
   const [historyOpen, setHistoryOpen] = useState(false);
   const windows = useMemo(() => adWindows(lastDay), [lastDay]);
+  const before = useMemo(() => ({
+    last7: windowOf(addDays(lastDay, -13), addDays(lastDay, -7)),
+    last30: windowOf(addDays(lastDay, -59), addDays(lastDay, -30)),
+  }), [lastDay]);
 
   const days: AdDay[] = useMemo(
     () => (trend.data?.buckets ?? []).map((b) => ({
@@ -345,12 +366,15 @@ export function AdEfficiencyRow() {
       // Rolling 30 days, not month-to-date (Graeme, 2026-10-11).
       nc30: measureWindow(days, windows.last30, "newCustomer"),
       total30: measureWindow(days, windows.last30, "total"),
+      prev7: measureWindow(days, before.last7, "newCustomer"),
+      prevNc30: measureWindow(days, before.last30, "newCustomer"),
+      prevTotal30: measureWindow(days, before.last30, "total"),
       spark7: rollingSeries(days, "newCustomer", 7, lastDay),
       sparkNc30: rollingSeries(days, "newCustomer", 30, lastDay),
       spark30: rollingSeries(days, "total", 30, lastDay),
       dailyNc: rollingSeries(days, "newCustomer", 1, lastDay, 7),
     };
-  }, [days, windows, settings, trend.data, lastDay]);
+  }, [days, windows, before, settings, trend.data, lastDay]);
 
   const failed = trend.error || settingsQ.error;
 
@@ -378,6 +402,8 @@ export function AdEfficiencyRow() {
               title="7-day new customer ROAS"
               qualifier="Last 7 days"
               result={view.last7}
+              previous={view.prev7}
+              previousWindow={before.last7}
               target={settings.ncRoas7dTargetPct}
               settings={settings}
               spark={view.spark7}
@@ -392,6 +418,8 @@ export function AdEfficiencyRow() {
               title="30-day new customer ROAS"
               qualifier="Last 30 days"
               result={view.nc30}
+              previous={view.prevNc30}
+              previousWindow={before.last30}
               target={settings.ncRoasMtdTargetPct}
               settings={settings}
               spark={view.sparkNc30}
@@ -405,6 +433,8 @@ export function AdEfficiencyRow() {
               title="30-day ROAS on total sales"
               qualifier="Last 30 days"
               result={view.total30}
+              previous={view.prevTotal30}
+              previousWindow={before.last30}
               target={settings.totalRoas30dTargetPct}
               settings={settings}
               spark={view.spark30}
