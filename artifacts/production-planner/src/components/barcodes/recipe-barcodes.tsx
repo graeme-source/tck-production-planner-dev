@@ -15,11 +15,17 @@
  *
  * Autosaves with a visible state (charter rule 5). A number another product
  * holds is moved only after the person confirms (MoveConfirmDialog).
+ *
+ * "Get from Shopify" (Graeme, 30 Nov 2026): one press re-reads THIS recipe's
+ * listings from Shopify (not waiting for the hourly check) and takes
+ * Shopify's number wherever it differs, through the same "Use Shopify's"
+ * path and confirmations. It never sends anything to Shopify, and never
+ * touches the Club Special. Rules: shopifyFetchPlan (@workspace/barcodes).
  */
 import { useEffect, useState } from "react";
 import { Link } from "wouter";
 import { AlertTriangle, Barcode, Check, ChevronRight, CloudUpload, Hand, Info, Loader2, RefreshCw, Send } from "lucide-react";
-import { checkGtin } from "@workspace/barcodes";
+import { checkGtin, shopifyFetchPlan, type FetchStep } from "@workspace/barcodes";
 import { useAutosave } from "@/hooks/use-autosave";
 import { SaveChip } from "@/components/save-chip";
 import { cn } from "@/lib/utils";
@@ -225,17 +231,130 @@ export function BarcodeGroupCard({ group, canEdit, prominent }: { group: GroupVi
  * where setting the barcode is part of making the label (shown near the top,
  * bigger); otherwise the compact section on the recipe page.
  */
+/** What one "Get from Shopify" press did, in words for the person who pressed it. */
+interface FetchOutcome { taken: string[]; notes: string[] }
+
+function useGetFromShopify(recipeId: number) {
+  const invalidate = useInvalidateBarcodes();
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<{ tone: "ok" | "warn"; text: string } | null>(null);
+  // A step waiting on a move/take confirmation, and what's left after it.
+  const [waiting, setWaiting] = useState<{ pending: PendingMove; rest: FetchStep[]; out: FetchOutcome } | null>(null);
+  const [confirming, setConfirming] = useState(false);
+
+  const finish = async (out: FetchOutcome) => {
+    await invalidate();
+    const parts = [
+      out.taken.length ? `Took Shopify's number — ${out.taken.join("; ")}.` : "",
+      ...out.notes,
+    ].filter(Boolean);
+    setResult(parts.length
+      ? { tone: out.notes.length ? "warn" : "ok", text: parts.join(" ") }
+      : { tone: "ok", text: "Checked Shopify just now — the barcodes already match." });
+    setBusy(false);
+  };
+
+  /** Runs the steps in order; stops to ask when a number must move. */
+  const run = async (steps: FetchStep[], out: FetchOutcome): Promise<void> => {
+    for (let i = 0; i < steps.length; i++) {
+      const s = steps[i]!;
+      if (s.action === "listings-differ") {
+        out.notes.push(`${s.label}: its listings hold different numbers in Shopify (${s.codes.join(", ")}) — press "Use Shopify's" on the right one.`);
+        continue;
+      }
+      if (s.action !== "take") continue;
+      try {
+        await barcodesApi(`/variants/${s.variantId}/use-shopify`, { method: "POST", body: JSON.stringify({}) });
+        out.taken.push(`${s.label}: ${s.code}`);
+      } catch (e) {
+        const err = e as ApiError;
+        if (err.status === 409 && err.body?.confirm) {
+          setWaiting({ pending: { code: s.code, confirm: err.body.confirm, reason: err.message, holders: err.body.holders ?? [], target: s.label, useShopifyVariant: s.variantId }, rest: steps.slice(i + 1), out });
+          return;
+        }
+        out.notes.push(`${s.label}: ${err.message}`);
+      }
+    }
+    await finish(out);
+  };
+
+  const start = async () => {
+    setBusy(true);
+    setResult(null);
+    try {
+      const r = await barcodesApi<{ checked: number; groups: GroupView[] }>(`/recipes/${recipeId}/check-shopify`, { method: "POST", body: JSON.stringify({}) });
+      if (!r.checked) {
+        await finish({ taken: [], notes: ["This recipe has no Shopify listing linked, so there's nothing to fetch."] });
+        return;
+      }
+      await run(shopifyFetchPlan(r.groups), { taken: [], notes: [] });
+    } catch (e) {
+      setResult({ tone: "warn", text: `Couldn't reach Shopify: ${(e as Error).message}` });
+      setBusy(false);
+    }
+  };
+
+  const confirm = async (p: PendingMove) => {
+    if (!waiting) return;
+    const { rest, out } = waiting;
+    setConfirming(true);
+    try {
+      await barcodesApi(`/variants/${p.useShopifyVariant}/use-shopify`, { method: "POST", body: JSON.stringify({ confirmMove: true, confirmTake: p.confirm === "take" }) });
+      out.taken.push(`${p.target}: ${p.code}`);
+      setWaiting(null);
+      await run(rest, out);
+    } catch (e) {
+      const err = e as ApiError;
+      // Moving from an old product can reveal a current one too — ask again.
+      if (err.status === 409 && err.body?.confirm === "take") {
+        setWaiting({ pending: { ...p, confirm: "take", reason: err.message, holders: err.body.holders ?? [] }, rest, out });
+      } else {
+        setWaiting(null);
+        out.notes.push(`${p.target}: ${err.message}`);
+        await run(rest, out);
+      }
+    } finally {
+      setConfirming(false);
+    }
+  };
+
+  const cancel = async () => {
+    if (!waiting) return;
+    const { pending, rest, out } = waiting;
+    setWaiting(null);
+    out.notes.push(`${pending.target}: not changed — Shopify's ${pending.code} is on another product.`);
+    await run(rest, out);
+  };
+
+  return { busy, result, start, waiting: waiting?.pending ?? null, confirming, confirm, cancel };
+}
+
 export function RecipeBarcodes({ recipeId, active, canEdit, prominent = false }: { recipeId: number; active: boolean; canEdit: boolean; prominent?: boolean }) {
   const q = useRecipeBarcodes(active ? recipeId : null);
+  const fetcher = useGetFromShopify(recipeId);
   if (!active) return null;
+  const hasListing = !!q.data?.groups.some(g => !g.pending);
   return (
     <section className={prominent ? "rounded-2xl border-2 border-border bg-card p-5 space-y-3" : "mt-4 border-t border-border pt-4 space-y-3"}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         {prominent
           ? <h2 className="text-xl font-bold flex items-center gap-2"><Barcode className="w-6 h-6 text-[#7cb342]" /> Barcode</h2>
           : <h4 className="text-sm font-semibold flex items-center gap-2"><Barcode className="w-4 h-4 text-[#7cb342]" /> Barcodes</h4>}
-        <Link href="/barcodes" className="text-sm font-semibold text-primary flex items-center gap-1">All barcodes <ChevronRight className="w-4 h-4" /></Link>
+        <div className="flex flex-wrap items-center gap-3">
+          {canEdit && hasListing && (
+            <button type="button" disabled={fetcher.busy} onClick={() => void fetcher.start()} className={cn(smallBtn, "bg-card")}>
+              {fetcher.busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />} Get from Shopify
+            </button>
+          )}
+          <Link href="/barcodes" className="text-sm font-semibold text-primary flex items-center gap-1">All barcodes <ChevronRight className="w-4 h-4" /></Link>
+        </div>
       </div>
+      {fetcher.result && (
+        <p className={cn("text-sm font-semibold flex items-start gap-1.5", fetcher.result.tone === "ok" ? "text-emerald-700 dark:text-emerald-400" : "text-amber-700 dark:text-amber-400")}>
+          {fetcher.result.tone === "ok" ? <Check className="w-4 h-4 mt-0.5 shrink-0" /> : <Info className="w-4 h-4 mt-0.5 shrink-0" />} {fetcher.result.text}
+        </p>
+      )}
+      <MoveConfirmDialog pending={fetcher.waiting} busy={fetcher.confirming} onConfirm={p => void fetcher.confirm(p)} onCancel={() => void fetcher.cancel()} />
       <p className={cn("text-muted-foreground", prominent ? "text-sm" : "text-xs")}>
         One number for the label, the packing scanner and Shopify. Set it here {prominent ? "or on the recipe page" : "or on the product label page"} — it's the same number. It prints on the label straight away and is sent to Shopify.
       </p>
