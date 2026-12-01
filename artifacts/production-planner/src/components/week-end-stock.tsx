@@ -25,6 +25,7 @@ import { format, formatDistanceToNowStrict } from "date-fns";
 import { describeWeekEnd, formatEndPacks, leadsWithBestGuess, weekEndFactoryNumber, type WeekEndLate } from "@workspace/stock-prediction";
 import { Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { OrderLimitsLink } from "@/components/delivery-order-limits-dialog";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 
@@ -35,6 +36,9 @@ interface ServerDay {
   plannedPacks: number;
   hasPlan: boolean;
   late: (WeekEndLate & { samples: number; typicalDayPacks: number }) | null;
+  /** The delivery day's order limit and orders placed so far (despatch days). */
+  orderLimit?: number | null;
+  ordersPlaced?: number;
 }
 
 type WeekEndStockResponse =
@@ -50,6 +54,8 @@ type WeekEndStockResponse =
       days: ServerDay[];
       sales?: { last7: number; normal7: number; ratio: number | null; factor: number };
       klaviyoConnected: boolean;
+      /** Weekdays Zapiet delivers on ("tuesday" …). */
+      deliveryWeekdays?: string[];
     };
 
 const dayName = (d: string) => format(new Date(`${d}T12:00:00`), "EEE");
@@ -206,6 +212,10 @@ export function WeekEndStock({ weekStart, knownPacksByDate, ordersReady, couldMa
           No more orders expected for {result.closedDays.map(d => dayName(nextDay(d))).join(", ")} delivery — closed or full on Zapiet.
         </p>
       )}
+      <OrderLimitsLink
+        weekdays={data.deliveryWeekdays ?? ["tuesday", "wednesday", "thursday", "friday", "saturday"]}
+        placed={Object.fromEntries(data.days.filter(d => d.isDispatchDay).map(d => [format(new Date(`${d.deliveryDate}T12:00:00`), "EEEE").toLowerCase(), { placed: d.ordersPlaced ?? 0, date: d.deliveryDate }]))}
+      />
     </>,
   );
 }

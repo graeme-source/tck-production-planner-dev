@@ -39,6 +39,10 @@ import { remainingFulfilmentPacks } from "../lib/remaining-fulfilment";
 import { londonDateString } from "../lib/london-time";
 import { calzoneRecipeIds, stockAt, FACTORY_PACK_SIZE } from "../lib/fridge-history";
 import { getNonDispatchDates } from "./production-plans";
+import { sql } from "drizzle-orm";
+import { requireManagerOrAdmin } from "../middleware/roles";
+import { validate } from "../middleware/validate";
+import { WEEKDAYS, limitForDelivery, parseOrderLimits, roomLeftPacks, type OrderLimits } from "../lib/delivery-order-limits";
 import { loadDeliveryCalendar } from "../lib/next-delivery-calendar";
 import { isOpenDeliveryDate } from "../lib/next-delivery-after-weekend";
 
@@ -83,6 +87,39 @@ async function stockNow(ids: number[]): Promise<{ packs: number; countedAt: stri
   return { packs: Math.round(packs), countedAt: newest ? newest.toISOString() : null };
 }
 
+// ── Order limits per delivery weekday (Graeme, 1 Dec 2026) ─────────────────
+// Kept in step with Zapiet's "Maximum number of orders per day" by hand —
+// Zapiet's API doesn't share them. See lib/delivery-order-limits.ts.
+const LIMITS_KEY = "delivery_order_limits_weekday";
+
+async function readLimits(): Promise<OrderLimits> {
+  const r = await db.execute<{ value: string }>(sql`SELECT value FROM app_settings WHERE key = ${LIMITS_KEY}`);
+  return parseOrderLimits(r.rows[0]?.value);
+}
+
+const limitsBody = z.object({
+  limits: z.object(Object.fromEntries(WEEKDAYS.map(d => [d, z.number().int().min(0).max(5000).nullable().optional()]))),
+});
+
+router.get("/limits", async (_req, res) => {
+  res.json({ limits: await readLimits() });
+});
+
+router.put("/limits", requireManagerOrAdmin, validate(limitsBody), async (req, res) => {
+  const body = (req.body as { limits: Record<string, number | null | undefined> }).limits;
+  const next: OrderLimits = { ...(await readLimits()) };
+  for (const d of WEEKDAYS) {
+    if (!(d in body)) continue;
+    const n = body[d];
+    if (n == null) delete next[d]; else next[d] = n;
+  }
+  await db.execute(sql`
+    INSERT INTO app_settings (key, value, updated_at) VALUES (${LIMITS_KEY}, ${JSON.stringify(next)}, NOW())
+    ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()
+  `);
+  res.json({ limits: next });
+});
+
 router.get("/", async (req, res) => {
   const q = Query.safeParse(req.query);
   if (!q.success) { res.status(400).json({ error: q.error.issues[0]?.message ?? "weekStart (a Monday, YYYY-MM-DD) required" }); return; }
@@ -114,7 +151,7 @@ router.get("/", async (req, res) => {
     const dispatchDates = dates.filter(isDispatchDay);
     const lastCutoff = Math.max(now, ...dispatchDates.map(d => orderCutoffMs(addDays(d, 1))));
 
-    const [stock, wrapByRecipe, planned, fulfilment, { orders }, emailWindow, delivery] = await Promise.all([
+    const [stock, wrapByRecipe, planned, fulfilment, { orders }, emailWindow, delivery, limits] = await Promise.all([
       stockNow(ids),
       loadStillToWrapToday(today, ids),
       loadPlannedTwoPacksByDate(dates.filter(d => d > today), ids),
@@ -122,14 +159,21 @@ router.get("/", async (req, res) => {
       loadForecastOrders(),
       loadEmailWindow(now, lastCutoff),
       loadDeliveryCalendar(),
+      readLimits(),
     ]);
+    // Packs per order, to turn the orders left under a limit into packs:
+    // the last 28 days' orders.
+    const since = now - 28 * 86_400_000;
+    const recent = orders.filter(o => o.createdAt >= since && o.cancelledAt == null && o.packs > 0);
+    const packsPerOrder = recent.length ? recent.reduce((n, o) => n + o.packs, 0) / recent.length : 2;
     const byDate = indexOrdersByDate(orders);
+    const ordersPlacedFor = (deliveryDate: string) => (byDate.get(deliveryDate) ?? []).filter(o => o.cancelledAt == null).length;
     const sum = (rec: Record<number, number>) => Object.values(rec).reduce((s, n) => s + (Number(n) || 0), 0);
 
     const days = dates.map(date => {
       const deliveryDate = addDays(date, 1);
       const dispatch = isDispatchDay(date);
-      let late: null | { latePacks: number; low: number; high: number; closed: boolean; samples: number; typicalDayPacks: number; deliveryClosed?: boolean } = null;
+      let late: null | { latePacks: number; low: number; high: number; closed: boolean; samples: number; typicalDayPacks: number; deliveryClosed?: boolean; capPacks?: number | null } = null;
       if (dispatch) {
         const cutoff = orderCutoffMs(deliveryDate);
         const f = forecastLateOrders({
@@ -140,14 +184,16 @@ router.get("/", async (req, res) => {
         if (f.closed || f.samples >= MIN_FORECAST_SAMPLES) {
           late = { latePacks: f.latePacks, low: f.low, high: f.high, closed: f.closed, samples: f.samples, typicalDayPacks: f.typicalDayPacks };
         }
-        // Closed on the checkout calendar (Zapiet blackout, or full — Zapiet
-        // closes a day itself once it reaches the order limit set in Zapiet):
-        // no more orders. Zapiet's API doesn't share the limit number, so an
-        // open day expects its usual orders until Zapiet closes it (Graeme,
-        // 1 Dec 2026: the limit is set in Zapiet only, never typed here too).
+        // Closed on the checkout calendar (Zapiet blackout, or full): no more
+        // orders. Open: no more than the room left under the DELIVERY day's
+        // order limit (Graeme, 1 Dec 2026 — Friday's despatch is Saturday's
+        // limit).
         const deliveryClosed = delivery.zapiet && !isOpenDeliveryDate(deliveryDate, delivery.calendar);
+        const capPacks = roomLeftPacks(limitForDelivery(deliveryDate, limits), ordersPlacedFor(deliveryDate), packsPerOrder);
         if (deliveryClosed) {
           late = { ...(late ?? { latePacks: 0, low: 0, high: 0, closed: false, samples: 0, typicalDayPacks: 0 }), deliveryClosed: true };
+        } else if (late && capPacks != null) {
+          late = { ...late, capPacks };
         }
       }
       return {
@@ -157,6 +203,8 @@ router.get("/", async (req, res) => {
         plannedPacks: Math.round(planned[date] ?? 0),
         hasPlan: date in planned,
         late,
+        orderLimit: dispatch ? limitForDelivery(deliveryDate, limits) : null,
+        ordersPlaced: dispatch ? ordersPlacedFor(deliveryDate) : 0,
       };
     });
 
@@ -176,6 +224,8 @@ router.get("/", async (req, res) => {
       klaviyoConnected: emailWindow.klaviyoConnected,
       // Whether Zapiet's calendar could be read (closed days are only known then).
       deliveryCalendarRead: delivery.zapiet,
+      // The weekdays Zapiet delivers on — the order-limit pop-out lists these.
+      deliveryWeekdays: WEEKDAYS.filter((_, i) => !delivery.calendar.disabledWeekdays.has(i)),
     });
   } catch (err) {
     console.error("[week-end-stock]", err);
