@@ -6,7 +6,7 @@
 import { sql } from "drizzle-orm";
 import { db } from "@workspace/db";
 import { getMonthEnd, getMonthEndHistory } from "./month-end-load";
-import { buildSection, historyPdf, monthEndEmailLines, monthEndPdf, summariseMonthEnd, type MonthEndSection } from "./month-end-report";
+import { buildSection, historyPdf, labourWindowLabel, monthEndPdf, summariseMonthEnd, type MonthEndSection } from "./month-end-report";
 import { groupByFinancialYear, historyCsv, previousMonthEnd, type FinancialYearGroup, type HistoryRow } from "./month-end";
 import { renderMonthEndReportPdf } from "./pdf";
 import { sendMonthEndEmail } from "./email";
@@ -30,6 +30,16 @@ export async function monthEndSection(monthEnd: string, opts: { force?: boolean;
 export async function monthEndHistory(): Promise<{ first: string; last: string; rows: HistoryRow[]; years: FinancialYearGroup[] }> {
   const h = await getMonthEndHistory();
   return { ...h, years: groupByFinancialYear(h.rows) };
+}
+
+/** The labour figure in a sentence for the email body — labour only, no
+ *  deferred income (Graeme, 1 Dec 2026). */
+export function labourEmailLines(sec: MonthEndSection): string[] {
+  const l = sec.current.labour;
+  if (!l) return [`Wages for the 25th to the month end couldn't be worked out: ${sec.current.labourError ?? "unknown error"}.`];
+  const money = (n: number) => `£${n.toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const hours = Math.round(l.hours * 100) / 100;
+  return [`Wages for ${labourWindowLabel(sec.current.monthEnd)}: ${money(l.pay)} (${hours} hours) — worked in ${sec.current.label}, paid in the next pay period. Details in the PDF.`];
 }
 
 const generatedAt = () => new Date().toLocaleString("en-GB", { timeZone: "Europe/London", weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -57,7 +67,7 @@ export async function sendMonthEndReport(input: {
     const r = await monthEndReportPdf(input.monthEnd, input.includeHistory, { force: input.force, by: input.sentByName });
     attached = [monthEndPdfName(input.monthEnd), ...(r.csv ? [r.csv.filename] : [])];
     const sent = await sendMonthEndEmail({
-      to: input.to, label: r.section.current.label, pdf: r.pdf, summaryLines: monthEndEmailLines(r.section, !!r.csv),
+      to: input.to, label: r.section.current.label, pdf: r.pdf, summaryLines: labourEmailLines(r.section),
       note: input.note ?? undefined, sentByName: input.sentByName, historyCsv: r.csv,
     });
     ok = sent.ok; error = sent.error ?? null;

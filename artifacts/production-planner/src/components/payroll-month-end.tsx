@@ -11,7 +11,7 @@
  */
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, CalendarClock, Download, History, Loader2, RefreshCw, ShieldCheck } from "lucide-react";
+import { CalendarClock, History, Loader2, RefreshCw } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 
@@ -59,7 +59,6 @@ const gbp = (n: number | null | undefined) => n == null ? "—" : `£${n.toLocal
 const signed = (n: number | null | undefined) => n == null ? "—" : `${n > 0 ? "+" : n < 0 ? "−" : ""}${gbp(Math.abs(n))}`;
 const hrs = (n: number) => `${(Math.round(n * 100) / 100).toLocaleString("en-GB")} h`;
 const day = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
-const nextMonthName = (monthEnd: string) => new Date(Date.parse(`${monthEnd}T12:00:00Z`) + 86_400_000).toLocaleDateString("en-GB", { month: "long", timeZone: "UTC" });
 
 export function PayrollMonthEnd({ monthEnd }: { monthEnd: string }) {
   const qc = useQueryClient();
@@ -76,7 +75,7 @@ export function PayrollMonthEnd({ monthEnd }: { monthEnd: string }) {
   return (
     <section className="rounded-3xl border-2 border-border bg-card p-4 space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <h3 className="text-lg font-bold flex items-center gap-2"><CalendarClock className="w-5 h-5" />Month-end adjustments{c ? ` for ${c.label}` : ""}</h3>
+        <h3 className="text-lg font-bold flex items-center gap-2"><CalendarClock className="w-5 h-5" />Labour to the month end{c ? ` — ${c.label}` : ""}</h3>
         {c && (
           <button type="button" disabled={recalc.isPending} onClick={() => recalc.mutate(c.monthEnd)}
             className="ml-auto h-10 px-3 rounded-xl border-2 border-border text-sm font-semibold inline-flex items-center gap-2 hover:bg-secondary disabled:opacity-50">
@@ -84,44 +83,10 @@ export function PayrollMonthEnd({ monthEnd }: { monthEnd: string }) {
           </button>
         )}
       </div>
-      <p className="text-sm text-muted-foreground max-w-prose">
-        For the accountant, every month: sales Shopify counted before the food went out, and wages paid next period for this month's last days.
-      </p>
       {q.isLoading && <p className="flex items-center gap-2 text-muted-foreground py-4"><Loader2 className="w-5 h-5 animate-spin" /> Working out the month end…</p>}
       {q.error && <p className="text-red-600">{(q.error as Error).message}</p>}
       {s && c && (
         <div className="space-y-3">
-          {/* Deferred income */}
-          <div className="rounded-2xl border-2 border-border p-4 space-y-2">
-            <p className="text-sm font-semibold text-muted-foreground">Deferred income at {day(c.monthEnd)}</p>
-            {c.deferred ? (
-              <>
-                <p className="text-3xl font-display font-bold tabular-nums">{gbp(c.deferred.incVat)}</p>
-                <p className="text-sm text-muted-foreground">
-                  {c.deferred.orders} order{c.deferred.orders === 1 ? "" : "s"}
-                  {Math.abs(c.deferred.vat) >= 0.005 ? ` · ${gbp(c.deferred.exVat)} ex VAT` : " · no VAT in it"}
-                </p>
-                <div className="rounded-xl bg-secondary/50 px-3 py-2 text-sm tabular-nums space-y-0.5">
-                  <p className="flex justify-between gap-3"><span>Opening ({s.previous ? day(s.previous.monthEnd) : "—"})</span><span>{gbp(s.previous?.deferred?.incVat)}</span></p>
-                  <p className="flex justify-between gap-3 font-semibold"><span>Movement — take off {c.label}'s sales</span><span>{signed(s.movement.deferredIncVat)}</span></p>
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  Orders paid by 23:59 on {day(c.monthEnd)} (London time) but not dispatched by then. Cancelled or fully refunded by then are left out,
-                  as are gift cards and memberships. Released into {nextMonthName(c.monthEnd)}'s sales.
-                </p>
-                <Trust ok={c.deferred.trust.trustworthy} text={c.deferred.trust.summary} />
-                {c.deferred.laterCancelled.orders > 0 && (
-                  <p className="text-xs text-muted-foreground">Includes {c.deferred.laterCancelled.orders} order{c.deferred.laterCancelled.orders === 1 ? "" : "s"} ({gbp(c.deferred.laterCancelled.incVat)}) cancelled or refunded after the month end.</p>
-                )}
-                <Warnings items={c.deferred.warnings.filter(w => !w.startsWith("Not enough real dispatch"))} />
-                <a href={`${BASE}/api/payroll/month-end/lines.csv?monthEnd=${c.monthEnd}`}
-                  className="h-11 px-4 rounded-xl border-2 border-border font-semibold inline-flex items-center gap-2 hover:bg-secondary text-sm">
-                  <Download className="w-4 h-4" /> The {c.deferred.lineCount} orders (CSV)
-                </a>
-              </>
-            ) : <p className="text-red-600 text-sm line-clamp-3 break-all" title={c.deferredError ?? ""}>Couldn't work it out: {c.deferredError}</p>}
-          </div>
-
           {/* Labour */}
           <div className="rounded-2xl border-2 border-border p-4 space-y-2">
             <p className="text-sm font-semibold text-muted-foreground">Labour {c.labour ? `${day(c.labour.from)} – ${day(c.labour.to)}` : ""} — worked this month, paid next pay period</p>
@@ -153,15 +118,6 @@ export function PayrollMonthEnd({ monthEnd }: { monthEnd: string }) {
   );
 }
 
-function Trust({ ok, text }: { ok: boolean; text: string }) {
-  return (
-    <p className={cn("text-xs flex items-start gap-1.5", ok ? "text-emerald-700 dark:text-emerald-400" : "text-amber-700 dark:text-amber-300 font-semibold")}>
-      {ok ? <ShieldCheck className="w-4 h-4 shrink-0" /> : <AlertTriangle className="w-4 h-4 shrink-0" />}
-      <span>{ok ? text : `Check this one — ${text}`}</span>
-    </p>
-  );
-}
-
 function Warnings({ items }: { items: string[] }) {
   if (items.length === 0) return null;
   return (
@@ -186,15 +142,11 @@ export function PayrollMonthEndHistory() {
           {!open && (
             <button type="button" onClick={() => setOpen(true)} className="h-11 px-4 rounded-xl bg-primary text-primary-foreground font-semibold">Show the history</button>
           )}
-          <a href={`${BASE}/api/payroll/month-end/history.csv`} className="h-11 px-4 rounded-xl border-2 border-border font-semibold inline-flex items-center gap-2 hover:bg-secondary">
-            <Download className="w-4 h-4" /> CSV
-          </a>
         </div>
       </div>
       <p className="text-sm text-muted-foreground max-w-prose">
-        Each month: opening (the month end before), closing and the movement. The deferred-income movement comes off that month's sales; the
-        labour movement goes on its wages. Grouped by financial year (April to March). The first time, this reads a year and a half of
-        orders and shifts — give it a minute or two.
+        Each month: opening (the month end before), closing and the movement, which goes on that month's wages. Grouped by financial
+        year (April to March). The first time, this reads a year and a half of shifts — give it a minute or two.
       </p>
       {q.isFetching && !h && <p className="flex items-center gap-2 text-muted-foreground py-4"><Loader2 className="w-5 h-5 animate-spin" /> Working out every month end…</p>}
       {q.error && <p className="text-red-600">{(q.error as Error).message}</p>}
@@ -203,7 +155,7 @@ export function PayrollMonthEndHistory() {
           {opening && (
             <div className="rounded-2xl border-2 border-primary/50 bg-primary/5 p-3">
               <p className="font-bold break-words">{opening.label}</p>
-              <p className="text-sm tabular-nums">Deferred income {gbp(opening.deferredIncVat.closing)} · labour {gbp(opening.labourPay.closing)}</p>
+              <p className="text-sm tabular-nums">Labour {gbp(opening.labourPay.closing)}</p>
               {opening.error && <p className="text-sm text-red-600">{opening.error}</p>}
             </div>
           )}
@@ -211,7 +163,6 @@ export function PayrollMonthEndHistory() {
             <div key={y.year} className="space-y-2">
               <div className="rounded-2xl bg-secondary/60 px-4 py-3 flex flex-wrap items-baseline gap-x-6 gap-y-1">
                 <p className="text-lg font-bold">{y.year} <span className="text-sm font-normal text-muted-foreground">{y.span}{y.complete ? "" : " · so far"}</span></p>
-                <p className="text-sm tabular-nums">Deferred income {gbp(y.deferredIncVat.opening)} → {gbp(y.deferredIncVat.closing)} <b>{signed(y.deferredIncVat.movement)}</b></p>
                 <p className="text-sm tabular-nums">Labour {gbp(y.labourPay.opening)} → {gbp(y.labourPay.closing)} <b>{signed(y.labourPay.movement)}</b></p>
               </div>
               <div className="space-y-2">
@@ -230,21 +181,12 @@ function MonthCard({ r }: { r: HistoryRow }) {
   return (
     <div className={cn("rounded-2xl border-2 p-3 space-y-2", yearEnd || r.monthEnd === "2025-11-30" ? "border-primary/60" : "border-border")}>
       <p className="font-bold break-words">{r.label}</p>
-      <div className="grid grid-cols-2 gap-2 text-sm tabular-nums">
-        <div>
-          <p className="text-xs text-muted-foreground">Deferred at {day(r.monthEnd)}</p>
-          <p className="font-bold text-lg">{gbp(r.deferredIncVat.closing)}</p>
-          <p className="text-xs text-muted-foreground">from {gbp(r.deferredIncVat.opening)}</p>
-          <p className="font-semibold">{signed(r.deferredIncVat.movement)}</p>
-        </div>
-        <div>
-          <p className="text-xs text-muted-foreground">Labour 25th – month end</p>
-          <p className="font-bold text-lg">{gbp(r.labourPay.closing)}</p>
-          <p className="text-xs text-muted-foreground">from {gbp(r.labourPay.opening)}</p>
-          <p className="font-semibold">{signed(r.labourPay.movement)}</p>
-        </div>
+      <div className="text-sm tabular-nums flex flex-wrap items-baseline gap-x-4">
+        <p className="text-xs text-muted-foreground">Labour 25th – month end</p>
+        <p className="font-bold text-lg">{gbp(r.labourPay.closing)}</p>
+        <p className="text-xs text-muted-foreground">from {gbp(r.labourPay.opening)}</p>
+        <p className="font-semibold">{signed(r.labourPay.movement)}</p>
       </div>
-      {r.trustworthy === false && <p className="text-xs font-semibold text-amber-700 dark:text-amber-300 flex items-center gap-1"><AlertTriangle className="w-3.5 h-3.5" />Dispatch dates thin — check</p>}
       {r.error && <p className="text-xs text-red-600">{r.error}</p>}
       {r.notes.length > 0 && <p className="text-xs text-muted-foreground">{r.notes.join(" ")}</p>}
     </div>

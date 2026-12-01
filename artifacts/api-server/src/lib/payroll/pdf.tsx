@@ -151,13 +151,13 @@ function Line({ label, value, bold }: { label: string; value: string; bold?: boo
   );
 }
 
-function MonthEndSection({ m }: { m: MonthEndPdf }) {
-  const d = m.deferred;
+function MonthEndSection({ m, labourOnly = false }: { m: MonthEndPdf; labourOnly?: boolean }) {
+  const d = labourOnly ? null : m.deferred;
   const l = m.labour;
   return (
     <>
       <Text style={s.h2}>{m.title}</Text>
-      {d ? (
+      {labourOnly ? null : d ? (
         <View style={s.item}>
           <Line bold label={`${d.heading} — ${d.orders} order${d.orders === 1 ? "" : "s"}${d.exVat != null ? " (inc VAT)" : ""}`} value={gbp(d.incVat)} />
           {d.exVat != null ? <Line label="  ex VAT" value={gbp(d.exVat)} /> : null}
@@ -395,10 +395,10 @@ function MonthEndReportDocument({ data }: { data: MonthEndReportPdfInput }) {
         <Text style={s.title}>Month-end report — {data.label}</Text>
         <Text style={s.meta}>Generated {data.generatedAt}</Text>
         <Text style={[s.sub, { marginBottom: 4 }]}>
-          The pay period runs from the 25th to the 24th, so the calendar month's figures need two adjustments: wages for the 25th to the
-          month end (worked this month, paid next period) and sales paid for this month but sent out next month.
+          The pay period runs from the 25th to the 24th, so the calendar month's wages need one adjustment: the wages for the 25th to the
+          month end, worked this month but paid in the next pay period.
         </Text>
-        <MonthEndSection m={data.monthEnd} />
+        <MonthEndSection m={{ ...data.monthEnd, title: `Labour — 25th to the month end, ${data.label}` }} labourOnly />
         <Text style={s.pageNo} fixed render={({ pageNumber, totalPages }) => `Page ${pageNumber} of ${totalPages}`} />
       </Page>
       {data.history ? <HistoryAppendix h={data.history} /> : null}

@@ -12,7 +12,8 @@ import { Briefcase, Download, FileText, Loader2, Mail, Plus, Thermometer, UserMi
 import { toast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { PayrollAccountantEmail } from "@/components/payroll-accountant-email";
-import { PayrollMonthEndReport } from "@/components/payroll-month-end-report";
+import { PayrollMonthEndPanel, monthName } from "@/components/payroll-month-end-report";
+import { monthEndForPeriodEnd } from "@/lib/payroll-month-ends";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 
@@ -78,34 +79,13 @@ export function PayrollPanel() {
   });
   const emailList = emails.split(/[,;\s]+/).filter(Boolean);
   const emailsOk = emailList.length > 0 && emailList.every(e => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e));
-  // The payroll report (25th → 24th) or the calendar month's month-end
-  // report (Graeme, 1 Dec 2026).
-  const [view, setView] = useState<"payroll" | "month-end">("payroll");
-  const viewSwitch = (
-    <div className="grid grid-cols-2 gap-2" role="tablist" aria-label="Report">
-      {([["payroll", "Payroll report", "25th → 24th, for paying people"], ["month-end", "Month-end report", "25th → month end, for the month's accounts"]] as const).map(([k, label, sub]) => (
-        <button key={k} type="button" role="tab" aria-selected={view === k} onClick={() => setView(k)}
-          className={cn("rounded-2xl border-2 px-4 py-3 text-left", view === k ? "border-primary bg-primary/10" : "border-border hover:bg-secondary")}>
-          <span className={cn("block font-bold", view === k && "text-primary")}>{label}</span>
-          <span className="block text-xs text-muted-foreground">{sub}</span>
-        </button>
-      ))}
-    </div>
-  );
-  if (view === "month-end") {
-    return (
-      <div className="space-y-5">
-        <PayrollAccountantEmail />
-        {viewSwitch}
-        <PayrollMonthEndReport />
-      </div>
-    );
-  }
+  // The month end this pay period runs into — 25 Oct – 24 Nov carries
+  // November (Graeme, 1 Dec 2026). Its report is a panel in the period.
+  const monthEnd = r ? monthEndForPeriodEnd(r.period.to) : null;
 
   return (
     <div className="space-y-5">
       <PayrollAccountantEmail />
-      {viewSwitch}
       {/* Pay periods: 25th → 24th. */}
       <div className="flex flex-wrap gap-2">
         {(r?.periods ?? []).map(p => (
@@ -270,10 +250,17 @@ export function PayrollPanel() {
                 </Section>
               </div>
 
+              {monthEnd && <PayrollMonthEndPanel monthEnd={monthEnd} />}
+
             </div>
 
             <aside className="rounded-3xl border-2 border-border bg-card p-4 space-y-3 xl:sticky xl:top-4">
               <p className="text-lg font-bold">Send or download</p>
+              {monthEnd && (
+                <a href="#month-end-report" className="block rounded-xl bg-secondary/60 px-3 py-2 text-sm font-semibold hover:bg-secondary">
+                  Month-end report for {monthName(monthEnd)} ↓ <span className="block text-xs font-normal text-muted-foreground">sent separately, after the month end</span>
+                </a>
+              )}
               <a href={`${BASE}/api/payroll/pdf?from=${r.period.from}&to=${r.period.to}${r.demo ? "&demo=1" : ""}`}
                 className="h-12 rounded-xl border-2 border-border font-semibold inline-flex items-center justify-center gap-2 w-full hover:bg-secondary">
                 <Download className="w-5 h-5" /> Download PDF

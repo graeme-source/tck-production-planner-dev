@@ -159,7 +159,7 @@ export function buildMonthEndEmail(input: MonthEndEmailInput): EmailPayload {
   const lines = [
     "Hello,",
     "",
-    `Attached is The Calzone Kitchen month-end report for ${input.label}: wages for the 25th to the month end, and sales paid but not yet sent out at the month end.`,
+    `Attached is The Calzone Kitchen month-end report for ${input.label}: wages for the 25th to the month end, worked this month but paid in the next pay period.`,
     ...(input.summaryLines.length ? ["", ...input.summaryLines] : []),
     ...(note ? ["", note] : []),
     "",
