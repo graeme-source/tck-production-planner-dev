@@ -136,16 +136,23 @@ export function PayrollPanel() {
             <div className="space-y-4">
               <Section icon={<Users className="w-5 h-5" />} title={`Hours and pay per person · ${r.people.length}`}>
                 <p className="text-sm text-muted-foreground mb-2">Total paid hours = hours worked (production and office) + holiday — the one number per person for payroll.</p>
-                <div className="grid gap-2 md:grid-cols-2">
+                {/* One full-width row per person, one under another (Graeme,
+                    1 Dec 2026 — same as Booking issues and Reasons to Buy):
+                    name and hours, how they were made up, then the money. */}
+                <div className="space-y-2">
                   {r.people.map(p => (
-                    <div key={p.plandayEmployeeId} className="rounded-2xl border-2 border-border p-3">
-                      <p className="font-bold text-lg break-words">{p.name}</p>
-                      <p className="mt-1"><span className="text-xs text-muted-foreground block">Total paid hours</span><span className="text-2xl font-bold tabular-nums">{hrs(p.hours)}</span></p>
+                    <div key={p.plandayEmployeeId} className="rounded-2xl border-2 border-border p-3 flex flex-col lg:flex-row lg:items-center gap-x-6 gap-y-1">
+                      <div className="lg:w-64 shrink-0 min-w-0">
+                        <p className="font-bold text-lg break-words">{p.name}</p>
+                        <p className="flex items-baseline gap-2"><span className="text-2xl font-bold tabular-nums">{hrs(p.hours)}</span><span className="text-xs text-muted-foreground">total paid hours</span></p>
+                      </div>
+                      <div className="flex-1 min-w-0">
                       <p className="text-sm text-muted-foreground">{p.shifts} shift{p.shifts === 1 ? "" : "s"} · worked {hrs(p.productionHours + p.officeHours)}{p.officeHours > 0 ? ` (incl. ${hrs(p.officeHours)} office)` : ""}{p.holidayHours > 0 ? ` + ${hrs(p.holidayHours)} holiday` : ""}{(p.hoursByRate ?? []).length > 1 ? "" : p.hourlyRate != null ? ` · ${gbp(p.hourlyRate)}/h` : p.salaried ? " · salaried" : ""}</p>
                       {(p.hoursByRate ?? []).length > 1 && (
                         <p className="text-sm font-semibold">Rate changed: {p.hoursByRate!.map(x => `${hrs(x.hours)} at ${gbp(x.rate)}`).join(" + ")}</p>
                       )}
-                      <div className="flex flex-wrap gap-x-5 gap-y-1 mt-1">
+                      </div>
+                      <div className="flex flex-wrap gap-x-5 gap-y-1 lg:justify-end shrink-0">
                         <p><span className="text-xs text-muted-foreground block">Production</span><span className="font-bold tabular-nums">{gbp(p.productionPay)}</span></p>
                         {p.holidayHours > 0 && (
                           <p>
