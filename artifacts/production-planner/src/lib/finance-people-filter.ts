@@ -44,3 +44,20 @@ export function matchesPeople(person: string | null, people: readonly string[]):
   if (people.length === 0) return true;
   return person != null && people.includes(person);
 }
+
+/** Who the filter starts on: the signed-in person's own card (Graeme, 1 Dec
+ *  2026: "default to looking at the user who's logged in"). Their planner
+ *  name matches a card's name in full ("Lorna Brown"), or a one-word card
+ *  name is their first name ("Lauren" ↔ Lauren Carter). Sharing a first name
+ *  alone isn't a match ("Graeme Accounts" ≠ Graeme Carter). No match, or more
+ *  than one = everyone. */
+export function defaultPeopleFor(userName: string | null | undefined, options: ReadonlyArray<{ name: string }>): string[] {
+  const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
+  const me = norm(userName ?? "");
+  if (!me) return [];
+  const full = options.filter((o) => norm(o.name) === me);
+  if (full.length === 1) return [full[0].name];
+  const first = me.split(" ")[0];
+  const byFirst = options.filter((o) => !norm(o.name).includes(" ") && norm(o.name) === first);
+  return byFirst.length === 1 ? [byFirst[0].name] : [];
+}

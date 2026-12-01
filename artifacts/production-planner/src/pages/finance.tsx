@@ -13,7 +13,7 @@ import { DeleteWrongFileButton } from "@/components/finance/delete-wrong-file";
 import { BillingPortalChip } from "@/components/finance/billing-portal-chip";
 import { TransactionDateFilter } from "@/components/finance/transaction-date-filter";
 import { ALL_DATES, inTxnRange, txnRangeLabel, type TxnDateRange } from "@/lib/finance-date-filter";
-import { cardholderOptions, latestNameByCard, matchesPeople, personOf } from "@/lib/finance-people-filter";
+import { cardholderOptions, defaultPeopleFor, latestNameByCard, matchesPeople, personOf } from "@/lib/finance-people-filter";
 import { VendorDefaultCategory } from "@/components/finance/vendor-default-category";
 import { AttachConfirmDialog } from "@/components/finance/attach-confirm-dialog";
 import { InvoicesLibraryPanel, InvoiceUploadCard, PostedInvoicesList, HistoryList, FilePreview } from "@/pages/finance-invoices";
@@ -628,6 +628,16 @@ function InvoicesTab() {
     // as Graeme Carter.
     return cardholderOptions(filter === "outstanding" ? lines.filter((l) => l.status === "open" || l.status === "identified") : lines, latestNameByCard(lines));
   }, [data, filter]);
+
+  // Opens on the signed-in person's own card, once the names are in (Graeme,
+  // 1 Dec 2026: "so we only see our own ones on first login"). Once only —
+  // after that the filter is theirs to change.
+  const peopleDefaulted = useRef(false);
+  useEffect(() => {
+    if (peopleDefaulted.current || personOptions.length === 0) return;
+    peopleDefaulted.current = true;
+    setPeople(defaultPeopleFor(user?.name, personOptions));
+  }, [personOptions, user?.name]);
 
   const sections = useMemo(() => {
     const lines = data?.lines ?? [];

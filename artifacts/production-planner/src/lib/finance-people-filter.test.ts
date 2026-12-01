@@ -28,3 +28,20 @@ describe("people filter", () => {
     expect(matchesPeople(null, ["Graeme Carter"])).toBe(false);
   });
 });
+
+import { defaultPeopleFor } from "./finance-people-filter";
+
+describe("defaultPeopleFor", () => {
+  const options = [{ name: "Capital" }, { name: "Graeme Carter" }, { name: "Jane" }, { name: "Lauren" }, { name: "Lorna Brown" }];
+  it("starts on the signed-in person's own card", () => {
+    expect(defaultPeopleFor("Graeme Carter", options)).toEqual(["Graeme Carter"]);
+    expect(defaultPeopleFor("lorna  brown", options)).toEqual(["Lorna Brown"]);
+    expect(defaultPeopleFor("Lauren Carter", options)).toEqual(["Lauren"]);
+    expect(defaultPeopleFor("Jane Miles", options)).toEqual(["Jane"]);
+  });
+  it("everyone when there's no card of theirs", () => {
+    expect(defaultPeopleFor("Graeme Accounts", options)).toEqual([]);
+    expect(defaultPeopleFor("Claude Test", options)).toEqual([]);
+    expect(defaultPeopleFor(null, options)).toEqual([]);
+  });
+});
