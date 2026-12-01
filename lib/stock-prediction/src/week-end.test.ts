@@ -206,3 +206,32 @@ describe("best guess — making what we could on unplanned days (26 Oct 2026)", 
     expect(r.couldMake).toBe(1500);
   });
 });
+
+describe("closed delivery days and order limits (Graeme, 1 Dec 2026)", () => {
+  const days = [
+    day("2026-10-14", { late: { latePacks: 100, low: 60, high: 150, closed: false, deliveryClosed: true } }),
+    day("2026-10-15", { late: { latePacks: 100, low: 60, high: 150, closed: false, deliveryClosed: true } }),
+    day("2026-10-16", { late: { latePacks: 300, low: 200, high: 400, closed: false, capPacks: 120 } }),
+    weekend("2026-10-17"),
+    weekend("2026-10-18"),
+  ];
+
+  it("a delivery day closed on the checkout calendar expects no more orders", () => {
+    const r = weekEndFactoryNumber(base({ stockNow: 800, days }));
+    expect(r.closedDays).toEqual(["2026-10-14", "2026-10-15"]);
+    expect(r.expectedMore).toBe(120); // only Friday, capped
+  });
+
+  it("an open day never expects more than the room under its order limit — even selling well above normal", () => {
+    const r = weekEndFactoryNumber(base({ stockNow: 800, days, salesFactor: 1.25 }));
+    expect(r.bestGuessMore).toBe(120);
+    expect(r.bestGuess).toBe(680);
+  });
+
+  it("'if nothing changes' is the fridge if no more orders come, including what we could make", () => {
+    const withUnplanned = days.map(d => d.date === "2026-10-15" ? { ...d, hasPlan: false, couldMakePacks: 400 } : d);
+    const r = weekEndFactoryNumber(base({ stockNow: 800, days: withUnplanned }));
+    expect(r.ifNothingChanges).toBe(1200);
+    expect(r.bestGuess).toBe(1080);
+  });
+});

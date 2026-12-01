@@ -19,8 +19,8 @@
  * 25 Nov 2026: with days still unplanned, "Sunday, with today's plans only"
  * goes too — fridge now and the best guess (leadsWithBestGuess).
  */
-import { useMemo } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useEffect, useMemo, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { format, formatDistanceToNowStrict } from "date-fns";
 import { describeWeekEnd, formatEndPacks, leadsWithBestGuess, weekEndFactoryNumber, type WeekEndLate } from "@workspace/stock-prediction";
 import { Loader2 } from "lucide-react";
@@ -35,6 +35,9 @@ interface ServerDay {
   plannedPacks: number;
   hasPlan: boolean;
   late: (WeekEndLate & { samples: number; typicalDayPacks: number }) | null;
+  /** The day's order limit typed by a manager (orders), and orders placed so far. */
+  orderLimit?: number | null;
+  ordersPlaced?: number;
 }
 
 type WeekEndStockResponse =
@@ -53,6 +56,54 @@ type WeekEndStockResponse =
     };
 
 const dayName = (d: string) => format(new Date(`${d}T12:00:00`), "EEE");
+const nextDay = (d: string) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + 1); return x.toISOString().slice(0, 10); };
+
+/** An order limit for each delivery day still open (Graeme, 1 Dec 2026):
+ *  Zapiet closes a full day but doesn't say its limit, so it's typed here;
+ *  the expected orders for that day then stop at the room left. */
+function OrderLimits({ days, weekStart }: { days: ServerDay[]; weekStart: string }) {
+  const open = days.filter(d => d.isDispatchDay && d.late && !d.late.closed && !d.late.deliveryClosed);
+  if (open.length === 0) return null;
+  return (
+    <div className="pt-1 space-y-1">
+      {open.map(d => <OrderLimitRow key={d.deliveryDate} day={d} weekStart={weekStart} />)}
+    </div>
+  );
+}
+
+function OrderLimitRow({ day, weekStart }: { day: ServerDay; weekStart: string }) {
+  const qc = useQueryClient();
+  const [value, setValue] = useState(day.orderLimit != null ? String(day.orderLimit) : "");
+  useEffect(() => setValue(day.orderLimit != null ? String(day.orderLimit) : ""), [day.orderLimit]);
+  const save = useMutation({
+    mutationFn: async (limit: number | null) => {
+      const r = await fetch(`${BASE}/api/week-end-stock/limit`, {
+        method: "PUT", credentials: "include", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ deliveryDate: day.deliveryDate, limit }),
+      });
+      if (!r.ok) throw new Error(r.status === 403 ? "Managers only" : "Couldn't save");
+    },
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["week-end-stock", weekStart] }),
+  });
+  const commit = () => {
+    const t = value.trim();
+    const n = t === "" ? null : Number(t);
+    if (n != null && (!Number.isInteger(n) || n < 0)) return;
+    if (n === (day.orderLimit ?? null)) return;
+    save.mutate(n);
+  };
+  return (
+    <label className="flex items-center gap-1.5 text-xs">
+      <span className="text-muted-foreground">{dayName(day.deliveryDate)} order limit</span>
+      <input inputMode="numeric" value={value} onChange={e => setValue(e.target.value.replace(/[^0-9]/g, ""))}
+        onBlur={commit} onKeyDown={e => { if (e.key === "Enter") commit(); }}
+        placeholder="none" aria-label={`${dayName(day.deliveryDate)} order limit`}
+        className="w-16 h-8 rounded-md border border-border bg-background px-2 tabular-nums" />
+      <span className="text-muted-foreground tabular-nums">{day.ordersPlaced ?? 0} placed</span>
+      {save.isPending ? <Loader2 className="w-3 h-3 animate-spin" /> : save.isError ? <span className="text-destructive">{(save.error as Error).message}</span> : save.isSuccess ? <span className="text-muted-foreground">Saved</span> : null}
+    </label>
+  );
+}
 
 export function useWeekEndStock(weekStart: string, enabled: boolean) {
   return useQuery<WeekEndStockResponse>({
@@ -192,6 +243,20 @@ export function WeekEndStock({ weekStart, knownPacksByDate, ordersReady, couldMa
           />
         </div>
       )}
+      {/* If no more orders come in at all (Graeme, 1 Dec 2026), with the
+          could-make included too. */}
+      {result.ifNothingChanges != null && (
+        <p className="text-xs leading-snug">
+          <span className="font-semibold">If nothing changes: {formatEndPacks(result.ifNothingChanges, true)}</span>
+          <span className="text-muted-foreground"> — no more orders{result.couldMake > 0 ? `, and the ${result.couldMake.toLocaleString("en-GB")} we could make` : ""}</span>
+        </p>
+      )}
+      {result.closedDays.length > 0 && (
+        <p className="text-xs text-muted-foreground leading-snug">
+          No more orders expected for {result.closedDays.map(d => dayName(nextDay(d))).join(", ")} delivery — closed on the checkout calendar.
+        </p>
+      )}
+      <OrderLimits days={data.days} weekStart={weekStart} />
     </>,
   );
 }

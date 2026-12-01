@@ -66,6 +66,13 @@ export interface WeekEndLate {
   high: number;
   /** Cut-off already passed — nothing more is coming for this despatch. */
   closed: boolean;
+  /** The delivery day is closed on the checkout calendar (Zapiet blackout or
+   *  full) — no more orders can be placed for it (Graeme, 1 Dec 2026). */
+  deliveryClosed?: boolean;
+  /** Most packs that can still be ordered before the day's order limit —
+   *  the room left; null/absent = no limit set. Caps the late orders, after
+   *  the sales nudge (1 Dec 2026). */
+  capPacks?: number | null;
 }
 
 export interface WeekEndDay {
@@ -152,6 +159,12 @@ export interface WeekEndResult {
   bestGuessHigh: number | null;
   /** The late orders in the best guess, after the sales nudge. */
   bestGuessMore: number | null;
+  /** End of week if no more orders come in at all — including what we could
+   *  make on unplanned days (Graeme, 1 Dec 2026: "if nothing changes, this
+   *  is what it will be"). */
+  ifNothingChanges: number | null;
+  /** Despatch days whose delivery day is closed on the checkout calendar. */
+  closedDays: string[];
   /** Open despatch days with no forecast — why `predicted` is missing. */
   predictionGap: string[];
   /** Despatch days after today with no production plan yet — counted as
@@ -168,7 +181,7 @@ const r = (n: number) => Math.round(n);
 export function weekEndFactoryNumber(input: WeekEndInput): WeekEndResult {
   const empty: WeekEndResult = {
     status: "ok", stockNow: input.stockNow, toMake: 0, toDispatch: 0, couldMake: 0,
-    bestGuess: null, bestGuessLow: null, bestGuessHigh: null, bestGuessMore: null,
+    bestGuess: null, bestGuessLow: null, bestGuessHigh: null, bestGuessMore: null, ifNothingChanges: null, closedDays: [],
     ifNoMoreOrders: null, expectedMore: null, predicted: null, predictedLow: null, predictedHigh: null,
     predictionGap: [], unplannedDays: [], tightest: null, steps: [],
   };
@@ -191,6 +204,11 @@ export function weekEndFactoryNumber(input: WeekEndInput): WeekEndResult {
   let known = input.stockNow;
   let predicted: number | null = input.stockNow;
   let toMake = 0, toDispatch = 0, expectedMore = 0, down = 0, up = 0, couldMake = 0;
+  // The sales nudge, then each day's order-limit room (cap) — so a full or
+  // closed day never expects more than it can take.
+  const factor = input.salesFactor != null && Number.isFinite(input.salesFactor) && input.salesFactor > 0 ? input.salesFactor : 1;
+  let more = 0;
+  const closedDays: string[] = [];
   const predictionGap: string[] = [];
   const unplannedDays: string[] = [];
   const steps: WeekEndStep[] = [];
@@ -203,12 +221,15 @@ export function weekEndFactoryNumber(input: WeekEndInput): WeekEndResult {
     let late = 0;
     if (d.isDispatchDay) {
       if (!isToday && !d.hasPlan) unplannedDays.push(d.date);
+      if (d.late?.deliveryClosed) closedDays.push(d.date);
       if (d.late == null) {
         predictionGap.push(d.date);
-      } else if (!d.late.closed) {
-        late = Math.max(0, d.late.latePacks);
-        down += Math.max(0, late - d.late.low);
-        up += Math.max(0, d.late.high - late);
+      } else if (!d.late.closed && !d.late.deliveryClosed) {
+        const cap = d.late.capPacks != null && Number.isFinite(d.late.capPacks) ? Math.max(0, d.late.capPacks) : Infinity;
+        late = Math.min(Math.max(0, d.late.latePacks), cap);
+        down += Math.max(0, late - Math.min(d.late.low, cap));
+        up += Math.max(0, Math.min(d.late.high, cap) - late);
+        more += Math.min(late * factor, cap);
       }
     }
     if (!isToday && !d.hasPlan) couldMake += Math.max(0, d.couldMakePacks ?? 0);
@@ -224,8 +245,6 @@ export function weekEndFactoryNumber(input: WeekEndInput): WeekEndResult {
   }
 
   const hasForecast = predictionGap.length === 0;
-  const factor = input.salesFactor != null && Number.isFinite(input.salesFactor) && input.salesFactor > 0 ? input.salesFactor : 1;
-  const more = expectedMore * factor;
   const best = known + couldMake - more;
   return {
     status: "ok",
@@ -235,6 +254,8 @@ export function weekEndFactoryNumber(input: WeekEndInput): WeekEndResult {
     bestGuessLow: hasForecast ? r(best - up * factor) : null,
     bestGuessHigh: hasForecast ? r(best + down * factor) : null,
     bestGuessMore: hasForecast ? r(more) : null,
+    ifNothingChanges: r(known + couldMake),
+    closedDays,
     toMake: r(toMake),
     toDispatch: r(toDispatch),
     ifNoMoreOrders: r(known),
