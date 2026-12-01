@@ -155,6 +155,19 @@ export function PayrollMonthEndHistory() {
       {q.error && <p className="text-red-600">{(q.error as Error).message}</p>}
       {h && (
         <div className="space-y-4">
+          {/* Newest first (Graeme, 1 Dec 2026): the latest year and month at
+              the top, the 31 Mar 2025 opening at the bottom. */}
+          {[...h.years].reverse().map(y => (
+            <div key={y.year} className="space-y-2">
+              <div className="rounded-2xl bg-secondary/60 px-4 py-3 flex flex-wrap items-baseline gap-x-6 gap-y-1">
+                <p className="text-lg font-bold">{y.year} <span className="text-sm font-normal text-muted-foreground">{y.span}{y.complete ? "" : " · so far"}</span></p>
+                <p className="text-sm tabular-nums">Labour {gbp(y.labourPay.opening)} → {gbp(y.labourPay.closing)} <b>{signed(y.labourPay.movement)}</b></p>
+              </div>
+              <div className="space-y-2">
+                {[...y.rows].reverse().map(r => <MonthCard key={r.monthEnd} r={r} />)}
+              </div>
+            </div>
+          ))}
           {opening && (
             <div className="rounded-2xl border-2 border-primary/50 bg-primary/5 p-3">
               <p className="font-bold break-words">{opening.label}</p>
@@ -162,17 +175,6 @@ export function PayrollMonthEndHistory() {
               {opening.error && <p className="text-sm text-red-600">{opening.error}</p>}
             </div>
           )}
-          {h.years.map(y => (
-            <div key={y.year} className="space-y-2">
-              <div className="rounded-2xl bg-secondary/60 px-4 py-3 flex flex-wrap items-baseline gap-x-6 gap-y-1">
-                <p className="text-lg font-bold">{y.year} <span className="text-sm font-normal text-muted-foreground">{y.span}{y.complete ? "" : " · so far"}</span></p>
-                <p className="text-sm tabular-nums">Labour {gbp(y.labourPay.opening)} → {gbp(y.labourPay.closing)} <b>{signed(y.labourPay.movement)}</b></p>
-              </div>
-              <div className="space-y-2">
-                {y.rows.map(r => <MonthCard key={r.monthEnd} r={r} />)}
-              </div>
-            </div>
-          ))}
         </div>
       )}
     </section>
