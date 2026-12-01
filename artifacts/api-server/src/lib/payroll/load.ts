@@ -21,6 +21,7 @@ import { getAttendanceFromCache } from "../../services/planday-attendance-cache"
 import { isSickName } from "../../services/attendance-classify";
 import { getContractRuleFacts } from "../../services/planday-employment";
 import { payPeriodLabel } from "./period";
+import { cachedRange } from "./settled-cache";
 import { addDaysIso, linkedRunStart } from "./ssp";
 import {
   assemblePayroll, sickDatesByEmployee, type PayrollData, type PayrollAppUserInput, type PayrollContractInput,
@@ -39,8 +40,12 @@ async function payrollRowsFor(from: string, to: string): Promise<PayrollShiftInp
   const out: PayrollShiftInput[] = [];
   for (let start = from; start <= to; start = addDays(start, 14)) {
     const end = addDays(start, 13) < to ? addDays(start, 13) : to;
-    const rows = await getPlandayPayrollRows(start, end);
-    if (rows == null) throw new Error(`Couldn't get payroll from Planday for ${start} to ${end}.`);
+    // Settled fortnights are kept for 12 hours (settled-cache.ts).
+    const rows = await cachedRange(`payroll:${start}:${end}`, end, async () => {
+      const r = await getPlandayPayrollRows(start, end);
+      if (r == null) throw new Error(`Couldn't get payroll from Planday for ${start} to ${end}.`);
+      return r;
+    });
     out.push(...rows);
   }
   return out;
@@ -49,6 +54,10 @@ async function payrollRowsFor(from: string, to: string): Promise<PayrollShiftInp
 /** Deactivated employees; null when Planday didn't answer (so the report
  *  says leavers couldn't be checked, rather than "no leavers"). */
 async function deactivatedEmployees(): Promise<PayrollEmployeeInput[] | null> {
+  return cachedRange("deactivated", "9999-12-31", readDeactivated);
+}
+
+async function readDeactivated(): Promise<PayrollEmployeeInput[] | null> {
   const probe = await plandayRead<{ data?: PayrollEmployeeInput[] }>(`/hr/v1.0/employees/deactivated?limit=1&offset=0`);
   if (!probe?.data) return null;
   return plandayReadAll<PayrollEmployeeInput>(`/hr/v1.0/employees/deactivated`);
@@ -125,8 +134,20 @@ async function contractsFor(plandayIds: number[]): Promise<PayrollContractInput[
   return out;
 }
 
+/** Absence records for a range — settled ranges kept for 12 hours. */
+function absencesFor(from: string, to: string): ReturnType<typeof getPlandayAbsenceRecords> {
+  return cachedRange(`absences:${from}:${to}`, to, () => getPlandayAbsenceRecords(from, to));
+}
+
+/** A pay period's report — a settled one kept for 12 hours, the last and
+ *  current ones for 3 minutes, so reopening the page is instant
+ *  (Graeme, 1 Dec 2026). */
 export async function loadPayrollData(from: string, to: string): Promise<PayrollData> {
   if (!isPlandayConfigured()) throw new Error("Planday isn't connected, so there's no payroll to show.");
+  return cachedRange(`report:${from}:${to}`, to, () => computePayrollData(from, to));
+}
+
+async function computePayrollData(from: string, to: string): Promise<PayrollData> {
 
   const [payrollRows, previousRows, employees, deactivated, absenceRecords, absenceAccounts, users, attendance, shiftTypes, positions, sections] = await Promise.all([
     payrollRowsFor(from, to),
@@ -139,7 +160,7 @@ export async function loadPayrollData(from: string, to: string): Promise<Payroll
     }),
     getPlandayEmployees(),
     deactivatedEmployees(),
-    getPlandayAbsenceRecords(from, to),
+    absencesFor(from, to),
     getPlandayAbsenceAccounts(),
     appUsers(),
     // Rota shifts with their types: a sick day is often a shift re-typed
@@ -206,7 +227,7 @@ async function sspHistory(
   if (sickNow.size === 0) return { from: lookFrom, payrollRows: [], absenceRecords: [], rotaShifts: [] };
 
   const [absenceRecords, attendance] = await Promise.all([
-    getPlandayAbsenceRecords(lookFrom, dayBefore),
+    absencesFor(lookFrom, dayBefore),
     getAttendanceFromCache(lookFrom, dayBefore),
   ]);
   const earlier = sickDatesByEmployee(absenceRecords, accountName, attendance.shifts, typeName, lookFrom, dayBefore);

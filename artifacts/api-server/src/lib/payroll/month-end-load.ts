@@ -226,7 +226,7 @@ export async function loadMonthEndLabour(monthEnd: string, today = londonDateStr
 
 // ── One month end, stored once final ─────────────────────────────────────
 
-interface StoredRow extends Record<string, unknown> { deferred: DeferredIncome; labour: MonthEndLabour; computed_at: unknown }
+interface StoredRow extends Record<string, unknown> { deferred: DeferredIncome | null; labour: MonthEndLabour; computed_at: unknown }
 
 async function readStored(monthEnd: string): Promise<StoredRow | null> {
   try {
@@ -239,7 +239,7 @@ async function readStored(monthEnd: string): Promise<StoredRow | null> {
   }
 }
 
-async function store(monthEnd: string, deferred: DeferredIncome, labour: MonthEndLabour, by: string | null): Promise<void> {
+async function store(monthEnd: string, deferred: DeferredIncome | null, labour: MonthEndLabour, by: string | null): Promise<void> {
   try {
     await db.execute(sql`
       INSERT INTO month_end_adjustments (month_end, deferred, labour, computed_at, computed_by_name)
@@ -262,17 +262,24 @@ export async function getMonthEnd(monthEnd: string, opts: LoadOptions = {}, toda
       return { ...base, deferred: s.deferred, deferredError: null, labour: s.labour, labourError: null, computedAt: isoOf(s.computed_at) ?? "", fromStore: true };
     }
   }
-  const [deferred, labour] = await Promise.allSettled([loadDeferredIncome(monthEnd, opts), loadMonthEndLabour(monthEnd, today)]);
+  // Labour only (Graeme, 1 Dec 2026): deferred income isn't used, so it isn't
+  // worked out — it read a month of Shopify orders and made the payroll page
+  // slow. loadDeferredIncome stays for when it's wanted again; a stored
+  // month keeps its JSON null in place of it.
+  const labour = await loadMonthEndLabour(monthEnd, today).then(
+    (value) => ({ value, error: null as string | null }),
+    (reason) => ({ value: null, error: errText(reason) }),
+  );
   const out: MonthEndResult = {
     ...base,
-    deferred: deferred.status === "fulfilled" ? deferred.value : null,
-    deferredError: deferred.status === "rejected" ? errText(deferred.reason) : null,
-    labour: labour.status === "fulfilled" ? labour.value : null,
-    labourError: labour.status === "rejected" ? errText(labour.reason) : null,
+    deferred: null,
+    deferredError: null,
+    labour: labour.value,
+    labourError: labour.error,
     computedAt: new Date().toISOString(),
     fromStore: false,
   };
-  if (final && out.deferred && out.labour) await store(monthEnd, out.deferred, out.labour, opts.computedByName ?? null);
+  if (final && out.labour) await store(monthEnd, null, out.labour, opts.computedByName ?? null);
   return out;
 }
 
