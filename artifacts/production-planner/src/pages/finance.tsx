@@ -13,6 +13,7 @@ import { DeleteWrongFileButton } from "@/components/finance/delete-wrong-file";
 import { BillingPortalChip } from "@/components/finance/billing-portal-chip";
 import { TransactionDateFilter } from "@/components/finance/transaction-date-filter";
 import { ALL_DATES, inTxnRange, txnRangeLabel, type TxnDateRange } from "@/lib/finance-date-filter";
+import { cardholderOptions, latestNameByCard, matchesPeople, personOf } from "@/lib/finance-people-filter";
 import { VendorDefaultCategory } from "@/components/finance/vendor-default-category";
 import { AttachConfirmDialog } from "@/components/finance/attach-confirm-dialog";
 import { InvoicesLibraryPanel, InvoiceUploadCard, PostedInvoicesList, HistoryList, FilePreview } from "@/pages/finance-invoices";
@@ -36,7 +37,7 @@ import { Switch } from "@/components/ui/switch";
 import { useToast } from "@/hooks/use-toast";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import {
   ArrowUpDown,
   Banknote,
@@ -226,6 +227,13 @@ const sectionTabClass = (active: boolean) => cn(
 );
 
 const gbp = (n: number) => `£${n.toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+/** The Filter button's words: "Filter", "Filter: Not posted", "Filter: Lorna Brown",
+ *  "Filter: Not posted · 2 people". */
+function filterLabel(posted: string | null, people: readonly string[]): string {
+  const bits = [posted, people.length === 1 ? people[0] : people.length > 1 ? `${people.length} people` : null].filter(Boolean);
+  return bits.length ? `Filter: ${bits.join(" · ")}` : "Filter";
+}
 
 const POSTED_FILTERS = [
   { key: "any", label: "Either" },
@@ -548,6 +556,8 @@ function InvoicesTab() {
   const [search, setSearch] = useState("");
   // Opens on All dates; "Last month" etc. narrow the list (Graeme, 1 Dec 2026).
   const [dateRange, setDateRange] = useState<TxnDateRange>(ALL_DATES);
+  // Whose card (Graeme, 1 Dec 2026). Nobody ticked = everyone.
+  const [people, setPeople] = useState<string[]>([]);
   const [csvDragOver, setCsvDragOver] = useState(false);
   const [expanded, setExpanded] = useState<number | null>(null);
   const [adding, setAdding] = useState(false);
@@ -586,6 +596,10 @@ function InvoicesTab() {
     if (postedFilter === "posted") out = out.filter((l) => l.postedDetectedAt);
     else if (postedFilter === "not_posted") out = out.filter((l) => !l.postedDetectedAt);
     if (dateRange.choice !== "all") out = out.filter((l) => inTxnRange(l.lineDate, dateRange));
+    if (people.length > 0) {
+      const byCard = latestNameByCard(lines);
+      out = out.filter((l) => matchesPeople(personOf(l, byCard), people));
+    }
     const q = search.trim().toLowerCase();
     if (q) {
       out = out.filter((l) => {
@@ -606,7 +620,14 @@ function InvoicesTab() {
       amount_asc: (a, b) => Number(a.amount) - Number(b.amount) || byDate(b, a),
     };
     return [...out].sort(cmp[sort]);
-  }, [data, filter, postedFilter, sort, search, dateRange]);
+  }, [data, filter, postedFilter, sort, search, dateRange, people]);
+
+  const personOptions = useMemo(() => {
+    const lines = data?.lines ?? [];
+    // Names by card from every transaction, so an old "Graeme" line counts
+    // as Graeme Carter.
+    return cardholderOptions(filter === "outstanding" ? lines.filter((l) => l.status === "open" || l.status === "identified") : lines, latestNameByCard(lines));
+  }, [data, filter]);
 
   const sections = useMemo(() => {
     const lines = data?.lines ?? [];
@@ -697,18 +718,32 @@ function InvoicesTab() {
             <TransactionDateFilter value={dateRange} onChange={setDateRange} />
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant={postedFilter === "any" ? "outline" : "default"}>
+                <Button variant={postedFilter === "any" && people.length === 0 ? "outline" : "default"}>
                   <FilterIcon className="h-4 w-4 mr-1" />
-                  {postedFilter === "any" ? "Filter" : `Filter: ${POSTED_FILTERS.find((p) => p.key === postedFilter)?.label}`}
+                  {filterLabel(POSTED_FILTERS.find((p) => p.key === postedFilter && p.key !== "any")?.label ?? null, people)}
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-56">
+              <DropdownMenuContent align="end" side="bottom" collisionPadding={12} className="w-64 max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto">
                 <DropdownMenuLabel>Posted in QuickBooks</DropdownMenuLabel>
                 <DropdownMenuRadioGroup value={postedFilter} onValueChange={(v) => setPostedFilter(v as typeof postedFilter)}>
                   {POSTED_FILTERS.map((f) => (
                     <DropdownMenuRadioItem key={f.key} value={f.key} className="py-2">{f.key === "any" ? "Either (no filter)" : f.label}</DropdownMenuRadioItem>
                   ))}
                 </DropdownMenuRadioGroup>
+                <DropdownMenuSeparator />
+                <DropdownMenuLabel>Whose card</DropdownMenuLabel>
+                <DropdownMenuCheckboxItem className="py-2" checked={people.length === 0}
+                  onSelect={(e) => e.preventDefault()} onCheckedChange={() => setPeople([])}>
+                  Everyone
+                </DropdownMenuCheckboxItem>
+                {personOptions.map((p) => (
+                  <DropdownMenuCheckboxItem key={p.name} className="py-2" checked={people.includes(p.name)}
+                    onSelect={(e) => e.preventDefault()}
+                    onCheckedChange={(on) => setPeople((cur) => on ? [...cur, p.name] : cur.filter((n) => n !== p.name))}>
+                    <span className="flex-1">{p.name}</span>
+                    <span className="ml-3 text-xs text-muted-foreground tabular-nums">{p.count}</span>
+                  </DropdownMenuCheckboxItem>
+                ))}
               </DropdownMenuContent>
             </DropdownMenu>
             <DropdownMenu>
