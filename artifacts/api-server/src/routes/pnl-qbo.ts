@@ -14,6 +14,7 @@ import { validateQuery } from "../middleware/validate";
 import { londonDateString } from "../lib/london-time";
 import { loadPnlByMonth } from "../lib/finance/qbo-pnl-by-month-load";
 import { defaultPnlMonths, monthsBetween } from "../lib/finance/qbo-pnl-by-month";
+import { loadUnpostedSpend } from "../lib/finance/unposted-spend";
 
 const router: IRouter = Router();
 router.use(requireFounder);
@@ -41,6 +42,20 @@ router.get("/by-month", validateQuery(byMonthQuery), async (_req: Request, res: 
     const msg = err instanceof Error ? err.message : String(err);
     console.error("[pnl-qbo/by-month]", msg);
     res.status(502).json({ error: /not connected/i.test(msg) ? "QuickBooks isn't connected — connect it under Finance." : `Couldn't read QuickBooks: ${msg}` });
+  }
+});
+
+// Card transactions not yet posted in QuickBooks, for the "Estimated" toggle
+// (Graeme, 1 Dec 2026) — the page adds them onto their accounts.
+const unpostedQuery = z.object({ fromMonth: MONTH, toMonth: MONTH });
+
+router.get("/unposted", validateQuery(unpostedQuery), async (_req: Request, res: Response) => {
+  const q = res.locals["query"] as z.infer<typeof unpostedQuery>;
+  try {
+    res.json(await loadUnpostedSpend(q.fromMonth, q.toMonth));
+  } catch (err) {
+    console.error("[pnl-qbo/unposted]", err instanceof Error ? err.message : err);
+    res.status(500).json({ error: "Couldn't add up the unposted transactions" });
   }
 });
 

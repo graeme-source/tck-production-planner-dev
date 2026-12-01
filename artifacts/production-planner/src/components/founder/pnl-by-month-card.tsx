@@ -6,20 +6,10 @@ import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight, RefreshCw, AlertTriangle } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Switch } from "@/components/ui/switch";
+import { applyUnpostedEstimate, type PnlLine, type UnpostedSpend } from "@/lib/pnl-estimate";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
-
-interface PnlLine {
-  key: string;
-  name: string;
-  accountId: string | null;
-  depth: number;
-  kind: "section" | "account" | "total";
-  group: string | null;
-  amounts: number[];
-  total: number;
-  children: PnlLine[];
-}
 
 interface PnlByMonth {
   fromMonth: string;
@@ -89,6 +79,26 @@ export function PnlByMonthCard() {
   const fromMonth = range?.fromMonth ?? data?.fromMonth ?? "";
   const toMonth = range?.toMonth ?? data?.toMonth ?? "";
 
+  // "Estimated": card transactions not yet posted in QuickBooks, added into
+  // the lines they'll be posted to (Graeme, 1 Dec 2026; lib/pnl-estimate.ts).
+  const [estimated, setEstimated] = useState(false);
+  const unposted = useQuery({
+    queryKey: ["pnl-qbo-unposted", fromMonth, toMonth],
+    enabled: estimated && !!fromMonth && !!toMonth,
+    queryFn: async () => {
+      const res = await fetch(`${BASE}/api/pnl-qbo/unposted?${new URLSearchParams({ fromMonth, toMonth })}`, { credentials: "include" });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error((body as { error?: string }).error ?? "Couldn't add up the unposted transactions");
+      return body as { spend: UnpostedSpend[]; dla: number };
+    },
+    staleTime: 60_000,
+  });
+  const est = useMemo(
+    () => (estimated && data && unposted.data ? applyUnpostedEstimate(data.months, data.lines, unposted.data.spend) : null),
+    [estimated, data, unposted.data],
+  );
+  const lines: PnlLine[] = est?.lines ?? data?.lines ?? [];
+
   // Refresh skips the server's half-hour hold and asks QuickBooks again.
   const queryKey = ["pnl-qbo-by-month", range?.fromMonth ?? null, range?.toMonth ?? null];
   const refresh = useMutation({
@@ -115,15 +125,15 @@ export function PnlByMonthCard() {
   const allSectionKeys = useMemo(() => {
     const keys: string[] = [];
     const walk = (ls: PnlLine[]) => { for (const l of ls) { if (l.children.length) { keys.push(l.key); walk(l.children); } } };
-    walk(data?.lines ?? []);
+    walk(lines);
     return keys;
-  }, [data]);
+  }, [lines]);
   const allOpen = allSectionKeys.length > 0 && allSectionKeys.every(k => open.has(k));
 
-  const income = data ? findGroup(data.lines, "Income") : undefined;
-  const gross = data ? findGroup(data.lines, "GrossProfit") : undefined;
-  const expenses = data ? findGroup(data.lines, "Expenses") : undefined;
-  const net = data ? findGroup(data.lines, "NetIncome") : undefined;
+  const income = data ? findGroup(lines, "Income") : undefined;
+  const gross = data ? findGroup(lines, "GrossProfit") : undefined;
+  const expenses = data ? findGroup(lines, "Expenses") : undefined;
+  const net = data ? findGroup(lines, "NetIncome") : undefined;
   const pct = (n?: number) => (income && income.total ? `${((n ?? 0) / income.total * 100).toFixed(1)}% of income` : undefined);
 
   const rows: PnlLine[] = [];
@@ -133,7 +143,7 @@ export function PnlByMonthCard() {
       if (l.children.length && open.has(l.key)) walk(l.children);
     }
   };
-  walk(data?.lines ?? []);
+  walk(lines);
 
   const fetchedAt = data?.fetchedAt
     ? new Date(data.fetchedAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/London" })
@@ -169,6 +179,10 @@ export function PnlByMonthCard() {
               {options.map(o => <option key={o.key} value={o.key}>{o.label}</option>)}
             </select>
           </label>
+          <label className="h-11 inline-flex items-center gap-2 px-3 rounded-lg border border-border bg-background text-sm font-medium cursor-pointer">
+            <Switch checked={estimated} onCheckedChange={setEstimated} aria-label="Estimate unposted transactions" />
+            Estimated
+          </label>
           <button
             onClick={() => refresh.mutate()}
             disabled={isFetching || refresh.isPending}
@@ -179,6 +193,20 @@ export function PnlByMonthCard() {
           </button>
         </div>
       </div>
+
+      {estimated && (
+        <p className="mx-5 mt-4 px-4 py-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 text-sm text-amber-900 dark:text-amber-200">
+          {unposted.isLoading ? "Adding up the card transactions not yet posted…"
+            : unposted.error ? (unposted.error as Error).message
+            : est ? <>
+                Estimate: includes <b>{gbp0.format(est.added)}</b> of card transactions not yet posted in QuickBooks, added to the lines they'll
+                be posted to — shown in amber. Amounts as charged; VAT comes off only where an invoice gives it.
+                {(unposted.data?.dla ?? 0) > 0 && <> Director's Loan Account ({gbp0.format(unposted.data!.dla)}) left out.</>}
+                {est.unmatched.length > 0 && <> No account found for: {est.unmatched.join(", ")} — under Expenses as "Not posted yet".</>}
+              </>
+            : null}
+        </p>
+      )}
 
       {(error || refresh.error) && (
         <p className="m-5 p-4 rounded-xl bg-destructive/5 text-sm text-destructive flex items-center gap-2">
@@ -247,9 +275,13 @@ export function PnlByMonthCard() {
                           )}
                         </div>
                       </td>
-                      {l.amounts.map((a, i) => (
-                        <td key={i} className={`text-right px-3 py-2 whitespace-nowrap ${bold ? "font-bold" : ""} ${lossClass(a, bold)}`}>{cell(a)}</td>
-                      ))}
+                      {l.amounts.map((a, i) => {
+                        const e = l.estimate?.[i] ?? 0;
+                        return (
+                          <td key={i} title={e ? `Includes ${num2.format(Math.abs(e))} not yet posted (estimate)` : undefined}
+                            className={`text-right px-3 py-2 whitespace-nowrap ${bold ? "font-bold" : ""} ${e ? "text-amber-700 dark:text-amber-300 italic" : lossClass(a, bold)}`}>{cell(a)}</td>
+                        );
+                      })}
                       <td className={`text-right px-3 py-2 whitespace-nowrap ${bold ? "font-bold" : ""} ${lossClass(l.total, bold)}`}>
                         {l.total === 0 ? "" : gbp0.format(l.total)}
                       </td>
