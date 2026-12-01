@@ -8,6 +8,7 @@ import { ChevronDown, ChevronRight, RefreshCw, AlertTriangle } from "lucide-reac
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { applyUnpostedEstimate, type PnlLine, type UnpostedSpend } from "@/lib/pnl-estimate";
+import { monthlyAverage, monthsForAverage } from "@/lib/pnl-average";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 
@@ -134,6 +135,11 @@ export function PnlByMonthCard() {
   const gross = data ? findGroup(lines, "GrossProfit") : undefined;
   const expenses = data ? findGroup(lines, "Expenses") : undefined;
   const net = data ? findGroup(lines, "NetIncome") : undefined;
+  // Monthly averages under each total (Graeme, 1 Dec 2026): finished months
+  // with income only (lib/pnl-average).
+  const nowMonth = (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; })();
+  const avgMonths = data ? monthsForAverage(data.months.map(m => m.key), income?.amounts, nowMonth) : { indexes: [] };
+  const avgOf = (l?: PnlLine) => monthlyAverage(l?.amounts, avgMonths);
   const pct = (n?: number) => (income && income.total ? `${((n ?? 0) / income.total * 100).toFixed(1)}% of income` : undefined);
 
   const rows: PnlLine[] = [];
@@ -231,6 +237,13 @@ export function PnlByMonthCard() {
               </p>
             )}
             {k.sub && <p className="text-xs text-muted-foreground mt-1">{k.sub}</p>}
+            {!isLoading && avgOf(k.line) != null && (
+              <p className="text-sm mt-2 pt-2 border-t border-border/60">
+                <span className={`font-semibold tabular-nums ${avgOf(k.line)! < 0 ? "text-red-600" : ""}`}>{gbp0.format(avgOf(k.line)!)}</span>
+                <span className="text-muted-foreground"> a month</span>
+                <span className="block text-xs text-muted-foreground">average of {avgMonths.indexes.length} full month{avgMonths.indexes.length === 1 ? "" : "s"}</span>
+              </p>
+            )}
           </div>
         ))}
       </div>
