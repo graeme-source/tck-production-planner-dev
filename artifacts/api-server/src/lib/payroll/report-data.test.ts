@@ -138,9 +138,9 @@ describe("assemblePayroll — people, hours and pay", () => {
     expect(d.people[0].name).toBe("Ana Lopes");
   });
 
-  it("warns about active linked people with no approved shifts", () => {
+  it("doesn't warn about people with no approved shifts — directors on salary and the admin login (1 Dec 2026)", () => {
     const d = assemblePayroll(baseInput({ payrollRows: [shift(101, "2026-10-01", "07:00", "15:00", 12.75)] }));
-    expect(d.warnings.some(w => w.startsWith("Tommy Reed has no approved shifts"))).toBe(true);
+    expect(d.warnings.some(w => w.includes("no approved shifts"))).toBe(false);
   });
 
   it("an empty month is zero, not an error", () => {

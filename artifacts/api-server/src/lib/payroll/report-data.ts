@@ -578,15 +578,9 @@ export function assemblePayroll(input: PayrollInput): PayrollData {
   }
   people.sort((a, b) => a.name.localeCompare(b.name));
 
-  // Active, linked people with no approved shift at all — salaried, off
-  // all period, or shifts not approved yet. Payroll needs to know.
-  // Only people still active in Planday too.
-  const activeInPlanday = new Set(input.employees.map(e => e.id));
-  for (const u of input.appUsers) {
-    if (!u.isActive || u.plandayEmployeeId == null || everyone.has(u.plandayEmployeeId)) continue;
-    if (userByPd.get(u.plandayEmployeeId) !== u || !activeInPlanday.has(u.plandayEmployeeId)) continue;
-    warnings.push(`${u.name} has no approved shifts in Planday for ${period.label} — check for unapproved shifts or a salary.`);
-  }
+  // No warning for linked people with no approved shifts (Graeme, 1 Dec 2026):
+  // it only ever named the admin login and the two directors, who are on
+  // salary — noise every month. Unapproved holiday still warns below.
 
   // ── Sickness ──
   const sickKey = new Map<string, SickDay>();
