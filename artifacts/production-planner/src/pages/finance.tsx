@@ -10,6 +10,8 @@ import { CategorySelect, categoryName, useFinanceCategories } from "@/components
 import { CategoriesEditor } from "@/components/finance/categories-editor";
 import { SupplierNameInput } from "@/components/finance/supplier-name-input";
 import { BillingPortalChip } from "@/components/finance/billing-portal-chip";
+import { TransactionDateFilter } from "@/components/finance/transaction-date-filter";
+import { ALL_DATES, inTxnRange, txnRangeLabel, type TxnDateRange } from "@/lib/finance-date-filter";
 import { VendorDefaultCategory } from "@/components/finance/vendor-default-category";
 import { AttachConfirmDialog } from "@/components/finance/attach-confirm-dialog";
 import { InvoicesLibraryPanel, InvoiceUploadCard, PostedInvoicesList, HistoryList, FilePreview } from "@/pages/finance-invoices";
@@ -542,6 +544,8 @@ function InvoicesTab() {
   const [postedFilter, setPostedFilter] = useState<(typeof POSTED_FILTERS)[number]["key"]>("any");
   const [sort, setSort] = useState<SortKey>("date_desc");
   const [search, setSearch] = useState("");
+  // Opens on All dates; "Last month" etc. narrow the list (Graeme, 1 Dec 2026).
+  const [dateRange, setDateRange] = useState<TxnDateRange>(ALL_DATES);
   const [csvDragOver, setCsvDragOver] = useState(false);
   const [expanded, setExpanded] = useState<number | null>(null);
   const [adding, setAdding] = useState(false);
@@ -579,6 +583,7 @@ function InvoicesTab() {
     if (filter === "outstanding") out = lines.filter((l) => l.status === "open" || l.status === "identified");
     if (postedFilter === "posted") out = out.filter((l) => l.postedDetectedAt);
     else if (postedFilter === "not_posted") out = out.filter((l) => !l.postedDetectedAt);
+    if (dateRange.choice !== "all") out = out.filter((l) => inTxnRange(l.lineDate, dateRange));
     const q = search.trim().toLowerCase();
     if (q) {
       out = out.filter((l) => {
@@ -599,7 +604,7 @@ function InvoicesTab() {
       amount_asc: (a, b) => Number(a.amount) - Number(b.amount) || byDate(b, a),
     };
     return [...out].sort(cmp[sort]);
-  }, [data, filter, postedFilter, sort, search]);
+  }, [data, filter, postedFilter, sort, search, dateRange]);
 
   const sections = useMemo(() => {
     const lines = data?.lines ?? [];
@@ -686,7 +691,8 @@ function InvoicesTab() {
               <Plus className="h-4 w-4 mr-1" /> Add a transaction
             </Button>
           )}
-          {filter !== "library" && <div className="ml-auto flex gap-2">
+          {filter !== "library" && <div className="ml-auto flex flex-wrap justify-end gap-2">
+            <TransactionDateFilter value={dateRange} onChange={setDateRange} />
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant={postedFilter === "any" ? "outline" : "default"}>
