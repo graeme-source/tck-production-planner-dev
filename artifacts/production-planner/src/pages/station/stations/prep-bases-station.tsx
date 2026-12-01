@@ -1,4 +1,5 @@
 import { formatBatches } from "../shared/format-batches";
+import { PrepScoreLive } from "@/components/prep-kpi-card";
 import { prepTinTileLabel, recipeNameWithTinSize } from "../shared/prep-tin-labels";
 import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { toGrams, formatPrepWeight, packsToOpen, exactBatchMultiplier, formatBatchMultiplier } from "@workspace/units";
@@ -1244,6 +1245,8 @@ export function PrepBasesStation({ plan, isOnBreak = false }: { plan: Production
         />
       )}
       <PrepDateBanner currentPlanDate={plan.planDate} targetPlanDate={nextPlan?.planDate ?? null} targetPlanName={nextPlan?.planName ?? null} isLoading={false} />
+      {/* The prep team's score today so far (Graeme, 1 Dec 2026). */}
+      <PrepScoreLive />
 
       {tabs}
       {sopViewer.dialog}

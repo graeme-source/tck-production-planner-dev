@@ -1,4 +1,5 @@
 import { formatBatches } from "../shared/format-batches";
+import { PrepScoreLive } from "@/components/prep-kpi-card";
 import { perTrayGrams } from "@/lib/tray-split";
 import { formatPrepWeight } from "@workspace/units";
 import React from "react";
@@ -448,6 +449,8 @@ export function PrepMeatStation({ plan, isOnBreak = false }: { plan: ProductionP
         />
       )}
       <PrepDateBanner currentPlanDate={plan.planDate} targetPlanDate={nextPlan?.planDate ?? null} targetPlanName={nextPlan?.planName ?? null} isLoading={false} />
+      {/* The prep team's score today so far (Graeme, 1 Dec 2026). */}
+      <PrepScoreLive />
 
       {tabs}
       {sopViewer.dialog}

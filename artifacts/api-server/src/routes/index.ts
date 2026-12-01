@@ -200,6 +200,7 @@ import founderNumbersRouter from "./founder-numbers";
 import adEfficiencyRouter from "./ad-efficiency";
 import numbersBenchmarksRouter from "./numbers-benchmarks";
 import productionKpisRouter from "./production-kpis";
+import prepKpiRouter from "./prep-kpi";
 import dispatchCutoffRouter from "./dispatch-cutoff";
 import undatedOrdersRouter from "./undated-orders";
 import uncoveredIngredientsRouter from "./uncovered-ingredients";
@@ -574,6 +575,8 @@ router.use("/numbers-benchmarks", numbersBenchmarksRouter);
 // Production KPIs (packing, wrapping): read by every station, changed by the
 // founder only — guarded inside.
 router.use("/production-kpis", productionKpisRouter);
+// The prep KPI: earned prep hours ÷ paid prep hours (1 Dec 2026).
+router.use("/prep-kpi", prepKpiRouter);
 // The 2:16 order check alert, on the packing and wrapping screens.
 router.use("/dispatch-cutoff", dispatchCutoffRouter);
 // Orders with no delivery date — the managers' dashboard warning (23 Nov 2026).

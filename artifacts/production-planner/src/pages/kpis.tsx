@@ -14,6 +14,7 @@ import { useAuth } from "@/contexts/auth-context";
 import { PageHeader } from "@/components/page-header";
 import { PeriodPicker, usePeriodChoice } from "@/components/period-picker";
 import { RoomKpiCard } from "@/components/room-kpi-card";
+import { PrepKpiCard } from "@/components/prep-kpi-card";
 import { WrappingSpeedReport } from "@/components/wrapping-speed-report";
 import { KpiOverview } from "@/components/kpis/kpi-overview";
 import { PackingTrend, TrendCard, WrappingTrend } from "@/components/kpis/kpi-trends";
@@ -87,6 +88,7 @@ export default function KpisPage() {
       {view.id === "room" && (
         <div className="grid gap-5 md:grid-cols-2 2xl:grid-cols-3">
           <RoomKpiCard />
+          <PrepKpiCard />
           <StationTargetCard kpiKey="packing" />
           <StationTargetCard kpiKey="wrapping" />
           <ImprovementMinutesSetting />

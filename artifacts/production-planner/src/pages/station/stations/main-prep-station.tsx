@@ -1,4 +1,5 @@
 import { formatBatches } from "../shared/format-batches";
+import { PrepScoreLive } from "@/components/prep-kpi-card";
 import { prepTinTileLabel, recipeNameWithTinSize } from "../shared/prep-tin-labels";
 import React from "react";
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
@@ -812,6 +813,8 @@ export function MainPrepStation({ plan, isOnBreak = false }: { plan: ProductionP
         targetPlanName={nextPlan?.planName ?? null}
         isLoading={false}
       />
+      {/* The prep team's score today so far (Graeme, 1 Dec 2026). */}
+      <PrepScoreLive />
 
       {tabs}
 

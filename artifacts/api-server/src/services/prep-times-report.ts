@@ -152,7 +152,7 @@ export async function loadLabourSettings(): Promise<{ settings: LabourSettings; 
   return parseLabourSettings(stored);
 }
 
-async function loadSessions(): Promise<{ sessions: TimingSession[]; breaks: TimingBreak[] }> {
+export async function loadSessions(): Promise<{ sessions: TimingSession[]; breaks: TimingBreak[] }> {
   const window = sql`NOW() - make_interval(days => ${REPORT_WINDOW_DAYS})`;
   const [sessionRows, completionRows, breakRows] = await Promise.all([
     db.execute<{ id: number; user_id: number | null; ingredient_id: number | null; sub_recipe_id: number | null; opened_ms: number; closed_ms: number | null; flag: string | null; pauses: Array<{ from: number; to: number }> | null }>(sql`

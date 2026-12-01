@@ -8,6 +8,7 @@ import { Gauge, Lock } from "lucide-react";
 import { useProductionKpis } from "@/hooks/use-production-kpis";
 import { PRODUCTION_KPI_INFO } from "@/lib/production-kpis";
 import { RoomKpiCard } from "@/components/room-kpi-card";
+import { PrepKpiCard } from "@/components/prep-kpi-card";
 import { EditableKpiCard, FixedCard } from "./station-target-cards";
 import { RunRateSettings } from "./run-rate-settings";
 
@@ -31,6 +32,7 @@ export function AllTargets() {
       <RunRateSettings />
       <div className="grid gap-5 md:grid-cols-2 2xl:grid-cols-3">
         <RoomKpiCard />
+        <PrepKpiCard />
         {PRODUCTION_KPI_INFO.map(info => (
           <EditableKpiCard key={info.key} info={info} kpi={kpis[info.key]} canEdit={canEdit} />
         ))}
