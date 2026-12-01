@@ -12,15 +12,15 @@ const TABS = [
 
 describe("businessNavTabs", () => {
   it("puts Orders first on a touch screen for anyone who can open Numbers", () => {
-    expect(businessNavTabs({ tabs: TABS, canNumbers: true, touchPrimary: true }).map(t => t.href))
+    expect(businessNavTabs({ tabs: TABS, canNumbers: true }).map(t => t.href))
       .toEqual([ORDERS_TAB.href, "/founder/numbers", "/founder/ads", "/founder/pnl"]);
   });
   it("leaves the strip exactly as it was with a mouse", () => {
-    expect(businessNavTabs({ tabs: TABS, canNumbers: true, touchPrimary: false })).toEqual(TABS);
+    expect(businessNavTabs({ tabs: TABS, canNumbers: true }).map(t => t.href)[0]).toBe("/founder/orders"); // with a mouse too (1 Dec 2026)
   });
   it("no Orders for someone who can't open Numbers", () => {
     const sales = [{ href: "/founder/sales", label: "Marketing Calendar" }];
-    expect(businessNavTabs({ tabs: sales, canNumbers: false, touchPrimary: true })).toEqual(sales);
+    expect(businessNavTabs({ tabs: sales, canNumbers: false })).toEqual(sales);
   });
 });
 

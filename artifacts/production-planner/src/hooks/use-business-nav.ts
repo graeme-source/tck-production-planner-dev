@@ -1,8 +1,9 @@
 /**
  * The Business tab strip as this person sees it, and whether this page is
  * one of the swipeable pages (Graeme, 28 Nov 2026; Objective I). Rules in
- * lib/business-pager.ts: on a touch screen "Orders" comes first and the
- * strip pages by swiping; with a mouse it's the strip as it always was.
+ * lib/business-pager.ts: "Orders" comes first for whoever can open Numbers
+ * (on a desktop too since 1 Dec 2026); on a touch screen the strip also
+ * pages by swiping.
  */
 import { useLocation } from "wouter";
 import { useFounderArea } from "@/hooks/use-founder-area";
@@ -11,8 +12,7 @@ import { businessNavTabs, pagerNeighbours, type NavTab } from "@/lib/business-pa
 
 export function useBusinessNavTabs(): NavTab[] {
   const { tabs, canNumbers } = useFounderArea();
-  const { touchPrimary } = usePointerKind();
-  return businessNavTabs({ tabs, canNumbers, touchPrimary });
+  return businessNavTabs({ tabs, canNumbers });
 }
 
 /** On a touch screen, on a page of the strip with somewhere to swipe to. */

@@ -28,12 +28,14 @@ export const ORDERS_TAB: NavTab = { href: "/founder/orders", label: "Orders" };
 export const NUMBERS_HREF = "/founder/numbers";
 
 /**
- * The strip as this person sees it. On a touch screen, whoever can open
- * Numbers also gets Orders, first. With a mouse it's the strip unchanged.
+ * The strip as this person sees it: whoever can open Numbers also gets
+ * Orders, first — on a desktop too since 1 Dec 2026 (Graeme: "to the left of
+ * that, I want an Orders tab ... and take them out of the numbers page").
+ * Only the swiping is touch-only (useBusinessPagerActive).
  */
-export function businessNavTabs(o: { tabs: readonly NavTab[]; canNumbers: boolean; touchPrimary: boolean }): NavTab[] {
+export function businessNavTabs(o: { tabs: readonly NavTab[]; canNumbers: boolean }): NavTab[] {
   const tabs = o.tabs.map(t => ({ href: t.href, label: t.label }));
-  if (!o.touchPrimary || !o.canNumbers) return tabs;
+  if (!o.canNumbers) return tabs;
   if (tabs.some(t => t.href === ORDERS_TAB.href)) return tabs;
   return [{ ...ORDERS_TAB }, ...tabs];
 }

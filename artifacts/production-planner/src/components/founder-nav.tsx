@@ -9,10 +9,10 @@
  * /founder lands on the first tab the viewer may open (Numbers for the
  * founder). Someone with only one tab gets no strip at all.
  *
- * On a touch screen (28 Nov 2026) "Orders" — the Every order table — comes
- * first, and the strip's pages swipe sideways like the iPhone home screen
- * (lib/business-pager.ts, components/business-swipe.tsx). With a mouse the
- * strip is as it was.
+ * "Orders" — the Every order table — comes first (touch screens 28 Nov,
+ * every screen 1 Dec 2026); on a touch screen the strip's pages also swipe
+ * sideways like the iPhone home screen (lib/business-pager.ts,
+ * components/business-swipe.tsx).
  */
 import { Link, useLocation } from "wouter";
 import { BarChart3, ChevronDown, LineChart, Calculator, Megaphone, FlaskConical, Map as MapIcon, ReceiptText } from "lucide-react";
