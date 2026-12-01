@@ -318,7 +318,10 @@ router.get("/station-assignments", async (req: Request, res: Response) => {
     const posById = new Map(positions.map(p => [p.id, p]));
 
     // Mapping: { stations: [{ title, positions: string[], hideWhenEmpty? }] }
-    let mapping: { stations: Array<{ title: string; positions: string[]; hideWhenEmpty?: boolean }> } = { stations: [] };
+    // later: a shift that starts after the morning meeting (packing, wrapping)
+    // — shown below a line, apart from those who should be in already
+    // (Graeme, 1 Dec 2026).
+    let mapping: { stations: Array<{ title: string; positions: string[]; hideWhenEmpty?: boolean; later?: boolean }> } = { stations: [] };
     const [mapRow] = await db.select({ value: appSettingsTable.value })
       .from(appSettingsTable)
       .where(eq(appSettingsTable.key, "station_assignments_mapping"));
@@ -399,6 +402,7 @@ router.get("/station-assignments", async (req: Request, res: Response) => {
         title: st.title,
         people: (byStation.get(st.title) ?? []).sort((a, b) => (a.start ?? "").localeCompare(b.start ?? "")),
         hideWhenEmpty: !!st.hideWhenEmpty,
+        later: !!st.later,
       }))
       .filter(st => st.people.length > 0 || !st.hideWhenEmpty);
 

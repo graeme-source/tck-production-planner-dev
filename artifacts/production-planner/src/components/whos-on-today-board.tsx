@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, CheckCircle2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { chooseRotaGridLayout, ROTA_GRID_GAP, type RotaDensity } from "@/lib/rota-grid-fit";
@@ -18,7 +18,12 @@ export interface WhosOnPerson {
   punch?: "in" | "finished" | "not-in";
   late?: boolean;
 }
-export interface WhosOnStation { title: string; people: WhosOnPerson[] }
+export interface WhosOnStation {
+  title: string;
+  people: WhosOnPerson[];
+  /** Starts after the meeting (packing, wrapping): below the line. */
+  later?: boolean;
+}
 export interface WhosOnStretch { name: string; emoji: string; description: string }
 export interface WhosOnDayNumbers { calzoneBatches: number; macCheeseBatches: number; ordersToPack: number }
 
@@ -151,10 +156,16 @@ export function WhosOnTodayBoard({ stations, extras, dayNumbers, trialWelcome, s
   lateCount: number;
   logoSrc: string;
 }) {
-  const cards: Card[] = useMemo(() => [
-    ...stations.map(s => ({ key: `s:${s.title}`, label: s.title, people: s.people, extra: false })),
-    ...extras.map((p, i) => ({ key: `x:${i}`, label: p.position || "Today", people: [p], extra: true })),
-  ], [stations, extras]);
+  // Everyone who should be in by the meeting first; the later shifts
+  // (packing, wrapping) after a line (Graeme, 1 Dec 2026).
+  const { cards, laterFrom, laterTitles } = useMemo(() => {
+    const now: Card[] = [
+      ...stations.filter(s => !s.later).map(s => ({ key: `s:${s.title}`, label: s.title, people: s.people, extra: false })),
+      ...extras.map((p, i) => ({ key: `x:${i}`, label: p.position || "Today", people: [p], extra: true })),
+    ];
+    const later = stations.filter(s => s.later).map(s => ({ key: `s:${s.title}`, label: s.title, people: s.people, extra: false }));
+    return { cards: [...now, ...later], laterFrom: later.length > 0 ? now.length : -1, laterTitles: later.map(c => c.label) };
+  }, [stations, extras]);
   const peoplePerCard = useMemo(() => cards.map(c => Math.max(1, c.people.length)), [cards]);
 
   // Measure the space left for the grid; re-measure on any resize.
@@ -245,7 +256,20 @@ export function WhosOnTodayBoard({ stations, extras, dayNumbers, trialWelcome, s
           data-columns={layout.columns}
           data-density={layout.density}
         >
-          {cards.map(c => <TeamCard key={c.key} card={c} density={layout.density} />)}
+          {cards.map((c, i) => (
+            <Fragment key={c.key}>
+              {i === laterFrom && (
+                <div className="flex items-center gap-3 py-0.5" style={{ gridColumn: "1 / -1" }}>
+                  <span className="h-0.5 flex-1 bg-border" />
+                  <span className="text-xs lg:text-sm font-semibold uppercase tracking-wide text-muted-foreground whitespace-nowrap">
+                    Later shifts · {laterTitles.join(" & ")}
+                  </span>
+                  <span className="h-0.5 flex-1 bg-border" />
+                </div>
+              )}
+              <TeamCard card={c} density={layout.density} />
+            </Fragment>
+          ))}
         </div>
       </div>
     </div>

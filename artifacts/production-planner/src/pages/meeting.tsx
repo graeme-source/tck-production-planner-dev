@@ -1804,7 +1804,7 @@ interface StationAssignmentsData {
   available: boolean;
   reason?: string;
   date: string;
-  stations: Array<{ title: string; people: StationAssignmentPerson[]; hideWhenEmpty: boolean }>;
+  stations: Array<{ title: string; people: StationAssignmentPerson[]; hideWhenEmpty: boolean; later?: boolean }>;
   extras: StationAssignmentPerson[];
 }
 
@@ -1840,7 +1840,12 @@ function StationAssignmentsSlide({ trialWelcome, dayNumbers }: { trialWelcome?: 
       if (!res.ok) throw new Error("Failed to load rota");
       return res.json();
     },
-    staleTime: 5 * 60 * 1000,
+    // People punch in after the slide opens — re-read Planday every 10 s
+    // while it's on screen (Graeme, 1 Dec 2026). Keeps showing the last
+    // rota while each refresh loads.
+    refetchInterval: 10_000,
+    staleTime: 0,
+    placeholderData: prev => prev,
     retry: 1,
   });
 

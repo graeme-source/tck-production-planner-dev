@@ -1823,7 +1823,7 @@ async function runStartupMigrations() {
     await db.execute(sql`
       INSERT INTO app_settings (key, value, updated_at) VALUES (
         'station_assignments_mapping',
-        '{"stations":[{"title":"Dough Prep","positions":["Dough Prep","Dough Mixing"]},{"title":"Dough Sheeting","positions":["Dough"]},{"title":"Mixing","positions":["Mixing Prep"]},{"title":"Prep","positions":["OG Prep"],"hideWhenEmpty":true},{"title":"Building Table 1","positions":["Builder 1"]},{"title":"Building Table 2","positions":["Builder 2"]},{"title":"Ovens","positions":["Ovens"]},{"title":"Fried Chicken","positions":["Frying","Breading"]},{"title":"Wrapping","positions":["Wrapper"]},{"title":"Packing","positions":["Packer"]}]}',
+        '{"stations":[{"title":"Dough Prep","positions":["Dough Prep","Dough Mixing"]},{"title":"Dough Sheeting","positions":["Dough"]},{"title":"Mixing","positions":["Mixing Prep"]},{"title":"Prep","positions":["OG Prep"],"hideWhenEmpty":true},{"title":"Building Table 1","positions":["Builder 1"]},{"title":"Building Table 2","positions":["Builder 2"]},{"title":"Ovens","positions":["Ovens"]},{"title":"Fried Chicken","positions":["Frying","Breading"]},{"title":"Wrapping","positions":["Wrapper"],"later":true},{"title":"Packing","positions":["Packer"],"later":true}]}',
         NOW()
       ) ON CONFLICT (key) DO NOTHING
     `);
