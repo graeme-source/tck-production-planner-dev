@@ -260,6 +260,8 @@ export const finInvoicesTable = pgTable("fin_invoices", {
   // 'done' | 'failed'; NULL = not wanted (supplier not ticked).
   linesStatus: text("lines_status"),
   linesReadAt: timestamp("lines_read_at"),
+  // Photographed at goods-in against this purchase order (migration 0413).
+  purchaseOrderId: integer("purchase_order_id"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });

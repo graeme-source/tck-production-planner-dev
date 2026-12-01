@@ -31,6 +31,9 @@ export function invoiceSourceText(f: InvoiceSourceFacts): string {
   let how: string;
   if (f.source === "transaction") {
     how = `Added ${by} to a card transaction`;
+  } else if (f.via === "goods_in_photo") {
+    // Graeme, 1 Dec 2026: taken on the receive screen as the delivery came in.
+    how = `Photographed at the front door ${by}`;
   } else if (f.via === "quick_action") {
     how = `Sent ${by} from Quick actions`;
   } else if (f.via === "outstanding_find_transaction") {

@@ -75,6 +75,7 @@ import supplierPricingRouter from "./supplier-pricing";
 import orderSplitsRouter from "./order-splits";
 import standingOrdersRouter from "./standing-orders";
 import deliveriesRouter from "./deliveries";
+import goodsInInvoiceRouter from "./goods-in-invoice";
 import unexpectedDeliveriesRouter from "./unexpected-deliveries";
 import shortDeliveryReportsRouter from "./short-delivery-reports";
 import stockControlRouter from "./stock-control";
@@ -488,6 +489,8 @@ router.use("/standing-orders", standingOrdersRouter);
 router.use("/deliveries/unexpected", unexpectedDeliveriesRouter);
 // Short-delivery report settings — before /deliveries for the same reason.
 router.use("/deliveries/short-reports", shortDeliveryReportsRouter);
+// The invoice photographed at goods-in (/:id/invoice-photo, /:id/invoice-check).
+router.use("/deliveries", goodsInInvoiceRouter);
 router.use("/deliveries", deliveriesRouter);
 // Collections — goods leaving the unit. Same audience as deliveries: anyone
 // on the floor may be the one who meets the driver.

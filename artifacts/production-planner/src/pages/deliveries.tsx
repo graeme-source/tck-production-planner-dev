@@ -33,6 +33,7 @@ import {
   stockConfirmLines,
 } from "@workspace/goods-in";
 import { IssuePhotoStep, IssuePhotoStrip, useRevokeOnUnmount, type IssuePhoto } from "@/components/deliveries/issue-photos";
+import { InvoiceCaptureTest } from "@/components/deliveries/invoice-photo-check";
 import { usePeople } from "@/components/messages/messages-api";
 import { useShortReportSettings, type ShortReportOutcome } from "@/components/deliveries/short-report-api";
 import { ShortReportStep } from "@/components/deliveries/short-report-step";
@@ -818,6 +819,10 @@ function ReceivingDialog({
               </div>
             </div>
           )}
+
+          {/* Test invoice capture (Graeme, 1 Dec 2026): off for the team —
+              a test tool on any delivery, old ones too. Saves nothing. */}
+          <InvoiceCaptureTest orderId={order.id} />
 
           {/* Wide desktop: the lines on the left, temperatures and
               notes beside them, so the whole delivery is on one screen. */}

@@ -14,7 +14,7 @@ import {
 } from "./delivery-matching";
 import {
   INVOICE_LINES_TOOL, invoiceLinesPrompt, invoicePricePerOurPack, normaliseInvoiceLines, priceDiffers,
-  type IngredientForReading,
+  type IngredientForReading, type InvoiceLineReading,
 } from "./invoice-lines-read";
 
 // Invoices checked against goods-in deliveries (Graeme, 13 Nov 2026): the
@@ -213,36 +213,56 @@ async function supplierIngredients(supplierId: number): Promise<IngredientForRea
   return rows;
 }
 
-async function readInvoiceLines(id: number): Promise<void> {
+/** Claude reads the lines on an invoice file for a known supplier. Throws
+ *  when nothing usable comes back. No database writes. */
+export async function readLinesFromFile(
+  file: { bytes: Buffer; mime: string },
+  supplier: { supplierId: number; supplierName: string },
+): Promise<InvoiceLineReading[]> {
+  const ingredients = await supplierIngredients(supplier.supplierId);
+  const b64 = file.bytes.toString("base64");
+  const block: Anthropic.ContentBlockParam = file.mime === "application/pdf"
+    ? { type: "document", source: { type: "base64", media_type: "application/pdf", data: b64 } }
+    : { type: "image", source: { type: "base64", media_type: file.mime as "image/jpeg" | "image/png" | "image/webp", data: b64 } };
+  // Medium effort: matching lines to our ingredients and converting units
+  // is worth a little thought.
+  const response = await getClaudeClient().messages.create({
+    model: CLAUDE_MODELS.sonnet,
+    max_tokens: aiMaxTokens(4000, "medium"),
+    output_config: { effort: "medium" },
+    system: callToolInstruction(INVOICE_LINES_TOOL.name),
+    tool_choice: toolChoiceFor(CLAUDE_MODELS.sonnet, INVOICE_LINES_TOOL.name),
+    tools: [strictTool(INVOICE_LINES_TOOL as unknown as Anthropic.Tool)],
+    messages: [{ role: "user", content: [block, { type: "text", text: invoiceLinesPrompt(supplier.supplierName, ingredients) }] }],
+  });
+  // No call (text reply or refusal) is a failed read, as before.
+  const toolUse = pickToolUse(response, INVOICE_LINES_TOOL.name);
+  if (!toolUse) throw new Error("no lines returned");
+  return normaliseInvoiceLines(toolUse.input, new Map(ingredients.map((i) => [i.id, i.unit])));
+}
+
+export async function supplierById(supplierId: number): Promise<{ supplierId: number; supplierName: string } | null> {
+  const [s] = await db.select({ supplierId: suppliersTable.id, supplierName: suppliersTable.name }).from(suppliersTable).where(eq(suppliersTable.id, supplierId));
+  return s ?? null;
+}
+
+/** Read an invoice's lines now. `supplierId` when it's already known (an
+ *  invoice photographed against a goods-in delivery); otherwise it's worked
+ *  out from the invoice's supplier name. */
+export async function readInvoiceLines(id: number, supplierId?: number): Promise<void> {
   const finish = (linesStatus: "done" | "failed") =>
     db.update(finInvoicesTable).set({ linesStatus, linesReadAt: new Date() }).where(eq(finInvoicesTable.id, id));
   const [inv] = await db.select({ blob: finInvoicesTable.fileBlob, mime: finInvoicesTable.fileMime, size: finInvoicesTable.fileSizeBytes, supplierName: finInvoicesTable.supplierName })
     .from(finInvoicesTable).where(eq(finInvoicesTable.id, id));
   if (!inv) return;
   if (!isClaudeConfigured() || !claudeCanRead(inv.mime, inv.size).ok) { await finish("failed"); return; }
-  const supplier = matchSupplierForInvoice(inv.supplierName, await suppliersForMatch());
+  const supplier = supplierId != null
+    ? await supplierById(supplierId)
+    : matchSupplierForInvoice(inv.supplierName, await suppliersForMatch());
   if (!supplier) { await finish("failed"); return; }
-  const ingredients = await supplierIngredients(supplier.supplierId);
-  const b64 = (Buffer.isBuffer(inv.blob) ? inv.blob : Buffer.from(inv.blob as any)).toString("base64");
-  const block: Anthropic.ContentBlockParam = inv.mime === "application/pdf"
-    ? { type: "document", source: { type: "base64", media_type: "application/pdf", data: b64 } }
-    : { type: "image", source: { type: "base64", media_type: inv.mime as "image/jpeg" | "image/png" | "image/webp", data: b64 } };
   try {
-    // Medium effort: matching lines to our ingredients and converting units
-    // is worth a little thought.
-    const response = await getClaudeClient().messages.create({
-      model: CLAUDE_MODELS.sonnet,
-      max_tokens: aiMaxTokens(4000, "medium"),
-      output_config: { effort: "medium" },
-      system: callToolInstruction(INVOICE_LINES_TOOL.name),
-      tool_choice: toolChoiceFor(CLAUDE_MODELS.sonnet, INVOICE_LINES_TOOL.name),
-      tools: [strictTool(INVOICE_LINES_TOOL as unknown as Anthropic.Tool)],
-      messages: [{ role: "user", content: [block, { type: "text", text: invoiceLinesPrompt(supplier.supplierName, ingredients) }] }],
-    });
-    // No call (text reply or refusal) marks the read failed, as before.
-    const toolUse = pickToolUse(response, INVOICE_LINES_TOOL.name);
-    if (!toolUse) throw new Error("no lines returned");
-    const lines = normaliseInvoiceLines(toolUse.input, new Map(ingredients.map((i) => [i.id, i.unit])));
+    const bytes = Buffer.isBuffer(inv.blob) ? inv.blob : Buffer.from(inv.blob as any);
+    const lines = await readLinesFromFile({ bytes, mime: inv.mime }, supplier);
     await db.transaction(async (tx) => {
       await tx.delete(finInvoiceLinesTable).where(eq(finInvoiceLinesTable.invoiceId, id));
       if (lines.length) {
