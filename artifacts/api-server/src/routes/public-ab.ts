@@ -17,16 +17,10 @@ import rateLimit, { ipKeyGenerator } from "express-rate-limit";
 import { sql } from "drizzle-orm";
 import * as z from "zod";
 import { db } from "@workspace/db";
+import { shopOrigin } from "../lib/shop-origin";
 
 const router: IRouter = Router();
 
-const SHOP_ORIGINS = ["https://thecalzonekitchen.co.uk", "https://www.thecalzonekitchen.co.uk"];
-
-/** The shop's own pages (and local testing). No Origin = not a browser. */
-function shopOrigin(origin: string | undefined): boolean {
-  if (!origin || SHOP_ORIGINS.includes(origin) || /^https:\/\/[a-z0-9-]+\.myshopify\.com$/.test(origin)) return true;
-  return process.env["NODE_ENV"] !== "production" && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
-}
 
 router.use(cors({
   credentials: false,
