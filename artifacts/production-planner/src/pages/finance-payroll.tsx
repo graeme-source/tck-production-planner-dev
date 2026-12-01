@@ -11,7 +11,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Briefcase, Download, FileText, Loader2, Mail, Plus, Thermometer, UserMinus, UserPlus, Users, X } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
-import { PayrollAccountantEmail } from "@/components/payroll-accountant-email";
+import { PayrollAccountantEmail, useAccountantEmail } from "@/components/payroll-accountant-email";
 import { PayrollMonthEndPanel, monthName } from "@/components/payroll-month-end-report";
 import { monthEndForPeriodEnd } from "@/lib/payroll-month-ends";
 
@@ -79,13 +79,22 @@ export function PayrollPanel() {
   });
   const emailList = emails.split(/[,;\s]+/).filter(Boolean);
   const emailsOk = emailList.length > 0 && emailList.every(e => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e));
+  // The accountant: one tap to add or take off the "Email to" list (Graeme,
+  // 1 Dec 2026 — the accountant's-email box moved here from the top).
+  const accountant = useAccountantEmail().data?.email ?? null;
+  const hasAccountant = !!accountant && emailList.some(e => e.toLowerCase() === accountant.toLowerCase());
+  const toggleAccountant = () => {
+    if (!accountant) return;
+    setEmails(hasAccountant
+      ? emailList.filter(e => e.toLowerCase() !== accountant.toLowerCase()).join(", ")
+      : [...emailList, accountant].join(", "));
+  };
   // The month end this pay period runs into — 25 Oct – 24 Nov carries
   // November (Graeme, 1 Dec 2026). Its report is a panel in the period.
   const monthEnd = r ? monthEndForPeriodEnd(r.period.to) : null;
 
   return (
     <div className="space-y-5">
-      <PayrollAccountantEmail />
       {/* Pay periods: 25th → 24th. */}
       <div className="flex flex-wrap gap-2">
         {(r?.periods ?? []).map(p => (
@@ -146,18 +155,20 @@ export function PayrollPanel() {
                     name and hours, how they were made up, then the money. */}
                 <div className="space-y-2">
                   {r.people.map(p => (
-                    <div key={p.plandayEmployeeId} className="rounded-2xl border-2 border-border p-3 flex flex-col lg:flex-row lg:items-center gap-x-6 gap-y-1">
-                      <div className="lg:w-64 shrink-0 min-w-0">
+                    <div key={p.plandayEmployeeId} className="rounded-2xl border-2 border-border p-3 flex flex-wrap items-center gap-x-6 gap-y-2">
+                      {/* Wraps by the space it has, not the screen width: beside
+                          the Send box the column is narrow even on a big screen. */}
+                      <div className="w-56 max-w-full shrink-0 min-w-0">
                         <p className="font-bold text-lg break-words">{p.name}</p>
                         <p className="flex items-baseline gap-2"><span className="text-2xl font-bold tabular-nums">{hrs(p.hours)}</span><span className="text-xs text-muted-foreground">total paid hours</span></p>
                       </div>
-                      <div className="flex-1 min-w-0">
+                      <div className="flex-1 min-w-[14rem]">
                       <p className="text-sm text-muted-foreground">{p.shifts} shift{p.shifts === 1 ? "" : "s"} · worked {hrs(p.productionHours + p.officeHours)}{p.officeHours > 0 ? ` (incl. ${hrs(p.officeHours)} office)` : ""}{p.holidayHours > 0 ? ` + ${hrs(p.holidayHours)} holiday` : ""}{(p.hoursByRate ?? []).length > 1 ? "" : p.hourlyRate != null ? ` · ${gbp(p.hourlyRate)}/h` : p.salaried ? " · salaried" : ""}</p>
                       {(p.hoursByRate ?? []).length > 1 && (
                         <p className="text-sm font-semibold">Rate changed: {p.hoursByRate!.map(x => `${hrs(x.hours)} at ${gbp(x.rate)}`).join(" + ")}</p>
                       )}
                       </div>
-                      <div className="flex flex-wrap gap-x-5 gap-y-1 lg:justify-end shrink-0">
+                      <div className="flex flex-wrap gap-x-5 gap-y-1 shrink-0">
                         <p><span className="text-xs text-muted-foreground block">Production</span><span className="font-bold tabular-nums">{gbp(p.productionPay)}</span></p>
                         {p.holidayHours > 0 && (
                           <p>
@@ -269,6 +280,17 @@ export function PayrollPanel() {
                 <span className="font-semibold">Email to</span>
                 <input value={emails} onChange={e => setEmails(e.target.value)} placeholder="accountant@example.com, …" className="w-full h-11 px-3 rounded-xl border-2 border-border bg-background" />
               </label>
+              {accountant && (
+                <button type="button" onClick={toggleAccountant} aria-pressed={hasAccountant}
+                  className={cn("w-full min-h-11 px-3 py-2 rounded-xl border-2 text-sm font-semibold text-left break-all",
+                    hasAccountant ? "border-primary bg-primary/10 text-primary" : "border-dashed border-border hover:bg-secondary")}>
+                  {hasAccountant ? "✓ " : "+ "}Accountant — {accountant}
+                </button>
+              )}
+              <details className="text-sm">
+                <summary className="cursor-pointer text-muted-foreground hover:text-foreground">{accountant ? "Change the accountant's email" : "Set the accountant's email"}</summary>
+                <div className="mt-2"><PayrollAccountantEmail compact /></div>
+              </details>
               <label className="block space-y-1 text-sm">
                 <span className="font-semibold">Note (optional)</span>
                 <textarea value={note} onChange={e => setNote(e.target.value)} rows={3} maxLength={1000} className="w-full px-3 py-2 rounded-xl border-2 border-border bg-background" />

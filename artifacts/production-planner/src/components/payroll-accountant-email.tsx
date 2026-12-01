@@ -19,13 +19,20 @@ async function jsonOrThrow<T>(r: Response): Promise<T> {
   return body as T;
 }
 
-export function PayrollAccountantEmail() {
-  const qc = useQueryClient();
-  const q = useQuery({
+/** The saved accountant's address (and whether this person may change it). */
+export function useAccountantEmail() {
+  return useQuery({
     queryKey: KEY,
     queryFn: () => fetch(`${BASE}/api/starter-payroll/accountant-email`, { credentials: "include" })
       .then(r => jsonOrThrow<{ email: string | null; canEdit: boolean }>(r)),
   });
+}
+
+/** `compact`: the small editor inside the payroll Send box (Graeme, 1 Dec
+ *  2026: the big box at the top of the page is gone). */
+export function PayrollAccountantEmail({ compact = false }: { compact?: boolean } = {}) {
+  const qc = useQueryClient();
+  const q = useAccountantEmail();
   const [value, setValue] = useState("");
   const [state, setState] = useState<"idle" | "dirty" | "saving" | "saved" | "error">("idle");
   const [error, setError] = useState<string | null>(null);
@@ -75,6 +82,31 @@ export function PayrollAccountantEmail() {
     state === "saved" ? { text: "Saved", cls: "text-emerald-600 dark:text-emerald-400" } :
     state === "error" ? { text: `Couldn't save — ${error ?? "try again"}`, cls: "text-destructive" } :
     { text: saved ? "Saved" : "Not set", cls: saved ? "text-muted-foreground" : "text-amber-700 dark:text-amber-400" };
+
+  if (compact) {
+    return (
+      <div className="space-y-1.5 text-sm">
+        {canEdit ? (
+          <input
+            type="email" inputMode="email" autoComplete="email" autoCapitalize="none"
+            value={value} onChange={e => onChange(e.target.value)}
+            placeholder="accountant@example.co.uk" aria-label="The accountant's email"
+            className={cn("w-full h-11 px-3 rounded-xl border-2 bg-background", valid ? "border-border" : "border-destructive")}
+          />
+        ) : (
+          <p className="font-semibold break-all">{saved ?? "Not set yet — Graeme sets this."}</p>
+        )}
+        <p className={cn("font-medium inline-flex items-center gap-1", chip.cls)} aria-live="polite">
+          {state === "saving" && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+          {state === "saved" && valid && <Check className="w-3.5 h-3.5" />}
+          {chip.text}
+        </p>
+        <p className="text-xs text-muted-foreground">
+          New starters' payroll paperwork and the automatic month-end report go here too. Never the health questionnaire.
+        </p>
+      </div>
+    );
+  }
 
   return (
     <section className="rounded-3xl border-2 border-border bg-card p-4 space-y-2">
