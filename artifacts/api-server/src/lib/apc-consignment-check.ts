@@ -22,7 +22,7 @@ import { isStaging } from "./app-env";
 import { FOUNDER_EMAIL } from "./founder-email";
 import { liveStatusOf, markCancelledInApc } from "./apc-consignment-ledger";
 import {
-  collectionDateOf, consignmentMismatches, mismatchLabel, mismatchNotificationText, usedDateOf,
+  collectionDateOf, consignmentMismatches, isUnusedLabel, londonDateOf, mismatchLabel, mismatchNotificationText, usedDateOf,
   type MismatchKind, type UsedConsignmentRow,
 } from "./apc-consignment-reuse";
 import { londonDateString } from "./london-time";
@@ -81,6 +81,9 @@ export interface CheckRow {
   problems: Array<{ kind: MismatchKind; label: string }>;
   cancelDecision: string | null;
   cancelDecidedBy: string | null;
+  labelPrintedAt: string | null;
+  /** Unused labels: the booking the order went out on instead, if any. */
+  sentOn: { waybill: string; date: string | null } | null;
 }
 
 export interface CheckReport {
@@ -90,6 +93,9 @@ export interface CheckReport {
   apcReads: number;
   apcUnreachable: number;
   mismatches: CheckRow[];
+  /** Label printed, then the booking cancelled before APC handled anything
+   *  (isUnusedLabel) — nothing went out on these. */
+  unusedLabels: CheckRow[];
   oldBookings: CheckRow[];
 }
 
@@ -117,10 +123,11 @@ function toUsed(r: DbRow): UsedConsignmentRow {
     labelPrintedAt: r.label_printed_at,
     apcStatus: r.apc_status,
     apcDeadStatus: r.apc_dead_status,
+    apcStatusCode: r.apc_status_code,
   };
 }
 
-function toCheckRow(r: DbRow): CheckRow {
+function toCheckRow(r: DbRow, sentOn: CheckRow["sentOn"] = null): CheckRow {
   const used = toUsed(r);
   return {
     waybill: used.waybill,
@@ -141,6 +148,8 @@ function toCheckRow(r: DbRow): CheckRow {
     problems: consignmentMismatches(used).map(kind => ({ kind, label: mismatchLabel(kind) })),
     cancelDecision: r.apc_cancel_decision,
     cancelDecidedBy: r.apc_cancel_decided_by,
+    labelPrintedAt: iso(r.label_printed_at),
+    sentOn,
   };
 }
 
@@ -209,8 +218,10 @@ async function apcBaseForChecks(): Promise<string | undefined> {
 /** Read APC for a row went out in the last two days, or is already
  *  flagged — unless it was read in the last six hours or is already dead. */
 function needsRead(r: DbRow, sinceIso: string): boolean {
-  if (r.apc_dead_status) return false; // dead is final
   const used = toUsed(r);
+  // Dead is final — except an unused label, read again for a week after it
+  // was printed: a scan after the cancel would mean a box went out on it.
+  if (r.apc_dead_status && !(isUnusedLabel(used) && (londonDateOf(used.labelPrintedAt) ?? "") >= londonDateString(new Date(Date.now() - 7 * 86_400_000)))) return false;
   const mismatched = consignmentMismatches(used).length > 0;
   const recent = (usedDateOf(used) ?? "") >= sinceIso;
   const checked = r.apc_status_checked_at ? new Date(r.apc_status_checked_at as string).getTime() : 0;
@@ -243,16 +254,25 @@ export async function runConsignmentCheck(opts: { days?: number; readApc: boolea
       apcUnreachable = res.unreachable;
     }
     const { used, retired } = await loadRows(days);
-    const flagged = used.filter(r => consignmentMismatches(toUsed(r)).length > 0);
+    const problems = used.filter(r => consignmentMismatches(toUsed(r)).length > 0);
+    const unused = problems.filter(r => isUnusedLabel(toUsed(r)));
+    const flagged = problems.filter(r => !isUnusedLabel(toUsed(r)));
+    // Where each order went out instead: a live booking sent to Shopify.
+    const sentOnOrder = new Map<number, CheckRow["sentOn"]>();
+    for (const r of used) {
+      if (r.shopify_order_id == null || !r.pushed_to_shopify_at || r.apc_dead_status) continue;
+      sentOnOrder.set(Number(r.shopify_order_id), { waybill: String(r.waybill), date: londonDateOf(r.pushed_to_shopify_at) });
+    }
     const report: CheckReport = {
       ranAt: new Date().toISOString(),
       days,
       checkedRows: used.length,
       apcReads,
       apcUnreachable,
-      mismatches: flagged.map(toCheckRow),
+      mismatches: flagged.map(r => toCheckRow(r)),
+      unusedLabels: unused.map(r => toCheckRow(r, r.shopify_order_id == null ? null : sentOnOrder.get(Number(r.shopify_order_id)) ?? null)),
       // An old booking APC already says is dead needs no decision.
-      oldBookings: retired.filter(r => !r.apc_dead_status).map(toCheckRow),
+      oldBookings: retired.filter(r => !r.apc_dead_status).map(r => toCheckRow(r)),
     };
     if (opts.readApc) {
       await saveLastRun(report);
@@ -268,7 +288,7 @@ export async function runConsignmentCheck(opts: { days?: number; readApc: boolea
 }
 
 async function saveLastRun(r: CheckReport): Promise<void> {
-  const value = JSON.stringify({ ranAt: r.ranAt, checkedRows: r.checkedRows, apcReads: r.apcReads, apcUnreachable: r.apcUnreachable, found: r.mismatches.length, oldBookings: r.oldBookings.length });
+  const value = JSON.stringify({ ranAt: r.ranAt, checkedRows: r.checkedRows, apcReads: r.apcReads, apcUnreachable: r.apcUnreachable, found: r.mismatches.length, unusedLabels: r.unusedLabels.length, oldBookings: r.oldBookings.length });
   try {
     await db.execute(sql`
       INSERT INTO app_settings (key, value) VALUES (${LAST_RUN_KEY}, ${value})

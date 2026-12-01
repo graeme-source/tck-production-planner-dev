@@ -7,11 +7,16 @@
  * live at APC, with the cancel decision. The same check runs every day at
  * 17:30 and rings Graeme's bell when it finds something new.
  *
+ * A label that was printed and then cancelled before APC handled anything
+ * (no scan after the cancel) is listed apart, as "nothing went out" — it
+ * was shown as "went out on a cancelled booking" until Graeme asked about
+ * #138446 and #137271 (1 Dec 2026). A scan after a cancel stays a problem.
+ *
  * Opening the page reads our own records only. "Check APC now" re-reads
  * APC's tracking (read-only). Only "Yes, cancel it in APC" writes to APC.
  */
 import { useState } from "react";
-import { ExternalLink, Loader2, PackageX, RefreshCw, ShieldCheck } from "lucide-react";
+import { ExternalLink, Loader2, PackageX, RefreshCw, ShieldCheck, Tag } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { cn } from "@/lib/utils";
 import { toast } from "@/hooks/use-toast";
@@ -66,6 +71,37 @@ function MismatchCard({ row, adminOrderBase }: { row: CheckRow; adminOrderBase: 
           value={row.apcDeadStatus ?? row.apcStatus ?? (row.apcStatusCheckedAt ? "—" : "Not checked yet")}
           tone={row.apcDeadStatus ? "bad" : undefined}
         />
+      </div>
+      {(row.cancelledReason || row.supersededReason) && (
+        <p className="text-sm text-muted-foreground">Our record: {row.cancelledReason ?? row.supersededReason}</p>
+      )}
+    </div>
+  );
+}
+
+/** A label printed for a booking that was cancelled before APC collected
+ *  anything. Nothing went out on it; the old label should be in the bin. */
+function UnusedLabelCard({ row, adminOrderBase }: { row: CheckRow; adminOrderBase: string }) {
+  return (
+    <div className="rounded-2xl border-2 border-border bg-card p-4 space-y-3">
+      <div className="flex flex-wrap items-start gap-3">
+        <Tag className="w-6 h-6 text-muted-foreground shrink-0" />
+        <p className="flex-1 min-w-0 text-lg font-bold leading-tight">
+          {row.orderId ? (
+            <a href={`${adminOrderBase}${row.orderId}`} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline inline-flex items-center gap-1">
+              {row.orderName ?? `Order ${row.orderId}`} <ExternalLink className="w-4 h-4" />
+            </a>
+          ) : (row.orderName ?? "Unknown order")}
+          {row.customerName ? <span className="text-muted-foreground font-semibold"> — {row.customerName}</span> : null}
+        </p>
+      </div>
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+        <Fact label="Waybill" value={<span className="font-mono text-sm">{row.waybill}</span>} />
+        <Fact label="Label printed" value={friendlyDay(row.labelPrintedAt ?? row.dispatchDate)} />
+        <Fact label="APC status" value={row.apcDeadStatus ?? "—"} />
+        <Fact label="Went out instead" value={row.sentOn
+          ? <><span className="font-mono text-sm">{row.sentOn.waybill}</span>{row.sentOn.date ? `, ${friendlyDay(row.sentOn.date)}` : ""}</>
+          : "Not sent on another booking"} />
       </div>
       {(row.cancelledReason || row.supersededReason) && (
         <p className="text-sm text-muted-foreground">Our record: {row.cancelledReason ?? row.supersededReason}</p>
@@ -156,6 +192,19 @@ export default function ApcConsignmentCheckPage({ embedded = false }: { embedded
               </div>
             )}
           </section>
+
+          {(data.unusedLabels?.length ?? 0) > 0 && (
+            <section className="space-y-3">
+              <h2 className="text-xl font-bold">Label printed, then cancelled — nothing went out ({data.unusedLabels!.length})</h2>
+              <p className="text-sm text-muted-foreground max-w-prose">
+                A label was printed for these bookings, then the booking was cancelled before APC collected anything — APC has no scan after the cancellation.
+                No parcel went out on them. Make sure the old label went in the bin. Each is checked with APC again for a week, and moves up to the list above if a scan appears.
+              </p>
+              <div className="grid grid-cols-1 2xl:grid-cols-2 gap-3">
+                {data.unusedLabels!.map(r => <UnusedLabelCard key={r.waybill} row={r} adminOrderBase={data.adminOrderBase} />)}
+              </div>
+            </section>
+          )}
 
           <section className="space-y-3">
             <h2 className="text-xl font-bold">Old bookings to decide ({data.oldBookings.length})</h2>

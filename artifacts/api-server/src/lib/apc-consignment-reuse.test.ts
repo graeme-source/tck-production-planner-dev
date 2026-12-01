@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   waybillSendDate, apcDateToIso, apcDateTimeSortKey, collectionDateOf, decideConsignmentReuse, decideAcrossRows,
   parseTrackingResponse, judgeTracking, liveStatusFromTracking, applyLiveStatus, staleWaybillProblem,
-  consignmentMismatches, usedDateOf, mismatchNotificationText, type LedgerConsignment, type ReuseContext,
+  consignmentMismatches, isUnusedLabel, usedDateOf, mismatchNotificationText, type LedgerConsignment, type ReuseContext,
 } from "./apc-consignment-reuse";
 
 // #136845 — the incident row (apc_consignments id 4967), as it stood on 15 Oct.
@@ -249,5 +249,58 @@ describe("consignmentMismatches — the daily check", () => {
     expect(mismatchNotificationText([{ orderName: "#136845", waybill: "w" }])).toContain("#136845");
     const many = Array.from({ length: 6 }, (_, i) => ({ orderName: `#${i}`, waybill: "w" }));
     expect(mismatchNotificationText(many)).toContain("and 2 more");
+  });
+});
+
+// Regression (Graeme, 1 Dec 2026): #138446 and #137271 were listed as "went
+// out on an old or cancelled booking". Neither did: each had a label printed,
+// then the booking was cancelled before APC collected anything, and APC's last
+// scan is the cancellation. #138446 went the next day on a new booking.
+describe("isUnusedLabel — a printed label nobody used", () => {
+  const order138446 = {
+    waybill: "2026102903036990021519",
+    collectionDate: "2026-10-29",
+    createdAt: "2026-10-29T07:21:42Z",
+    dispatchTag: "2026-10-30",
+    cancelledAt: "2026-10-29T17:30:00Z",
+    supersededAt: null,
+    orderId: 13675589271926,
+    orderName: "#138446",
+    labelPrintedAt: "2026-10-29T08:06:11Z",
+    pushedToShopifyAt: null,
+    apcStatus: "CANCELLED",
+    apcStatusCode: "97",
+    apcDeadStatus: "CANCELLED (29/10/2026 15:32:46)",
+  };
+  const order137271 = {
+    ...order138446,
+    waybill: "2026102103036990020910",
+    collectionDate: "2026-10-21",
+    dispatchTag: "2026-10-22",
+    orderId: 13616314646902,
+    orderName: "#137271",
+    labelPrintedAt: "2026-10-21T09:56:49Z",
+    apcDeadStatus: "CANCELLED (21/10/2026 11:12:39)",
+  };
+
+  it("REGRESSION #138446 and #137271: label printed, cancelled, never scanned — unused", () => {
+    expect(consignmentMismatches(order138446)).toEqual(["dead-in-apc"]);
+    expect(isUnusedLabel(order138446)).toBe(true);
+    expect(isUnusedLabel(order137271)).toBe(true);
+  });
+
+  it("REGRESSION #136845 stays a problem: it was sent to Shopify on the cancelled booking", () => {
+    expect(isUnusedLabel({ ...order138446, pushedToShopifyAt: "2026-10-30T09:00:00Z" })).toBe(false);
+  });
+
+  it("a scan after the cancel means a parcel moved on it — not unused", () => {
+    expect(isUnusedLabel({ ...order138446, apcStatus: "AT HUB", apcStatusCode: "70" })).toBe(false);
+    expect(isUnusedLabel({ ...order138446, apcStatus: "DISPOSED OF", apcStatusCode: "149" })).toBe(false);
+  });
+
+  it("needs a printed label, a dead booking and APC's latest code", () => {
+    expect(isUnusedLabel({ ...order138446, labelPrintedAt: null })).toBe(false);
+    expect(isUnusedLabel({ ...order138446, apcDeadStatus: null })).toBe(false);
+    expect(isUnusedLabel({ ...order138446, apcStatusCode: null })).toBe(false);
   });
 });
