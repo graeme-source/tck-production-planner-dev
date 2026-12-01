@@ -27,6 +27,7 @@ import { findOrCreateVendor } from "../lib/finance/vendors";
 import { applyVendorDefaultCategories } from "../lib/finance/vendor-default-category";
 import { vendorForName } from "../lib/finance/vendor-default-category-rules";
 import { deleteWrongFile } from "../lib/finance/invoice-delete";
+import { duplicatePairs, keepBoth, mergeDuplicate } from "../lib/finance/line-merge";
 import { supplierNameChoices } from "../lib/finance/supplier-names";
 import { sealSecret } from "../lib/finance/secret-box";
 import { runMailboxSync, refreshSuggestions, fetchAttachmentForMessage, fetchEmailPreview, testMailboxLogin } from "../lib/finance/mailbox-sync";
@@ -219,6 +220,37 @@ function groupBy<T>(items: T[], key: (t: T) => number): Record<number, T[]> {
 const lineStatusSchema = z.object({
   status: z.enum(["open", "identified", "matched", "done", "not_needed"]),
   statusNote: z.string().max(2000).optional().nullable(),
+});
+
+// Possible duplicates for a person to decide (Graeme, 1 Dec 2026): a
+// hand-added transaction and its card-statement copy. lib/finance/line-merge.ts.
+router.get("/lines/duplicates", requireFinanceAccess, async (_req: Request, res: Response) => {
+  try {
+    res.json({ pairs: await duplicatePairs() });
+  } catch (err) {
+    console.error("[finance] duplicate check error:", err);
+    res.status(500).json({ error: "Couldn't check for duplicates" });
+  }
+});
+
+const duplicatePairSchema = z.object({ handId: z.number().int().positive(), cardId: z.number().int().positive() });
+
+router.post("/lines/duplicates/merge", requireFinanceAccess, validate(duplicatePairSchema), async (req: Request, res: Response) => {
+  try {
+    const { handId, cardId } = req.body as z.infer<typeof duplicatePairSchema>;
+    const r = await mergeDuplicate(handId, cardId, req.session.userId ?? null);
+    if (!r.ok) { res.status(r.status).json({ error: r.error }); return; }
+    res.json({ ok: true });
+  } catch (err) {
+    console.error("[finance] duplicate merge error:", err);
+    res.status(500).json({ error: "Couldn't merge them — try again" });
+  }
+});
+
+router.post("/lines/duplicates/keep-both", requireFinanceAccess, validate(duplicatePairSchema), async (req: Request, res: Response) => {
+  const { handId, cardId } = req.body as z.infer<typeof duplicatePairSchema>;
+  await keepBoth(handId, cardId, req.session.userId ?? null);
+  res.json({ ok: true });
 });
 
 router.patch("/lines/:id", requireFinanceAccess, validate(lineStatusSchema), async (req: Request, res: Response) => {

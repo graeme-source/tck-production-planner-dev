@@ -10,6 +10,7 @@ import { CategorySelect, categoryName, useFinanceCategories } from "@/components
 import { CategoriesEditor } from "@/components/finance/categories-editor";
 import { SupplierNameInput } from "@/components/finance/supplier-name-input";
 import { DeleteWrongFileButton } from "@/components/finance/delete-wrong-file";
+import { DuplicateReview } from "@/components/finance/duplicate-review";
 import { BillingPortalChip } from "@/components/finance/billing-portal-chip";
 import { TransactionDateFilter } from "@/components/finance/transaction-date-filter";
 import { ALL_DATES, inTxnRange, txnRangeLabel, type TxnDateRange } from "@/lib/finance-date-filter";
@@ -790,6 +791,12 @@ function InvoicesTab() {
           )}
         </div>}
       </div>
+
+      {/* A hand-added transaction and its card-statement copy, for a person
+          to merge or keep apart (Graeme, 1 Dec 2026). */}
+      {filter === "outstanding" && data && (
+        <DuplicateReview lines={data.lines} vendorName={(id) => (id ? data.vendors[id]?.name ?? null : null)} />
+      )}
 
       {/* Lines, or every invoice we hold */}
       {filter === "library" ? (
