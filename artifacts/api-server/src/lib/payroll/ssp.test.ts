@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDaysIso, estimateSsp, linkedRunStart, sspWeeklyRate, type SspPersonInput } from "./ssp";
+import { addDaysIso, estimateSsp, linkedRunStart, sspWeeklyRate, usualDaysPerWeek, type SspPersonInput } from "./ssp";
 
 /** Pay of `perDay` on each weekday (Mon–Fri) from `from` to `to`. */
 function weekdayPay(from: string, to: string, perDay: number) {
@@ -108,5 +108,31 @@ describe("SSP estimate (rules from 6 April 2026)", () => {
   it("warns when the sickness may link back past where it looked", () => {
     const e = estimateSsp(base({ lookbackFrom: "2026-09-01", earlierSickDates: ["2026-09-02"], sickDates: ["2026-10-07"] }));
     expect(e.notes.some(n => n.includes("may link back"))).toBe(true);
+  });
+});
+
+describe("qualifying days from the days someone was due to work (Kyra, 1 Dec 2026)", () => {
+  // Mon/Tue/Fri every week. In the 8 weeks before Fri 13 Nov she was on
+  // holiday 18, 21, 22, 25 Sep and 6 Nov, so worked days averaged ~2.4 → 2.
+  const worked = ["2026-09-28", "2026-09-29", "2026-10-02", "2026-10-05", "2026-10-06", "2026-10-09", "2026-10-12", "2026-10-13",
+    "2026-10-16", "2026-10-19", "2026-10-20", "2026-10-23", "2026-10-26", "2026-10-27", "2026-10-30", "2026-11-02", "2026-11-03",
+    "2026-11-09", "2026-11-10"];
+  const holiday = ["2026-09-18", "2026-09-21", "2026-09-22", "2026-09-25", "2026-11-06"];
+  // Pay from before the window too (she started in May), so the window is a full 8 weeks.
+  const pay = ["2026-09-14", "2026-09-15", ...worked].map(date => ({ date, pay: 102.3 }));
+
+  it("counts holiday days as due, so her usual week is 3 days", () => {
+    expect(usualDaysPerWeek([...worked, ...holiday], "2026-09-18", "2026-11-13")).toBe(3);
+  });
+
+  it("her SSP for Fri 13 Nov is the weekly rate ÷ 3, not ÷ 2", () => {
+    const e = estimateSsp({ sickDates: ["2026-11-13"], earlierSickDates: [], lookbackFrom: "2026-05-15", pay, dueDates: [...worked, ...holiday, "2026-11-13"], contractDaysPerWeek: null });
+    expect(e.qualifyingDaysPerWeek).toBe(3);
+    expect(e.total).toBeCloseTo(123.25 / 3, 2);
+  });
+
+  it("without due days it falls back to the worked average, as before", () => {
+    const e = estimateSsp({ sickDates: ["2026-11-13"], earlierSickDates: [], lookbackFrom: "2026-05-15", pay, contractDaysPerWeek: null });
+    expect(e.qualifyingDaysPerWeek).toBe(2);
   });
 });

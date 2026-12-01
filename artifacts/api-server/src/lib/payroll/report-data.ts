@@ -337,6 +337,32 @@ export function sickDatesByEmployee(
   return out;
 }
 
+/** Days each person was DUE to work: any rota shift (sick, late or worked)
+ *  and any absence day that isn't declined (holiday, sickness). SSP's
+ *  qualifying days come from these, so a week on holiday still counts as a
+ *  normal working week (Graeme, 1 Dec 2026: Kyra works Mon/Tue/Fri, but
+ *  holiday in the 8 weeks before made her average 2 days, not 3). */
+export function dueDatesByEmployee(
+  records: readonly PayrollAbsenceRecordInput[],
+  rotaShifts: PayrollInput["rotaShifts"],
+  from: string, to: string,
+): Map<number, Set<string>> {
+  const out = new Map<number, Set<string>>();
+  const add = (id: number, d: string) => { const s = out.get(id) ?? new Set<string>(); s.add(d); out.set(id, s); };
+  for (const rec of records) {
+    if (rec.status === "Declined") continue;
+    for (const reg of rec.registrations ?? []) {
+      const d = day(reg.date);
+      if (d && d >= from && d <= to) add(rec.employeeId, d);
+    }
+  }
+  for (const sh of rotaShifts ?? []) {
+    const d = day(sh.date);
+    if (d && d >= from && d <= to && sh.employeeId != null) add(sh.employeeId, d);
+  }
+  return out;
+}
+
 // ── Helpers ───────────────────────────────────────────────────────────────
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -651,6 +677,11 @@ export function assemblePayroll(input: PayrollInput): PayrollData {
     : new Map<number, Set<string>>();
   const payRows = new Map<number, PayrollShiftInput>();
   for (const r of [...(h?.payrollRows ?? []), ...input.payrollRows]) payRows.set(r.id, r);
+  const dueDates = dueDatesByEmployee(
+    [...(h?.absenceRecords ?? []), ...input.absenceRecords],
+    [...(h?.rotaShifts ?? []), ...(input.rotaShifts ?? [])],
+    lookbackFrom, period.to,
+  );
   const sickByEmployee = new Map<number, SickDay[]>();
   for (const sd of sick) sickByEmployee.set(sd.plandayEmployeeId, [...(sickByEmployee.get(sd.plandayEmployeeId) ?? []), sd]);
   for (const [pdId, sds] of sickByEmployee) {
@@ -662,6 +693,7 @@ export function assemblePayroll(input: PayrollInput): PayrollData {
       earlierSickDates: [...(earlierSick.get(pdId) ?? [])],
       lookbackFrom,
       pay,
+      dueDates: [...(dueDates.get(pdId) ?? [])],
       contractDaysPerWeek: contractOf(pdId).days,
     });
     const byDate = new Map(e.days.map(x => [x.date, x.amount]));

@@ -21,8 +21,10 @@
  *   - every recorded sick day counts as a qualifying day (Planday sickness
  *     is booked on days the person would have worked), up to the person's
  *     qualifying days in any one week (Sunday–Saturday);
- *   - qualifying days a week = the contract's days a week, else the days
- *     actually worked a week over the 8 weeks before;
+ *   - qualifying days a week = the contract's days a week, else the usual
+ *     number of days a week they were DUE to work over the 8 weeks before
+ *     (rota shifts plus holiday and sick days — the most common week), else
+ *     the days actually worked a week;
  *   - AWE = pay EARNED in the 8 weeks before the run began (HMRC uses pay
  *     PAID in that period — close for weekly pay, can differ for monthly);
  *     someone employed less than 8 weeks is averaged over the weeks worked.
@@ -79,7 +81,29 @@ export interface SspPersonInput {
   lookbackFrom: string;
   /** Pay per shift, for AWE; any range covering the 8 weeks before. */
   pay: Array<{ date: string; pay: number }>;
+  /** Days the person was due to work — rota shifts of any kind plus
+   *  holiday and sickness days (report-data dueDatesByEmployee). */
+  dueDates?: string[];
   contractDaysPerWeek: number | null;
+}
+
+/** The person's usual working days a week: the most common number of days
+ *  they were due to work in a Sunday–Saturday week, over the weeks in
+ *  [from, before) that had any — so a week on holiday still counts as a
+ *  normal week. A tie goes to the higher number. null when there are none. */
+export function usualDaysPerWeek(dueDates: readonly string[], from: string, before: string): number | null {
+  const perWeek = new Map<number, number>();
+  for (const d of new Set(dueDates)) {
+    if (d < from || d >= before) continue;
+    const wk = weekOf(d);
+    perWeek.set(wk, (perWeek.get(wk) ?? 0) + 1);
+  }
+  if (perWeek.size === 0) return null;
+  const tally = new Map<number, number>();
+  for (const n of perWeek.values()) tally.set(n, (tally.get(n) ?? 0) + 1);
+  let best = 0, bestCount = 0;
+  for (const [n, count] of tally) if (count > bestCount || (count === bestCount && n > best)) { best = n; bestCount = count; }
+  return Math.min(7, Math.max(1, best));
 }
 
 export interface SspDay { date: string; amount: number | null }
@@ -130,9 +154,14 @@ export function estimateSsp(p: SspPersonInput): SspEstimate {
     if (firstPaid && firstPaid > winFrom && firstPaid < start) weeks = Math.max(1, (toDays(start) - toDays(firstPaid)) / 7);
     const awe = inWindow.length > 0 ? earned / weeks : null;
 
+    // Qualifying days: the contract's days a week; else the usual number of
+    // days they were due to work a week in the 8 weeks before (holiday and
+    // sick days count — 1 Dec 2026); else the average days actually worked.
     const workedDays = new Set(inWindow.map(x => x.date)).size;
+    const usual = p.dueDates?.length ? usualDaysPerWeek(p.dueDates, winFrom, start) : null;
     const qdays = p.contractDaysPerWeek != null
       ? Math.min(7, Math.max(1, Math.round(p.contractDaysPerWeek)))
+      : usual != null ? usual
       : workedDays > 0 ? Math.min(7, Math.max(1, Math.round(workedDays / weeks))) : null;
 
     if (awe == null) notes.push(`No pay in the 8 weeks before ${uk(start)}, so average earnings can't be worked out — work it out by hand.`);
