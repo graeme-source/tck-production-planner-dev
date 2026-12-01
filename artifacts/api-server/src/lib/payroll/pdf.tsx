@@ -381,3 +381,31 @@ function PayrollDocument({ data }: { data: PayrollPdfInput }) {
 export async function renderPayrollPdf(data: PayrollPdfInput): Promise<Buffer> {
   return renderToBuffer(<PayrollDocument data={data} />);
 }
+
+/** The month-end report on its own (Graeme, 1 Dec 2026): deferred income and
+ *  the 25th → month-end labour for one month end, optionally with the history
+ *  appendix. Sent separately from the payroll report, which leaves it out. */
+export interface MonthEndReportPdfInput { label: string; generatedAt: string; monthEnd: MonthEndPdf; history?: MonthEndHistoryPdf | null }
+
+function MonthEndReportDocument({ data }: { data: MonthEndReportPdfInput }) {
+  return (
+    <Document title={`TCK month-end report — ${data.label}`} author="The Calzone Kitchen">
+      <Page size="A4" style={s.page}>
+        <Text style={s.brand}>The Calzone Kitchen</Text>
+        <Text style={s.title}>Month-end report — {data.label}</Text>
+        <Text style={s.meta}>Generated {data.generatedAt}</Text>
+        <Text style={[s.sub, { marginBottom: 4 }]}>
+          The pay period runs from the 25th to the 24th, so the calendar month's figures need two adjustments: wages for the 25th to the
+          month end (worked this month, paid next period) and sales paid for this month but sent out next month.
+        </Text>
+        <MonthEndSection m={data.monthEnd} />
+        <Text style={s.pageNo} fixed render={({ pageNumber, totalPages }) => `Page ${pageNumber} of ${totalPages}`} />
+      </Page>
+      {data.history ? <HistoryAppendix h={data.history} /> : null}
+    </Document>
+  );
+}
+
+export async function renderMonthEndReportPdf(data: MonthEndReportPdfInput): Promise<Buffer> {
+  return renderToBuffer(<MonthEndReportDocument data={data} />);
+}

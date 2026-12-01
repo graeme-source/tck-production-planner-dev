@@ -3444,6 +3444,10 @@ async function startup() {
     // form is signed (Graeme, 2026-09-14).
     const { startRtwScheduler } = await import("./lib/rtw-scheduler");
     startRtwScheduler();
+    // The month-end report emails itself to the accountant on the 1st when
+    // switched on, on Finance → Payroll (Graeme, 2026-12-01).
+    const { startMonthEndAutoSendScheduler } = await import("./lib/payroll/month-end-send");
+    startMonthEndAutoSendScheduler();
     // Rate of pay and the last pay rise from Planday, daily (Graeme, 2026-11-26).
     const { startPayRateSync } = await import("./services/pay-rate-sync");
     startPayRateSync();

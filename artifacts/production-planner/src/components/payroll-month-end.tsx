@@ -61,10 +61,10 @@ const hrs = (n: number) => `${(Math.round(n * 100) / 100).toLocaleString("en-GB"
 const day = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 const nextMonthName = (monthEnd: string) => new Date(Date.parse(`${monthEnd}T12:00:00Z`) + 86_400_000).toLocaleDateString("en-GB", { month: "long", timeZone: "UTC" });
 
-export function PayrollMonthEnd({ from, to }: { from: string; to: string }) {
+export function PayrollMonthEnd({ monthEnd }: { monthEnd: string }) {
   const qc = useQueryClient();
-  const key = ["payroll-month-end", from, to];
-  const q = useQuery({ queryKey: key, queryFn: () => api<Section>(`?from=${from}&to=${to}`) });
+  const key = ["payroll-month-end", monthEnd];
+  const q = useQuery({ queryKey: key, queryFn: () => api<Section>(`?monthEnd=${monthEnd}`) });
   const recalc = useMutation({
     mutationFn: (monthEnd: string) => api<Section>("/recalculate", { method: "POST", body: JSON.stringify({ monthEnd }) }),
     onSuccess: res => { qc.setQueryData(key, res); void qc.invalidateQueries({ queryKey: ["payroll-month-end-history"] }); toast({ title: "Worked out again", description: `${res.current.label} · saved` }); },
@@ -86,12 +86,11 @@ export function PayrollMonthEnd({ from, to }: { from: string; to: string }) {
       </div>
       <p className="text-sm text-muted-foreground max-w-prose">
         For the accountant, every month: sales Shopify counted before the food went out, and wages paid next period for this month's last days.
-        Both go in the PDF and email automatically.
       </p>
       {q.isLoading && <p className="flex items-center gap-2 text-muted-foreground py-4"><Loader2 className="w-5 h-5 animate-spin" /> Working out the month end…</p>}
       {q.error && <p className="text-red-600">{(q.error as Error).message}</p>}
       {s && c && (
-        <div className="grid gap-3 lg:grid-cols-2">
+        <div className="space-y-3">
           {/* Deferred income */}
           <div className="rounded-2xl border-2 border-border p-4 space-y-2">
             <p className="text-sm font-semibold text-muted-foreground">Deferred income at {day(c.monthEnd)}</p>
@@ -120,12 +119,12 @@ export function PayrollMonthEnd({ from, to }: { from: string; to: string }) {
                   <Download className="w-4 h-4" /> The {c.deferred.lineCount} orders (CSV)
                 </a>
               </>
-            ) : <p className="text-red-600 text-sm">Couldn't work it out: {c.deferredError}</p>}
+            ) : <p className="text-red-600 text-sm line-clamp-3 break-all" title={c.deferredError ?? ""}>Couldn't work it out: {c.deferredError}</p>}
           </div>
 
           {/* Labour */}
           <div className="rounded-2xl border-2 border-border p-4 space-y-2">
-            <p className="text-sm font-semibold text-muted-foreground">Labour {c.labour ? `${day(c.labour.from)} – ${day(c.labour.to)}` : ""}, paid in this period</p>
+            <p className="text-sm font-semibold text-muted-foreground">Labour {c.labour ? `${day(c.labour.from)} – ${day(c.labour.to)}` : ""} — worked this month, paid next pay period</p>
             {c.labour ? (
               <>
                 <p className="text-3xl font-display font-bold tabular-nums">{gbp(c.labour.pay)}</p>
@@ -146,7 +145,7 @@ export function PayrollMonthEnd({ from, to }: { from: string; to: string }) {
                 <p className="text-xs text-muted-foreground">Same pay rules as the report: approved shifts, unpaid breaks off, holiday hours at the person's rate.</p>
                 <Warnings items={c.labour.warnings} />
               </>
-            ) : <p className="text-red-600 text-sm">Couldn't work it out: {c.labourError}</p>}
+            ) : <p className="text-red-600 text-sm line-clamp-3 break-all" title={c.labourError ?? ""}>Couldn't work it out: {c.labourError}</p>}
           </div>
         </div>
       )}
@@ -215,7 +214,7 @@ export function PayrollMonthEndHistory() {
                 <p className="text-sm tabular-nums">Deferred income {gbp(y.deferredIncVat.opening)} → {gbp(y.deferredIncVat.closing)} <b>{signed(y.deferredIncVat.movement)}</b></p>
                 <p className="text-sm tabular-nums">Labour {gbp(y.labourPay.opening)} → {gbp(y.labourPay.closing)} <b>{signed(y.labourPay.movement)}</b></p>
               </div>
-              <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+              <div className="space-y-2">
                 {y.rows.map(r => <MonthCard key={r.monthEnd} r={r} />)}
               </div>
             </div>

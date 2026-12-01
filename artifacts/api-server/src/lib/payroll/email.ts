@@ -130,3 +130,64 @@ export async function deliverWithAttachments(payload: EmailPayload, operation: s
     return { ok: false, error: message };
   }
 }
+
+// ── The month-end report on its own (Graeme, 1 Dec 2026) ───────────────────
+
+export interface MonthEndEmailInput {
+  to: string[];
+  /** "November 2026" */
+  label: string;
+  pdf: Buffer;
+  /** monthEndEmailLines() — the two figures in a sentence. */
+  summaryLines: string[];
+  note?: string;
+  sentByName: string;
+  historyCsv?: { filename: string; content: Buffer } | null;
+}
+
+/** "November 2026" → "tck-month-end-november-2026.pdf" */
+export function monthEndPdfFilename(label: string): string {
+  const slug = label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  return `tck-month-end-${slug || "report"}.pdf`;
+}
+
+/** Pure: the month-end report email, ready for sendEmail. */
+export function buildMonthEndEmail(input: MonthEndEmailInput): EmailPayload {
+  const recipients = [...new Set(input.to.map(a => a.trim()).filter(Boolean))];
+  if (recipients.length === 0) throw new Error("No recipients for the month-end email");
+  const note = input.note?.trim();
+  const lines = [
+    "Hello,",
+    "",
+    `Attached is The Calzone Kitchen month-end report for ${input.label}: wages for the 25th to the month end, and sales paid but not yet sent out at the month end.`,
+    ...(input.summaryLines.length ? ["", ...input.summaryLines] : []),
+    ...(note ? ["", note] : []),
+    "",
+    "Thanks,",
+    input.sentByName,
+    "The Calzone Kitchen",
+  ];
+  return {
+    to: recipients[0]!,
+    ...(recipients.length > 1 ? { cc: recipients.slice(1) } : {}),
+    fromName: "The Calzone Kitchen",
+    fromEmail: FROM_EMAIL,
+    subject: `TCK month-end report — ${input.label}`,
+    text: lines.join("\n"),
+    html: lines.map(l => (l === "" ? "<br>" : `<p style="margin:0">${escapeHtml(l)}</p>`)).join("\n"),
+    attachments: [
+      { filename: monthEndPdfFilename(input.label), content: input.pdf.toString("base64"), contentType: "application/pdf" },
+      ...(input.historyCsv ? [{ filename: input.historyCsv.filename, content: input.historyCsv.content.toString("base64"), contentType: "text/csv" }] : []),
+    ],
+  };
+}
+
+export async function sendMonthEndEmail(input: MonthEndEmailInput): Promise<{ ok: boolean; error?: string }> {
+  let payload: EmailPayload;
+  try {
+    payload = buildMonthEndEmail(input);
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+  return deliverWithAttachments(payload, "sendMonthEndEmail", "the month-end report");
+}

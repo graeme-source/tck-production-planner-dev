@@ -21,12 +21,14 @@ import * as z from "zod";
 import { db } from "@workspace/db";
 import { validate, validateQuery } from "../middleware/validate";
 import { londonDateString } from "../lib/london-time";
-import { getMonthEnd, getMonthEndHistory } from "../lib/payroll/month-end-load";
-import { buildSection, summariseMonthEnd, type MonthEndSection } from "../lib/payroll/month-end-report";
+import { getMonthEnd } from "../lib/payroll/month-end-load";
 import {
-  deferredLinesCsv, groupByFinancialYear, historyCsv, lastDayOfMonth, monthEndInPeriod, previousMonthEnd, shortDay,
-  type FinancialYearGroup, type HistoryRow,
-} from "../lib/payroll/month-end";
+  getMonthEndAutoSend, monthEndHistory, monthEndPdfName, monthEndReportPdf, monthEndSection, sendMonthEndReport, setMonthEndAutoSend,
+} from "../lib/payroll/month-end-send";
+import { getAccountantEmail } from "../lib/payroll/starter-send";
+import { requireFounder } from "../middleware/founder-access";
+import { isFounderEmail } from "../lib/founder-email";
+import { deferredLinesCsv, historyCsv, lastDayOfMonth, monthEndInPeriod, shortDay } from "../lib/payroll/month-end";
 import { payPeriodFor, previousPayPeriods } from "../lib/payroll/period";
 
 const router: IRouter = Router();
@@ -45,21 +47,6 @@ export function monthEndForPeriod(from?: string, to?: string): string {
 async function userName(req: Request): Promise<string | null> {
   const r = await db.execute<{ name: string }>(sql`SELECT name FROM app_users WHERE id = ${req.session.userId ?? 0}`);
   return r.rows[0]?.name ?? null;
-}
-
-/** This pay period's month end plus the one before — shared by the page,
- *  the PDF and the email. */
-export async function monthEndSection(monthEnd: string, opts: { force?: boolean; by?: string | null } = {}): Promise<MonthEndSection> {
-  const before = previousMonthEnd(monthEnd);
-  // One after the other: both may read Shopify and Planday.
-  const cur = await getMonthEnd(monthEnd, { force: opts.force, computedByName: opts.by ?? null });
-  const prev = await getMonthEnd(before, { computedByName: opts.by ?? null }).catch(() => null);
-  return buildSection(summariseMonthEnd(cur), prev ? summariseMonthEnd(prev) : null);
-}
-
-export async function monthEndHistory(): Promise<{ first: string; last: string; rows: HistoryRow[]; years: FinancialYearGroup[] }> {
-  const h = await getMonthEndHistory();
-  return { ...h, years: groupByFinancialYear(h.rows) };
 }
 
 const sectionQuery = z.object({ from: DATE.optional(), to: DATE.optional(), monthEnd: MONTH_END.optional() });
@@ -122,6 +109,62 @@ router.post("/recalculate", validate(recalcBody), async (req: Request, res: Resp
     console.error("[payroll/month-end] recalculate failed:", err);
     res.status(502).json({ error: `Couldn't recalculate ${shortDay(b.monthEnd)} — try again` });
   }
+});
+
+// ── The month-end report on its own (Graeme, 1 Dec 2026) ───────────────────
+// Its own PDF and email (the payroll report leaves it out since 27 Nov), and
+// an automatic send to the accountant on the 1st (lib/payroll/month-end-send.ts).
+
+const reportQuery = z.object({ monthEnd: MONTH_END, history: z.enum(["1"]).optional() });
+
+router.get("/pdf", validateQuery(reportQuery), async (_req: Request, res: Response) => {
+  const q = res.locals["query"] as z.infer<typeof reportQuery>;
+  try {
+    const r = await monthEndReportPdf(q.monthEnd, q.history === "1");
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", `attachment; filename="${monthEndPdfName(q.monthEnd)}"`);
+    res.send(r.pdf);
+  } catch (err) {
+    console.error("[payroll/month-end] pdf failed:", err);
+    res.status(502).json({ error: "Couldn't make the PDF — try again" });
+  }
+});
+
+const sendBody = z.object({
+  monthEnd: MONTH_END,
+  emails: z.array(z.string().trim().email()).min(1).max(10),
+  note: z.string().trim().max(1000).nullish(),
+  includeHistory: z.boolean().default(false),
+});
+
+router.post("/email", validate(sendBody), async (req: Request, res: Response) => {
+  const b = req.body as z.infer<typeof sendBody>;
+  const r = await sendMonthEndReport({
+    monthEnd: b.monthEnd, to: b.emails, note: b.note, includeHistory: b.includeHistory,
+    sentByName: (await userName(req)) ?? "TCK", userId: req.session.userId ?? null,
+  });
+  if (!r.ok) { res.status(502).json({ error: r.error ?? "Couldn't send the email" }); return; }
+  res.json({ ok: true, attached: r.attached });
+});
+
+async function canEditAuto(req: Request): Promise<boolean> {
+  const r = await db.execute<{ addr: string }>(sql`SELECT email AS addr FROM app_users WHERE id = ${req.session.userId ?? 0}`);
+  return isFounderEmail(r.rows[0]?.addr ?? "");
+}
+
+async function autoState(canEdit: boolean) {
+  return { on: await getMonthEndAutoSend(), accountantEmail: await getAccountantEmail(), canEdit };
+}
+
+router.get("/auto", async (req: Request, res: Response) => {
+  res.json(await autoState(await canEditAuto(req)));
+});
+
+const autoBody = z.object({ on: z.boolean() });
+
+router.put("/auto", requireFounder, validate(autoBody), async (req: Request, res: Response) => {
+  await setMonthEndAutoSend((req.body as z.infer<typeof autoBody>).on);
+  res.json(await autoState(true));
 });
 
 export default router;

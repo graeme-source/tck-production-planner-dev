@@ -12,6 +12,7 @@ import { Briefcase, Download, FileText, Loader2, Mail, Plus, Thermometer, UserMi
 import { toast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { PayrollAccountantEmail } from "@/components/payroll-accountant-email";
+import { PayrollMonthEndReport } from "@/components/payroll-month-end-report";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 
@@ -77,10 +78,34 @@ export function PayrollPanel() {
   });
   const emailList = emails.split(/[,;\s]+/).filter(Boolean);
   const emailsOk = emailList.length > 0 && emailList.every(e => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e));
+  // The payroll report (25th → 24th) or the calendar month's month-end
+  // report (Graeme, 1 Dec 2026).
+  const [view, setView] = useState<"payroll" | "month-end">("payroll");
+  const viewSwitch = (
+    <div className="grid grid-cols-2 gap-2" role="tablist" aria-label="Report">
+      {([["payroll", "Payroll report", "25th → 24th, for paying people"], ["month-end", "Month-end report", "25th → month end, for the month's accounts"]] as const).map(([k, label, sub]) => (
+        <button key={k} type="button" role="tab" aria-selected={view === k} onClick={() => setView(k)}
+          className={cn("rounded-2xl border-2 px-4 py-3 text-left", view === k ? "border-primary bg-primary/10" : "border-border hover:bg-secondary")}>
+          <span className={cn("block font-bold", view === k && "text-primary")}>{label}</span>
+          <span className="block text-xs text-muted-foreground">{sub}</span>
+        </button>
+      ))}
+    </div>
+  );
+  if (view === "month-end") {
+    return (
+      <div className="space-y-5">
+        <PayrollAccountantEmail />
+        {viewSwitch}
+        <PayrollMonthEndReport />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-5">
       <PayrollAccountantEmail />
+      {viewSwitch}
       {/* Pay periods: 25th → 24th. */}
       <div className="flex flex-wrap gap-2">
         {(r?.periods ?? []).map(p => (
