@@ -11,6 +11,7 @@ import { storedFileHeaders } from "../lib/finance/posted-rules";
 import { addInvoiceFile, kickInvoiceReader, logFinEvent, pendingInvoiceCount, readInvoiceNow, refreshDuplicate } from "../lib/finance/invoice-store";
 import { attachInvoiceToLines, detachInvoiceFromLine, suggestLinesForInvoice } from "../lib/finance/invoice-attach";
 import { deleteWrongFile } from "../lib/finance/invoice-delete";
+import { saveSpread, spreadBodySchema, type SpreadBody } from "../lib/finance/cost-spread-store";
 import { goesToInbox, quickAddNote, QUICK_ADD_NOTE_MAX } from "../lib/finance/inbox-rules";
 import { canTagOwnUpload, parseCategoryId } from "../lib/finance/categories";
 import { requireFeature } from "../lib/feature-access";
@@ -530,6 +531,19 @@ router.post("/:id/posted", requireFinanceAccess, validate(postedSchema), async (
   } catch (err) {
     console.error("[finance] invoice posted error:", err);
     res.status(500).json({ error: "Couldn't save that — try again." });
+  }
+});
+
+// Spread the cost — prepayment or capital (Graeme, 1 Dec 2026; cost-spread.ts).
+// On a transaction already, the transaction takes it too.
+router.patch("/:id/spread", requireFinanceAccess, validate(spreadBodySchema), async (req: Request, res: Response) => {
+  try {
+    const r = await saveSpread("invoice", Number(req.params.id), req.body as SpreadBody, req.session.userId ?? null);
+    if (!r.ok) { res.status(r.status).json({ error: r.error }); return; }
+    res.json({ ok: true });
+  } catch (err) {
+    console.error("[finance] invoice spread error:", err);
+    res.status(500).json({ error: "Couldn't save that" });
   }
 });
 

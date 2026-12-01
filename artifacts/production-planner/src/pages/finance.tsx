@@ -11,6 +11,8 @@ import { CategoriesEditor } from "@/components/finance/categories-editor";
 import { SupplierNameInput } from "@/components/finance/supplier-name-input";
 import { DeleteWrongFileButton } from "@/components/finance/delete-wrong-file";
 import { DuplicateReview } from "@/components/finance/duplicate-review";
+import { CostSpreadPicker, SpreadBadge } from "@/components/finance/cost-spread-picker";
+import { spreadOf, type Spread } from "@/lib/cost-spread";
 import { BillingPortalChip } from "@/components/finance/billing-portal-chip";
 import { TransactionDateFilter } from "@/components/finance/transaction-date-filter";
 import { ALL_DATES, inTxnRange, txnRangeLabel, type TxnDateRange } from "@/lib/finance-date-filter";
@@ -97,6 +99,10 @@ type FinLine = {
   qboTxnId: number | null;
   /** When it was found (sync) or ticked (accounts team) as posted; null = not posted. */
   postedDetectedAt: string | null;
+  /** A cost to spread (migration 0412): prepayment / capital. */
+  spreadKind?: string | null;
+  spreadMonths?: number | null;
+  spreadFrom?: string | null;
   /** Will never have a VAT invoice: "dla" or "other" (reason in statusNote). */
   noVatReason: string | null;
 };
@@ -1004,6 +1010,7 @@ function MatchedLineCard({ line, vendor, doc, invoice, provenance, details, onDe
         </div>
         <div className="flex-1 min-w-0 flex flex-wrap items-center gap-2">
           <LineCategoryInline line={line} />
+          <CostSpreadPicker target={{ lineId: line.id }} spread={spreadOf(line)} defaultFrom={line.lineDate.slice(0, 7)} compact />
           {invoice
             ? <InvoiceNotes invoice={invoice} layout="inline" showCategory={false} />
             : <span className="text-sm text-muted-foreground italic">{line.statusNote ?? ""}</span>}
@@ -1149,6 +1156,7 @@ function LineRow({
               {line.source === "manual" ? " · added by hand" : ""}
             </div>
             <LineCategoryLine categoryId={line.categoryId} />
+            <SpreadBadge spread={spreadOf(line)} className="mt-1" />
             {provenance && <div className="text-xs font-medium text-primary">{provenance}</div>}
           </div>
           <div className="text-right shrink-0">
@@ -1180,6 +1188,7 @@ function LineRow({
         <CardContent className="border-t pt-4 space-y-4">
           {noVat ? <NoVatPanel line={line} info={noVat} /> : line.statusNote && <p className="text-sm text-muted-foreground italic">“{line.statusNote}”</p>}
           <LineCategory line={line} />
+          <CostSpreadPicker target={{ lineId: line.id }} spread={spreadOf(line)} defaultFrom={line.lineDate.slice(0, 7)} />
           <PostedToggle line={line} />
           {/* The VAT invoice, big and shown straight away — the thing the
               accounts team check (Graeme, 2026-11-03). */}
@@ -1301,7 +1310,7 @@ function useAttachWithConfirm(line: FinLine) {
   const queryClient = useQueryClient();
   const [pending, setPending] = useState<File[] | null>(null);
   const upload = useMutation({
-    mutationFn: async ({ files, kind }: { files: File[]; kind: string }) => {
+    mutationFn: async ({ files, kind, spread }: { files: File[]; kind: string; spread: Spread | null }) => {
       let autoDone = false;
       for (const file of files) {
         const form = new FormData();
@@ -1309,6 +1318,12 @@ function useAttachWithConfirm(line: FinLine) {
         form.append("docKind", kind);
         const r = await jsonFetch(`${BASE}/api/finance/lines/${line.id}/documents`, { method: "POST", body: form }) as { autoDone?: boolean };
         autoDone = autoDone || !!r.autoDone;
+      }
+      // The optional "Spread the cost" from the pop-up (1 Dec 2026).
+      if (spread) {
+        await jsonFetch(`${BASE}/api/finance/lines/${line.id}/spread`, {
+          method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ spread }),
+        });
       }
       return { autoDone, kind };
     },
@@ -1323,7 +1338,8 @@ function useAttachWithConfirm(line: FinLine) {
   });
   const dialog = (
     <AttachConfirmDialog files={pending} kinds={DOC_KINDS} what={lineSummary(line)} busy={upload.isPending}
-      onCancel={() => setPending(null)} onConfirm={(kind) => pending && upload.mutate({ files: pending, kind })} />
+      defaultSpreadFrom={line.lineDate.slice(0, 7)}
+      onCancel={() => setPending(null)} onConfirm={(kind, spread) => pending && upload.mutate({ files: pending, kind, spread })} />
   );
   return { ask: (files: File[]) => { if (files.length) setPending(files); }, dialog, busy: upload.isPending };
 }

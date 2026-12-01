@@ -116,6 +116,11 @@ export const finLinesTable = pgTable("fin_lines", {
   noVatReason: text("no_vat_reason"),
   // sha256 over source|dates|amount|descriptor|card — makes re-uploads of
   // overlapping exports safe (dedupe on conflict).
+  // A cost to spread (migration 0412): 'prepayment' | 'capital', over
+  // spread_months from spread_from (the 1st of a month). NULL = not spread.
+  spreadKind: text("spread_kind"),
+  spreadMonths: integer("spread_months"),
+  spreadFrom: date("spread_from"),
   dedupeHash: text("dedupe_hash").notNull().unique(),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
@@ -247,6 +252,10 @@ export const finInvoicesTable = pgTable("fin_invoices", {
   // Waiting for its card transaction (migration 0353). NULL = not queued.
   awaitingTransactionAt: timestamp("awaiting_transaction_at"),
   rejectedLineIds: integer("rejected_line_ids").array().notNull().default([]),
+  // A cost to spread (migration 0412) — as on fin_lines.
+  spreadKind: text("spread_kind"),
+  spreadMonths: integer("spread_months"),
+  spreadFrom: date("spread_from"),
   // Line items read for delivery matching (migration 0374): 'pending' |
   // 'done' | 'failed'; NULL = not wanted (supplier not ticked).
   linesStatus: text("lines_status"),

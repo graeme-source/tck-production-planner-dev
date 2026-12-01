@@ -34,6 +34,10 @@ export type ReadInvoice = {
   notes: string | null;
   categoryId?: number | null;
   paymentStatus: PaymentStatus;
+  /** A cost to spread (1 Dec 2026): prepayment / capital, months, first month. */
+  spreadKind?: string | null;
+  spreadMonths?: number | null;
+  spreadFrom?: string | null;
 };
 
 type FindResult = InvoiceMatches & {

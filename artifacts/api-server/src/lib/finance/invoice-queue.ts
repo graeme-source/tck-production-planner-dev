@@ -25,6 +25,7 @@ const queuedColumns = {
   notes: finInvoicesTable.notes, categoryId: finInvoicesTable.categoryId, paymentStatus: finInvoicesTable.paymentStatus, currency: finInvoicesTable.currency,
   rejectedLineIds: finInvoicesTable.rejectedLineIds, awaitingTransactionAt: finInvoicesTable.awaitingTransactionAt,
   postedAt: finInvoicesTable.postedAt,
+  spreadKind: finInvoicesTable.spreadKind, spreadMonths: finInvoicesTable.spreadMonths, spreadFrom: finInvoicesTable.spreadFrom,
 };
 
 /** Everything that can still meet its transaction. One the bookkeeper has

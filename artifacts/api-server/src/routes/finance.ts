@@ -28,6 +28,7 @@ import { applyVendorDefaultCategories } from "../lib/finance/vendor-default-cate
 import { vendorForName } from "../lib/finance/vendor-default-category-rules";
 import { deleteWrongFile } from "../lib/finance/invoice-delete";
 import { duplicatePairs, keepBoth, mergeDuplicate } from "../lib/finance/line-merge";
+import { saveSpread, spreadBodySchema, type SpreadBody } from "../lib/finance/cost-spread-store";
 import { supplierNameChoices } from "../lib/finance/supplier-names";
 import { sealSecret } from "../lib/finance/secret-box";
 import { runMailboxSync, refreshSuggestions, fetchAttachmentForMessage, fetchEmailPreview, testMailboxLogin } from "../lib/finance/mailbox-sync";
@@ -292,6 +293,18 @@ router.patch("/lines/:id", requireFinanceAccess, validate(lineStatusSchema), asy
 // "What is this item?" on a card transaction (Graeme, 18 Nov 2026): one of
 // the fixed categories (routes/finance-categories.ts), or none.
 const lineCategorySchema = z.object({ categoryId: z.number().int().positive().nullable() });
+// Spread the cost — prepayment or capital (Graeme, 1 Dec 2026; cost-spread.ts).
+router.patch("/lines/:id/spread", requireFinanceAccess, validate(spreadBodySchema), async (req: Request, res: Response) => {
+  try {
+    const r = await saveSpread("line", Number(req.params.id), req.body as SpreadBody, req.session.userId ?? null);
+    if (!r.ok) { res.status(r.status).json({ error: r.error }); return; }
+    res.json({ ok: true });
+  } catch (err) {
+    console.error("[finance] line spread error:", err);
+    res.status(500).json({ error: "Couldn't save that" });
+  }
+});
+
 router.patch("/lines/:id/category", requireFinanceAccess, validate(lineCategorySchema), async (req: Request, res: Response) => {
   try {
     const id = Number(req.params.id);

@@ -169,6 +169,14 @@ export async function attachInvoiceToLine(invoiceId: number, lineId: number, use
     await db.update(finLinesTable).set({ categoryId: inv.categoryId })
       .where(and(eq(finLinesTable.id, lineId), isNull(finLinesTable.categoryId)));
   }
+  // A spread set on the invoice (prepayment / capital, 1 Dec 2026) carries
+  // to its transaction unless the transaction has one of its own.
+  const [spread] = await db.select({ kind: finInvoicesTable.spreadKind, months: finInvoicesTable.spreadMonths, from: finInvoicesTable.spreadFrom })
+    .from(finInvoicesTable).where(eq(finInvoicesTable.id, invoiceId));
+  if (spread?.kind) {
+    await db.update(finLinesTable).set({ spreadKind: spread.kind, spreadMonths: spread.months, spreadFrom: spread.from })
+      .where(and(eq(finLinesTable.id, lineId), isNull(finLinesTable.spreadKind)));
+  }
   await db.update(finInvoicesTable).set({ ...(opts.alsoCovers ? {} : { lineId, documentId: doc.id }), awaitingTransactionAt: null, updatedAt: new Date() }).where(eq(finInvoicesTable.id, invoiceId));
 
   await logFinEvent("line", lineId, opts.auto ? "invoice_matched_automatically" : "document_added", userId, { fileName: inv.fileName, documentId: doc.id, fromInvoice: inv.id, reasons: opts.reasons });

@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { DeleteWrongFileButton } from "@/components/finance/delete-wrong-file";
 import { SupplierNameButton } from "@/components/finance/supplier-dialog";
+import { CostSpreadPicker } from "@/components/finance/cost-spread-picker";
+import { spreadOf } from "@/lib/cost-spread";
 import { ConfirmPostedDialog } from "@/components/finance/confirm-posted";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -146,6 +148,7 @@ export function InboxRow({ entry }: { entry: QueueEntry }) {
         <div className="flex-1 min-w-0 flex flex-wrap items-center gap-2">
           <InvoiceNotes invoice={inv} layout="inline" />
           <PaymentTermsChip supplier={inv.supplier} />
+          {!isStatement && <CostSpreadPicker target={{ invoiceId: inv.id }} spread={spreadOf(inv)} defaultFrom={(inv.invoiceDate ?? new Date().toISOString()).slice(0, 7)} compact />}
           <InvoiceDeliveryChip invoiceId={inv.id} link />
         </div>
         <div className="shrink-0 sm:text-right font-bold tabular-nums text-lg leading-9">{inv.totalAmount ? invoiceMoney(inv.totalAmount, inv.currency) : "total not read"}</div>

@@ -11,6 +11,7 @@ import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { ArrowRight, Inbox, Loader2, Paperclip, X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { SPREAD_OPTIONS, type Spread } from "@/lib/cost-spread";
 
 export type DocKindOption = { value: string; label: string };
 
@@ -31,17 +32,24 @@ function Preview({ file }: { file: File }) {
   return null;
 }
 
-export function AttachConfirmDialog({ files, kinds, what, busy, onCancel, onConfirm }: {
+export function AttachConfirmDialog({ files, kinds, what, busy, onCancel, onConfirm, defaultSpreadFrom }: {
   files: File[] | null;
   kinds: DocKindOption[];
   /** The transaction, in one line: "Starrymart · £116.10 on 17 Nov · card 2786 · Lorna Brown". */
   what: string;
   busy: boolean;
   onCancel: () => void;
-  onConfirm: (kind: string) => void;
+  onConfirm: (kind: string, spread: Spread | null) => void;
+  /** "YYYY-MM": the first month a spread starts on, unless changed. */
+  defaultSpreadFrom?: string;
 }) {
   const [kind, setKind] = useState<string | null>(null);
-  useEffect(() => { if (files) setKind(null); }, [files]);
+  // Optional extra (Graeme, 1 Dec 2026): spread the cost — not spread unless chosen.
+  const [spreadValue, setSpreadValue] = useState("");
+  const [spreadFrom, setSpreadFrom] = useState(defaultSpreadFrom ?? new Date().toISOString().slice(0, 7));
+  useEffect(() => { if (files) { setKind(null); setSpreadValue(""); setSpreadFrom(defaultSpreadFrom ?? new Date().toISOString().slice(0, 7)); } }, [files, defaultSpreadFrom]);
+  const spreadOpt = SPREAD_OPTIONS.find(o => o.value === spreadValue);
+  const spread: Spread | null = spreadOpt ? { kind: spreadOpt.kind, months: spreadOpt.months, from: spreadFrom } : null;
   if (!files || files.length === 0) return null;
   const close = () => { if (!busy) onCancel(); };
   const toInbox = kind === "invoice";
@@ -91,12 +99,31 @@ export function AttachConfirmDialog({ files, kinds, what, busy, onCancel, onConf
               </p>
             )}
           </div>
+
+          {/* Optional: a prepayment or capital cost to spread (1 Dec 2026). */}
+          <div className="space-y-2 rounded-2xl border-2 border-dashed border-border px-4 py-3">
+            <div className="text-base font-bold">Spread the cost? <span className="font-normal text-sm text-muted-foreground">Optional</span></div>
+            <div className="flex flex-wrap items-center gap-2">
+              <select value={spreadValue} onChange={(e) => setSpreadValue(e.target.value)} aria-label="Spread the cost"
+                className="min-h-11 rounded-xl border-2 border-border bg-background px-3 font-medium">
+                <option value="">Not spread</option>
+                {SPREAD_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+              </select>
+              {spreadValue && (
+                <label className="inline-flex items-center gap-2 text-sm">
+                  from
+                  <input type="month" value={spreadFrom} onChange={(e) => e.target.value && setSpreadFrom(e.target.value)} aria-label="First month"
+                    className="min-h-11 rounded-xl border-2 border-border bg-background px-3" />
+                </label>
+              )}
+            </div>
+          </div>
         </div>
 
         <div className="px-5 py-4 border-t border-border flex gap-3">
           <button type="button" onClick={close} disabled={busy}
             className="flex-1 min-h-[56px] rounded-xl border-2 border-border font-semibold text-lg disabled:opacity-50">Cancel</button>
-          <button type="button" onClick={() => kind && onConfirm(kind)} disabled={!kind || busy}
+          <button type="button" onClick={() => kind && onConfirm(kind, spread)} disabled={!kind || busy}
             className="flex-1 min-h-[56px] rounded-xl bg-primary text-primary-foreground font-bold text-lg flex items-center justify-center gap-2 disabled:opacity-40">
             {busy && <Loader2 className="h-5 w-5 animate-spin" />} {kind ? "Attach" : "Choose what it is"}
           </button>
