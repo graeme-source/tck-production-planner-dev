@@ -9,6 +9,7 @@ import { ShopifyOrderNumber } from "@/components/shopify-order-link";
 import { OrderDateCalendar } from "@/components/order-date-calendar";
 import { useEightPackBagsOnHand } from "@/components/eight-pack-bags-on-hand";
 import { allocateBagsOnHand } from "@/lib/eight-pack-shortfall";
+import { packLabel, packTotals } from "@/lib/pack-label";
 
 const BASE = import.meta.env.BASE_URL?.replace(/\/$/, "") ?? "";
 
@@ -450,13 +451,21 @@ function ReviewDialog({ data, onClose, onProcessed }: { data: QueuePayload; onCl
           </div>
         )}
 
-        <div className="flex flex-wrap gap-x-4 gap-y-0.5 text-sm mb-2">
+        {/* What's on the order, plainly: each line says 8-pack bag or 2-pack
+            (Graeme, 1 Dec 2026), with the total up top. */}
+        <p className="text-base font-bold mb-1.5">{packTotals(order.lines)}</p>
+        <div className="flex flex-col gap-1.5 text-base mb-3">
           {order.lines.map(l => (
-            <span key={l.lineId} className={cn(!isWholesale && l.recipeId == null && "text-amber-600 dark:text-amber-400")}>
-              <span className="font-bold tabular-nums">{l.quantity}×</span> {l.recipeName ?? l.productTitle ?? "?"}
-              {isWholesale
-                ? l.variantTitle && <span className="text-muted-foreground"> · {l.variantTitle}</span>
-                : l.recipeId == null && " (unrecognised)"}
+            <span key={l.lineId} className={cn("flex flex-wrap items-center gap-x-2 gap-y-1", !isWholesale && l.recipeId == null && "text-amber-600 dark:text-amber-400")}>
+              <span className="font-bold tabular-nums">{l.quantity} ×</span> {l.recipeName ?? l.productTitle ?? "?"}
+              {packLabel(l.variantTitle) && (
+                <span className={cn("text-sm font-semibold px-2 py-0.5 rounded-full",
+                  /^8-pack/.test(packLabel(l.variantTitle)!) ? "bg-indigo-100 text-indigo-800 dark:bg-indigo-900/40 dark:text-indigo-300"
+                    : "bg-teal-100 text-teal-800 dark:bg-teal-900/40 dark:text-teal-300")}>
+                  {packLabel(l.variantTitle)}
+                </span>
+              )}
+              {!isWholesale && l.recipeId == null && " (unrecognised)"}
               {!isWholesale && !isDone && l.recipeId != null && (() => {
                 const a = bagAllocation.get(`${order.orderId}:${l.lineId}`);
                 if (!a || a.fromFridge <= 0) return null;
@@ -599,14 +608,14 @@ function ReviewDialog({ data, onClose, onProcessed }: { data: QueuePayload; onCl
 
   return (
     <Dialog open onOpenChange={(v) => { if (!v) onClose(); }}>
-      <DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto">
+      <DialogContent className="w-[calc(100vw-2rem)] max-w-3xl max-h-[92dvh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <PackageCheck className="w-5 h-5 text-indigo-500" /> Process 8-pack &amp; wholesale orders
           </DialogTitle>
-          <DialogDescription>
-            Pick a delivery day (Tue–Sat) for each order. <span className="font-medium">8-pack bag orders</span> add the bags to a production plan up to 3 days before delivery — Make defaults to the earliest plan that already has the products, and you can change it. <span className="font-medium">Wholesale 2-pack orders</span> are just tagged for dispatch. Both get tagged with the delivery date + <span className="font-medium">production</span>.
-          </DialogDescription>
+          {/* The long explanation went (Graeme, 1 Dec 2026: "I'm never going
+              to read it"); screen readers still get one line. */}
+          <DialogDescription className="sr-only">Pick when to make and deliver each order, then Process.</DialogDescription>
         </DialogHeader>
 
         {data.blackoutsChecked === false && (
@@ -618,10 +627,11 @@ function ReviewDialog({ data, onClose, onProcessed }: { data: QueuePayload; onCl
         <div className="space-y-5">
           {eightPackOrders.length > 0 && (
             <section className="space-y-2.5">
-              <div className="flex items-center gap-2 pb-1 border-b border-indigo-200 dark:border-indigo-800">
-                <PackageCheck className="w-4 h-4 text-indigo-500 flex-shrink-0" />
-                <h3 className="text-sm font-semibold text-indigo-700 dark:text-indigo-300">8-pack bag orders</h3>
-                <span className="text-xs text-muted-foreground">{eightPackOrders.length}</span>
+              <div className="flex items-center gap-3 pb-2 border-b-2 border-indigo-200 dark:border-indigo-800">
+                <PackageCheck className="w-7 h-7 text-indigo-500 flex-shrink-0" />
+                <h3 className="text-2xl font-bold text-indigo-700 dark:text-indigo-300">
+                  {eightPackOrders.length} 8-pack bag order{eightPackOrders.length === 1 ? "" : "s"}
+                </h3>
               </div>
               <div className="space-y-3">{eightPackOrders.map(renderCard)}</div>
             </section>
@@ -629,12 +639,12 @@ function ReviewDialog({ data, onClose, onProcessed }: { data: QueuePayload; onCl
 
           {wholesaleOrders.length > 0 && (
             <section className="space-y-2.5">
-              <div className="flex items-center gap-2 pb-1 border-b border-teal-200 dark:border-teal-800">
-                <Store className="w-4 h-4 text-teal-600 dark:text-teal-400 flex-shrink-0" />
-                <h3 className="text-sm font-semibold text-teal-700 dark:text-teal-300">Wholesale 2-pack only orders</h3>
-                <span className="text-xs text-muted-foreground">{wholesaleOrders.length}</span>
+              <div className="flex items-center gap-3 pb-2 border-b-2 border-teal-200 dark:border-teal-800">
+                <Store className="w-7 h-7 text-teal-600 dark:text-teal-400 flex-shrink-0" />
+                <h3 className="text-2xl font-bold text-teal-700 dark:text-teal-300">
+                  {wholesaleOrders.length} wholesale 2-pack order{wholesaleOrders.length === 1 ? "" : "s"}
+                </h3>
               </div>
-              <p className="text-xs text-muted-foreground">No 8-pack bags — processing just tags these with the delivery date + production. The production plan isn't changed.</p>
               <div className="space-y-3">{wholesaleOrders.map(renderCard)}</div>
             </section>
           )}
