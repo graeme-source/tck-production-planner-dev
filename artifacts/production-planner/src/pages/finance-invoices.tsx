@@ -365,7 +365,6 @@ export function InvoicesLibraryPanel({ showUpload = true }: { showUpload?: boole
   const data = list.data ?? (fy === null ? firstYears.data : undefined);
   const invoices = list.data?.invoices ?? [];
   const years = data?.years ?? [];
-  const total = useMemo(() => invoices.reduce((s, i) => s + Number(i.totalAmount ?? 0), 0), [invoices]);
   const searching = Boolean(q.trim() || from || to || source !== "all");
 
   // Month sections (by the invoice's own date); "Not dated yet" is flat.
@@ -382,20 +381,40 @@ export function InvoicesLibraryPanel({ showUpload = true }: { showUpload?: boole
 
   return (
     <div className="space-y-5">
-      <div className={cn("grid gap-4", showUpload ? "md:grid-cols-3" : "sm:grid-cols-2 lg:grid-cols-3")}>
-        {showUpload && <InvoiceUploadCard className="md:col-span-2" />}
-        <Card>
-          <CardContent className="p-5 h-full flex flex-col justify-center">
-            <div className="text-sm text-muted-foreground flex items-center gap-2"><FileText className="h-4 w-4" />
-              {dupes ? "Possible duplicates" : fy === "all" ? "All years" : fy === "none" ? "Not dated yet" : fy ? `FY ${fy}` : "Library"}{searching ? " · matching" : ""}
-            </div>
-            <div className="text-3xl font-semibold mt-1">{invoices.length.toLocaleString("en-GB")}</div>
-            <div className="text-sm text-muted-foreground">{money(total.toFixed(2))} total</div>
-          </CardContent>
-        </Card>
-      </div>
+      {/* The year's count-and-total card is gone (Graeme, 1 Dec 2026: "not
+          relevant information"); the year chips still carry their counts. */}
+      {showUpload && <InvoiceUploadCard />}
 
-      <UploadHistory rows={uploads.data?.uploads ?? []} />
+      {/* Search and dates first, and easy to see (Graeme, 1 Dec 2026: the
+          faint search bar kept being mistaken for Upload history). */}
+      <div className="flex gap-2 flex-wrap items-center">
+        <div className="relative flex-1 min-w-[220px]">
+          <SearchIcon className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-muted-foreground pointer-events-none" />
+          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder={`Search ${fy === "all" || dupes ? "every year" : fy === "none" ? "undated invoices" : `FY ${fy ?? ""}`} — supplier, invoice number, amount, file name…`}
+            className="pl-12 pr-10 h-12 text-base bg-white dark:bg-card border-2 border-primary/40 shadow-sm focus-visible:border-primary" />
+          {q && (
+            <button onClick={() => setQ("")} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground" aria-label="Clear search">
+              <XCircle className="h-5 w-5" />
+            </button>
+          )}
+        </div>
+        {q.trim() && fy !== "all" && !dupes && (
+          <Button size="sm" variant="ghost" onClick={() => setFy("all")}>Search all years</Button>
+        )}
+      </div>
+      <div className="flex gap-2 flex-wrap items-center">
+        <span className="text-sm font-semibold">Dates</span>
+        <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="w-44 h-11 bg-white dark:bg-card border-2 border-primary/40 shadow-sm" aria-label="From date" />
+        <span className="text-sm text-muted-foreground">to</span>
+        <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="w-44 h-11 bg-white dark:bg-card border-2 border-primary/40 shadow-sm" aria-label="To date" />
+        <span className="text-sm font-semibold ml-2">Came from</span>
+        {([["all", "Anywhere"], ["upload", "Uploaded"], ["transaction", "Card transactions"]] as const).map(([k, label]) => (
+          <Button key={k} size="sm" variant={source === k ? "default" : "outline"} onClick={() => setSource(k)}>{label}</Button>
+        ))}
+        {searching && (
+          <Button size="sm" variant="ghost" className="ml-auto" onClick={() => { setQ(""); setFrom(""); setTo(""); setSource("all"); }}>Clear filters</Button>
+        )}
+      </div>
 
       {/* Years */}
       <div className="flex gap-2 flex-wrap items-center">
@@ -414,35 +433,6 @@ export function InvoicesLibraryPanel({ showUpload = true }: { showUpload?: boole
           <Button size="sm" variant={dupes ? "default" : "outline"} className={dupes ? "" : "text-amber-700 border-amber-400"} onClick={() => setDupes(!dupes)}>
             <Copy className="h-3.5 w-3.5 mr-1.5" /> Possible duplicates <span className="ml-1.5 opacity-70">{data!.duplicateCount}</span>
           </Button>
-        )}
-      </div>
-
-      {/* Search */}
-      <div className="flex gap-2 flex-wrap items-center">
-        <div className="relative flex-1 min-w-[220px]">
-          <SearchIcon className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground pointer-events-none" />
-          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder={`Search ${fy === "all" || dupes ? "every year" : fy === "none" ? "undated invoices" : `FY ${fy ?? ""}`} — supplier, invoice number, amount, file name…`} className="pl-9" />
-          {q && (
-            <button onClick={() => setQ("")} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground" aria-label="Clear search">
-              <XCircle className="h-4 w-4" />
-            </button>
-          )}
-        </div>
-        {q.trim() && fy !== "all" && !dupes && (
-          <Button size="sm" variant="ghost" onClick={() => setFy("all")}>Search all years</Button>
-        )}
-      </div>
-      <div className="flex gap-2 flex-wrap items-center">
-        <span className="text-xs font-medium text-muted-foreground">Dates</span>
-        <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="w-40" aria-label="From date" />
-        <span className="text-xs text-muted-foreground">to</span>
-        <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="w-40" aria-label="To date" />
-        <span className="text-xs font-medium text-muted-foreground ml-2">Came from</span>
-        {([["all", "Anywhere"], ["upload", "Uploaded"], ["transaction", "Card transactions"]] as const).map(([k, label]) => (
-          <Button key={k} size="sm" variant={source === k ? "default" : "outline"} onClick={() => setSource(k)}>{label}</Button>
-        ))}
-        {searching && (
-          <Button size="sm" variant="ghost" className="ml-auto" onClick={() => { setQ(""); setFrom(""); setTo(""); setSource("all"); }}>Clear filters</Button>
         )}
       </div>
 
@@ -482,6 +472,8 @@ export function InvoicesLibraryPanel({ showUpload = true }: { showUpload?: boole
       {openId != null && (
         <InvoiceDetail invoice={invoices.find((i) => i.id === openId) ?? null} onClose={() => setOpenId(null)} />
       )}
+
+      <UploadHistory rows={uploads.data?.uploads ?? []} />
     </div>
   );
 }
@@ -515,9 +507,11 @@ function UploadProgress({ p }: { p: Progress }) {
 /** Every upload and what it actually added — the answer to "did that go in?". */
 function UploadHistory({ rows }: { rows: UploadRow[] }) {
   if (rows.length === 0) return null;
+  // Quiet, at the bottom: a line of grey text, not a box that looks like the
+  // search bar (Graeme, 1 Dec 2026).
   return (
-    <details className="rounded-xl border bg-card px-4 py-3">
-      <summary className="cursor-pointer font-medium">Upload history <span className="text-muted-foreground font-normal">· {rows.length} upload{rows.length === 1 ? "" : "s"}</span></summary>
+    <details className="px-1 py-2 text-sm text-muted-foreground">
+      <summary className="cursor-pointer hover:text-foreground">Upload history · {rows.length} upload{rows.length === 1 ? "" : "s"}</summary>
       <ul className="mt-3 space-y-2">
         {rows.map((u) => {
           const stalled = u.status === "open" && Date.now() - new Date(u.lastAddedAt ?? u.createdAt).getTime() > 10 * 60_000;
