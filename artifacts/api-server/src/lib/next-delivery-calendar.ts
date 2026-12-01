@@ -10,11 +10,19 @@ import { parseZapietDisabled, type DeliveryCalendar } from "./next-delivery-afte
 
 let cached: { at: number; value: { calendar: DeliveryCalendar; zapiet: boolean } } | null = null;
 
+/** Re-read Zapiet next time — an order limit was just changed, so a day that
+ *  was full may have reopened (Graeme, 1 Dec 2026: raised Friday's limit and
+ *  the end-of-week prediction didn't move). */
+export function forgetDeliveryCalendar(): void {
+  cached = null;
+}
+
 /** The checkout's delivery calendar from Zapiet plus our closure days,
- *  cached 10 minutes. If Zapiet can't be read, our closures alone (and the
- *  usual no-Sunday/Monday rule) — `zapiet: false` says so. */
+ *  cached 3 minutes (a day that fills or reopens shows soon). If Zapiet can't
+ *  be read, our closures alone (and the usual no-Sunday/Monday rule) —
+ *  `zapiet: false` says so. */
 export async function loadDeliveryCalendar(): Promise<{ calendar: DeliveryCalendar; zapiet: boolean }> {
-  if (cached && Date.now() - cached.at < 10 * 60_000) return cached.value;
+  if (cached && Date.now() - cached.at < 3 * 60_000) return cached.value;
   const nonDispatchDates = await getNonDispatchDates();
   let value: { calendar: DeliveryCalendar; zapiet: boolean };
   try {

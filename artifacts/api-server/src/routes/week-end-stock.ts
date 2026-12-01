@@ -43,7 +43,7 @@ import { sql } from "drizzle-orm";
 import { requireManagerOrAdmin } from "../middleware/roles";
 import { validate } from "../middleware/validate";
 import { WEEKDAYS, limitForDelivery, parseOrderLimits, roomLeftPacks, type OrderLimits } from "../lib/delivery-order-limits";
-import { loadDeliveryCalendar } from "../lib/next-delivery-calendar";
+import { forgetDeliveryCalendar, loadDeliveryCalendar } from "../lib/next-delivery-calendar";
 import { isOpenDeliveryDate } from "../lib/next-delivery-after-weekend";
 
 const router: IRouter = Router();
@@ -117,6 +117,9 @@ router.put("/limits", requireManagerOrAdmin, validate(limitsBody), async (req, r
     INSERT INTO app_settings (key, value, updated_at) VALUES (${LIMITS_KEY}, ${JSON.stringify(next)}, NOW())
     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()
   `);
+  // A raised limit usually means the day was reopened in Zapiet too: read
+  // its calendar afresh so the prediction moves straight away.
+  forgetDeliveryCalendar();
   res.json({ limits: next });
 });
 
