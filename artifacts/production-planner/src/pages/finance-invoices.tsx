@@ -822,6 +822,8 @@ const ACTION_LABELS: Record<string, (d: Record<string, any>) => string> = {
   document_attached_from_email: () => "File attached from the mailbox",
   added_by_hand: () => "Transaction added by hand",
   category_from_supplier: (d) => `Category set from ${d.supplier ? `${d.supplier}'s` : "the supplier's"} default`,
+  spread_set: (d) => `Marked to spread: ${d.kind === "capital" ? "capital" : "prepayment"} over ${d.months === 36 ? "3 years" : d.months === 60 ? "5 years" : `${d.months} months`}${d.from ? ` from ${d.from}` : ""}`,
+  spread_cleared: () => "No longer spread",
   merged_duplicate: (d) => `Merged with the same transaction ${d.source === "qbo" ? "from QuickBooks" : "added by hand"}${d.date ? ` (${d.date})` : ""}`,
   not_duplicate: () => "Checked: a different transaction from the card one that looked the same",
   not_duplicate_of: () => "Checked: a different transaction from the hand-added one that looked the same",
