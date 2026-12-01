@@ -134,13 +134,15 @@ describe("deriveDay", () => {
     expect(d.flags).toHaveLength(0);
   });
 
-  it("shows nothing until every shift is approved", () => {
+  it("a day waiting for approvals is an estimate: figure shown, still pending, kept out of the standard (1 Dec 2026)", () => {
     const made = madeByLine([item({ fridgeQty: 400, batchesTarget: 40 })]);
     const d = deriveDay(comps({ made, pendingShifts: 2 }), settings);
     expect(d.status).toBe("pending");
-    expect(d.ratio).toBeNull();
-    expect(d.efficiencyPct).toBeNull();
+    expect(d.excluded).toBe(true);
+    expect(d.ratio).not.toBeNull();
+    expect(d.efficiencyPct).not.toBeNull();
     expect(d.flags[0].code).toBe("pending_approval");
+    expect(d.flags[0].message).toMatch(/^Estimate: 2 shifts aren't approved/);
   });
 
   it("counts a day with stale never-approved shifts but says so", () => {

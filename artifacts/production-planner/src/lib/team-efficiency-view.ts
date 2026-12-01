@@ -252,13 +252,19 @@ export interface ChartPoint {
   rolling: number | null;
 }
 
+/** A day with a figure: approved, or waiting for Planday approvals with its
+ *  punch-clock estimate (Graeme, 1 Dec 2026) — shown marked "est.". */
+export function countsAsFigure(d: Pick<EffDay, "status" | "efficiencyPct">): boolean {
+  return d.status === "ok" || (d.status === "pending" && d.efficiencyPct != null);
+}
+
 /** One point per production day. Days that aren't counted have no dot, but
  *  the rolling line carries on through them. */
 export function chartPoints(days: EffDay[]): ChartPoint[] {
   return days.map(d => ({
     date: d.date,
     t: Date.parse(`${d.date}T12:00:00Z`),
-    daily: d.status === "ok" ? d.efficiencyPct : null,
+    daily: countsAsFigure(d) ? d.efficiencyPct : null,
     rolling: d.rollingPct,
   }));
 }

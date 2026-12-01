@@ -22,7 +22,7 @@ import { TeamEfficiencyToday } from "@/components/team-efficiency-today";
 import { PeriodPicker } from "@/components/period-picker";
 import { londonDayString } from "@/lib/roas";
 import {
-  BAND_LABEL, band, pctLabel, trend, changeLabel, chartPoints, lineOrder,
+  BAND_LABEL, band, pctLabel, trend, changeLabel, chartPoints, lineOrder, countsAsFigure,
   dayLabel, weekLabel, monthLabel, gbp, gbpPence, valueOnLabourPct, labourShareOfValuePct,
   parseRangeQuery, rangeQuery, reportQuery, choiceWindow, editCustomRange, previousRangeLabel, TODAY_REFRESH_MS, UNAVAILABLE_PRESETS,
   type TodayEstimate,
@@ -94,7 +94,7 @@ function Headline({ h, founder, days }: { h: EffHeadline; founder: boolean; days
   const span = h.from && h.to
     ? (h.from === h.to ? dayLabel(h.from) : `${dayLabel(h.from)} – ${dayLabel(h.to)}`)
     : "No counted days yet";
-  const win = founder && h.from && h.to ? days.filter(d => d.status === "ok" && d.date >= h.from! && d.date <= h.to!) : [];
+  const win = founder && h.from && h.to ? days.filter(d => countsAsFigure(d) && d.date >= h.from! && d.date <= h.to!) : [];
   const credited = win.reduce((n, d) => n + (d.valueCredited ?? 0), 0);
   const labour = win.reduce((n, d) => n + (d.labourCost ?? 0), 0);
   return (
@@ -170,7 +170,10 @@ function DailyTable({ days, lines, founder }: { days: EffDay[]; lines: string[];
               {lines.map(l => <td key={l} className={cn(td, "text-right")}>{d.packsByLine[l] ?? "—"}</td>)}
               <td className={cn(td, "text-right")}>{d.eightPackBags || "—"}</td>
               <td className={cn(td, "text-right")}>{d.ordersDespatched}</td>
-              <td className={cn(td, "text-right font-bold")}>{d.status === "ok" ? pctLabel(d.efficiencyPct) : "—"}</td>
+              <td className={cn(td, "text-right font-bold")}>
+                {countsAsFigure(d) ? pctLabel(d.efficiencyPct) : "—"}
+                {d.status === "pending" && countsAsFigure(d) && <span className="block text-xs font-normal text-muted-foreground">est.</span>}
+              </td>
               <td className={cn(td, "text-right text-muted-foreground")}>{pctLabel(d.rollingPct)}</td>
               {founder && (
                 <td className={cn(td, "text-right")}>

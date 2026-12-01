@@ -92,7 +92,11 @@ export function rangeFrom(range: RangeKey, today: string): string {
   return addDaysIso(today, -RANGE_DAYS[range]);
 }
 
-const counted = (d: StoredDay) => d.status === "ok" && d.labourCost > 0;
+/** Approved days, and days still waiting for approval that carry their
+ *  punch-clock estimate (Graeme, 1 Dec 2026) — those turn into approved
+ *  figures once Planday's approvals are in. */
+const counted = (d: StoredDay) =>
+  d.labourCost > 0 && (d.status === "ok" || (d.status === "pending" && d.efficiencyPct != null));
 
 function periodFigure(period: string, days: StoredDay[], standard: number): PeriodFigure {
   const kept = days.filter(counted);

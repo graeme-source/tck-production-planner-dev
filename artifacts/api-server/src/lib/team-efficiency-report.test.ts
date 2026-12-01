@@ -166,3 +166,12 @@ describe("viewerReport — pay stays with the founder (regression)", () => {
     expect(JSON.stringify(viewerReport(sneaky))).not.toContain("grossPay");
   });
 });
+
+describe("days waiting for Planday approvals (1 Dec 2026)", () => {
+  it("count with their punch-clock estimate; a pending day with no figure doesn't", () => {
+    const estimated = day("2026-09-22", 6000, 1000, { status: "pending", flags: [{ code: "pending_approval", message: "Estimate" }] });
+    const f = rangeFigure([pending, estimated], STANDARD, "2026-09-21", "2026-09-22");
+    expect(f.countedDays).toBe(1);
+    expect(f.pct).toBeCloseTo(120, 6);
+  });
+});

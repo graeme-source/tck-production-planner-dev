@@ -315,11 +315,14 @@ export function deriveDay(c: DayComponents, s: TeSettings): DerivedDay {
   const valueCredited = Math.max(0, creditedValue(valueMadeNet, valueDespatchedNet, s.despatchShare) - wasteValue);
 
   let status: DayStatus = "ok";
-  let ratio: number | null = labourCost > 0 ? valueCredited / labourCost : null;
+  const ratio: number | null = labourCost > 0 ? valueCredited / labourCost : null;
+  // A day with shifts not yet approved is an ESTIMATE (Graeme, 1 Dec 2026):
+  // the job counts them at their punch-clock times (else the rota's), so the
+  // ratio stands; it stays 'pending', out of the standard, and is re-read
+  // until approved, when Planday's approved times replace it.
   if (c.pendingShifts > 0) {
     status = "pending";
-    ratio = null;
-    flags.unshift({ code: "pending_approval", message: `Waiting for ${c.pendingShifts} shift${c.pendingShifts === 1 ? "" : "s"} to be approved in Planday` });
+    flags.unshift({ code: "pending_approval", message: `Estimate: ${c.pendingShifts} shift${c.pendingShifts === 1 ? " isn't" : "s aren't"} approved in Planday yet, so ${c.pendingShifts === 1 ? "it's" : "they're"} counted at punch-clock times — updates once approved` });
   } else if (labourCost <= 0) {
     status = "no_labour";
     flags.push({ code: "no_labour", message: "No approved production hours on this day" });
@@ -327,7 +330,8 @@ export function deriveDay(c: DayComponents, s: TeSettings): DerivedDay {
     status = "excluded";
   }
 
-  const efficiencyPct = status === "ok" && ratio != null && s.standardRatio > 0
+  const estimable = status === "ok" || (status === "pending" && !excluded && labourCost > 0);
+  const efficiencyPct = estimable && ratio != null && s.standardRatio > 0
     ? (ratio / s.standardRatio) * 100
     : null;
 

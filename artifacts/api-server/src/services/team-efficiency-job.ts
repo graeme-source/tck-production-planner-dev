@@ -21,8 +21,9 @@ import { db } from "@workspace/db";
 import { sql } from "drizzle-orm";
 import {
   getPlandayPayrollRows, getPlandayShifts, getPlandayPositions, getPlandaySections,
-  getPlandayShiftTypes, getEmployerCostSettings, isPlandayConfigured,
+  getPlandayShiftTypes, getEmployerCostSettings, isPlandayConfigured, getPlandayPunchClockShifts,
 } from "./planday";
+import { estimateRows } from "../lib/payroll/month-end-estimate";
 import { londonDateString, londonHour } from "../lib/london-time";
 import { madeByLine, deriveDay, type DayComponents, type PlanItemInput, type TeSettings, type LineMade, type LineDespatched } from "../lib/team-efficiency-day";
 import {
@@ -179,17 +180,31 @@ interface PlandayWindow {
 async function plandayWindow(from: string, to: string): Promise<PlandayWindow> {
   const payroll: PayrollRowInput[] = [];
   const rota: RotaShiftInput[] = [];
+  // Every shift, not only approved ones (Graeme, 1 Dec 2026: "we should be
+  // doing the same estimate for our KPIs as well when we don't have approved
+  // shifts"): an unapproved shift counts at its punch-clock times, else the
+  // rota's — the room score's and the month-end report's rule
+  // (lib/payroll/month-end-estimate.ts). The day stays 'pending' and is
+  // re-read hourly until approved; then Planday's approved times replace it.
+  // A shift never approved after STALE_AFTER_DAYS is left out, as before.
+  const staleBefore = addDaysIso(londonDateString(), -STALE_AFTER_DAYS);
   for (let start = from; start <= to; start = addDaysIso(start, CHUNK_DAYS)) {
     const end = addDaysIso(start, CHUNK_DAYS - 1) < to ? addDaysIso(start, CHUNK_DAYS - 1) : to;
-    const rows = await getPlandayPayrollRows(start, end);
+    const [rows, shifts, punches] = await Promise.all([
+      getPlandayPayrollRows(start, end, { approvedOnly: false }),
+      getPlandayShifts(start, end),
+      getPlandayPunchClockShifts(start, end).catch(() => []),
+    ]);
     if (!rows) throw new Error(`Planday payroll unavailable for ${start} → ${end}`);
-    for (const r of rows) {
+    const approvedIds = new Set(shifts.filter(s => (s.status ?? "").toLowerCase() === "approved").map(s => s.id));
+    const live = rows.filter(r => approvedIds.has(r.id) || r.date.slice(0, 10) >= staleBefore);
+    for (const r of estimateRows(live, approvedIds, punches).rows) {
       payroll.push({
         id: r.id, employeeId: r.employeeId, date: r.date, positionId: r.positionId ?? null,
         salary: r.salary, start: r.start, end: r.end, breaks: r.breaks ?? [],
       });
     }
-    for (const s of await getPlandayShifts(start, end)) {
+    for (const s of shifts) {
       rota.push({
         id: s.id, employeeId: s.employeeId ?? null, date: s.date, status: s.status ?? null,
         positionId: s.positionId ?? null, shiftTypeId: s.shiftTypeId ?? null,
