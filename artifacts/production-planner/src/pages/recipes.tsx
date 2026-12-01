@@ -14,7 +14,7 @@ import { useRecipeStock } from "@/hooks/use-recipe-stock";
 import { fridgeCell, shopifyCell, type StockCell } from "@/lib/recipe-stock-cells";
 import { SortableTh } from "@/components/sortable-th";
 import { RecipeToolsMenu } from "@/components/recipe-tools-menu";
-import { Plus, Trash2, ChefHat, FlaskConical, X, Edit2, Loader2, TrendingUp, Package, Wrench, ChevronDown, ChevronRight, BarChart2, Beaker, AlertTriangle, ClipboardList, Copy, Check, QrCode, Filter, Scale, LayoutGrid, Table2, Archive } from "lucide-react";
+import { Plus, Trash2, ChefHat, FlaskConical, X, Edit2, Loader2, TrendingUp, Package, Wrench, ChevronDown, ChevronRight, BarChart2, Beaker, AlertTriangle, ClipboardList, Copy, Check, QrCode, Filter, Scale, LayoutGrid, Table2, Archive, ArchiveRestore, Rocket } from "lucide-react";
 import { useForm, Controller } from "react-hook-form";
 import * as z from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -23,8 +23,8 @@ import { cn } from "@/lib/utils";
 import { RecipeLabelLink } from "@/components/product-labels/recipe-label-link";
 import { DeclarationFixButtons, type DeclarationIssue } from "@/components/declaration-fix";
 import { RecipeBarcodes } from "@/components/barcodes/recipe-barcodes";
-import { activeRecipes, archivedRecipes, archivedLabel, draftRecipes, draftMenuTickNotice, isDraftRecipe, recipeStageCounts } from "@/lib/recipe-archive";
-import { ArchiveRecipeDialog, ArchivedRecipesPanel, DraftRecipesPanel, MoveToDraftDialog, RecipeArchiveFooter, RecipeDraftBadge } from "@/components/recipe-archive";
+import { archivedLabel, draftMenuTickNotice, isDraftRecipe, recipeStage, recipeStageCounts, recipesInList, type RecipeStage, type RecipeStatusFilter } from "@/lib/recipe-archive";
+import { ArchiveRecipeDialog, MoveToDraftDialog, RecipeArchiveFooter, RecipeDraftBadge, useRecipeArchiveActions } from "@/components/recipe-archive";
 import { RecipeQuidPanel } from "@/components/recipe-quid/recipe-quid-panel";
 import { RecipeColourFields } from "@/components/recipe-colour-fields";
 import { RecipeProductionRoutePanel } from "@/components/recipe-production-route-panel";
@@ -47,8 +47,6 @@ import { recipeQuidKey, withoutQuid } from "@/components/recipe-quid/api";
 // Archive fields GET /api/recipes and /api/recipes/:id return (migration
 // 0141) that the generated OpenAPI types don't describe yet.
 type ArchiveFields = { archivedAt?: string | null; archivedByName?: string | null; isDraft?: boolean; draftedAt?: string | null; draftedByName?: string | null };
-// Which of the three lifecycle views the Recipes page shows (migration 0142).
-type RecipeView = "drafts" | "menu" | "archived";
 
 const schema = z.object({
   name: z.string().min(1, "Name is required"),
@@ -1800,7 +1798,21 @@ type RecipeUpfInfo = {
   unclassifiedIngredients: string[];
 };
 
-function RecipeCard({ recipe, upf, onEdit, onDelete, onBreakdown, onDuplicate, onArchive, onMoveToDraft }: { recipe: RecipeItem; upf?: RecipeUpfInfo; onEdit: () => void; onDelete: () => void; onBreakdown: () => void; onDuplicate: () => void; onArchive?: () => void; onMoveToDraft?: () => void }) {
+/** Draft / Archived marker beside a recipe's name in the one Recipes table
+ *  and on its card (Graeme, 1 Dec 2026). On the menu shows nothing. */
+function RecipeStagePill({ stage, className = "" }: { stage: RecipeStage; className?: string }) {
+  if (stage === "draft") return <RecipeDraftBadge className={className} />;
+  if (stage === "archived") {
+    return (
+      <span className={cn("inline-flex items-center gap-1 shrink-0 rounded-full bg-secondary px-2 py-0.5 text-xs font-semibold text-muted-foreground", className)}>
+        <Archive className="w-3 h-3" /> Archived
+      </span>
+    );
+  }
+  return null;
+}
+
+function RecipeCard({ recipe, upf, stage = "active", onEdit, onDelete, onBreakdown, onDuplicate, onArchive, onMoveToDraft }: { recipe: RecipeItem; upf?: RecipeUpfInfo; stage?: RecipeStage; onEdit: () => void; onDelete: () => void; onBreakdown: () => void; onDuplicate: () => void; onArchive?: () => void; onMoveToDraft?: () => void }) {
   const margin = recipe.grossMargin;
   const recipeColor = (recipe as any).color as string | null;
   // Optional second colour (migration 0185): a split strip along the card's
@@ -1826,6 +1838,7 @@ function RecipeCard({ recipe, upf, onEdit, onDelete, onBreakdown, onDuplicate, o
         <div className="min-w-0">
           <p className="font-semibold text-base leading-tight truncate" style={recipeColor ? recipeColourStyle(recipeColor, recipeSecondary, "text") : undefined}>{recipe.name}</p>
           {recipe.category && <p className="text-xs font-semibold uppercase tracking-wider mt-0.5" style={recipeColor ? { color: recipeColor + "cc" } : { color: "var(--muted-foreground)" }}>{recipe.category}</p>}
+          {stage !== "active" && <RecipeStagePill stage={stage} className="mt-1.5" />}
         </div>
         <div className="flex items-center justify-end">
           <div className="flex items-center gap-1">
@@ -1942,11 +1955,15 @@ export default function Recipes() {
   const [breakdownId, setBreakdownId] = useState<number | null>(null);
   const [duplicatingId, setDuplicatingId] = useState<number | null>(null);
   const [duplicateDefaults, setDuplicateDefaults] = useState<FormValues | null>(null);
-  // Lifecycle (migrations 0141, 0142): the Drafts · On the menu · Archived
-  // switch (default On the menu; /recipes?view=drafts opens Drafts) and the
-  // recipe whose Archive / Move-to-drafts confirm is open. The moves are for
-  // managers and admins only.
-  const [view, setView] = useState<RecipeView>("menu");
+  // Lifecycle (migrations 0141, 0142): ONE table with drafts and menu
+  // recipes together and a status filter (Graeme, 1 Dec 2026 — a draft
+  // couldn't be found from the search bar or a tag while it lived on its own
+  // tab). Archived recipes stay out unless "Show archived" is on.
+  // /recipes?view=drafts (or archived) still opens filtered. The moves are
+  // for managers and admins only.
+  const [status, setStatus] = useState<RecipeStatusFilter>("all");
+  const [showArchived, setShowArchived] = useState(false);
+  const { publish, restore, publishWithToast, restoreWithToast } = useRecipeArchiveActions();
   const [archiving, setArchiving] = useState<{ id: number; name: string } | null>(null);
   const [drafting, setDrafting] = useState<{ id: number; name: string } | null>(null);
   const { state: pageAuthState } = useAuth();
@@ -1966,11 +1983,13 @@ export default function Recipes() {
     editParamConsumedRef.current = searchStr;
     if (recipes.some(r => r.id === editId)) setEditingId(editId);
   }, [recipes, searchStr]);
-  // Deep link: /recipes?view=drafts (or archived) opens that view — the
+  // Deep link: /recipes?view=drafts (or archived, menu) opens filtered — the
   // test-box page links to Drafts.
   useEffect(() => {
     const v = new URLSearchParams(searchStr).get("view");
-    if (v === "drafts" || v === "archived" || v === "menu") setView(v);
+    if (v === "drafts") setStatus("draft");
+    else if (v === "menu") setStatus("active");
+    else if (v === "archived") { setShowArchived(true); setStatus("archived"); }
   }, [searchStr]);
 
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
@@ -2074,17 +2093,11 @@ export default function Recipes() {
     ingredients: [], subRecipes: [],
   };
 
-  // Shared filter for both card and table views ("On the menu"). Drafts and
-  // archived recipes never appear here — they have their own views.
-  const matchesSearch = (name: string) => !searchQuery.trim() || name.toLowerCase().includes(searchQuery.trim().toLowerCase());
-  const archivedList = archivedRecipes(recipes as Array<NonNullable<typeof recipes>[number] & ArchiveFields> | undefined)
-    .filter(r => matchesSearch(r.name))
-    .sort((a, b) => a.name.localeCompare(b.name));
-  const draftList = draftRecipes(recipes as Array<NonNullable<typeof recipes>[number] & ArchiveFields> | undefined)
-    .filter(r => matchesSearch(r.name))
-    .sort((a, b) => a.name.localeCompare(b.name));
+  // Shared filter for both card and table views: drafts and menu recipes
+  // together (archived only when shown), then status, category, core menu,
+  // search and tags — all AND together.
   const stageCounts = recipeStageCounts(recipes as Array<{ id: number } & ArchiveFields> | undefined);
-  const filteredRecipes = activeRecipes(recipes as Array<NonNullable<typeof recipes>[number] & ArchiveFields> | undefined).filter(r => {
+  const filteredRecipes = recipesInList(recipes as Array<NonNullable<typeof recipes>[number] & ArchiveFields> | undefined, status, showArchived).filter(r => {
     if (coreMenuOnly && !(r as RecipeItem).isCoreMenu) return false;
     if (categoryFilter !== "all" && r.category !== categoryFilter) return false;
     if (searchQuery.trim()) {
@@ -2098,6 +2111,7 @@ export default function Recipes() {
     }
     return true;
   });
+  const stageOf = (r: unknown) => recipeStage(r as ArchiveFields);
 
   const recipeUpfById = useMemo(
     () => new Map((upfSummary?.recipes ?? []).map(r => [r.recipeId, r])),
@@ -2107,7 +2121,7 @@ export default function Recipes() {
   // Table sort. Recipes with no RRP set (no margin) sort to the bottom on
   // the money columns regardless of direction's natural ordering.
   // Fridge + Shopify stock columns (Graeme, 25 Nov 2026) — table view only.
-  const stock = useRecipeStock(viewMode === "table" && view !== "archived" && view !== "drafts");
+  const stock = useRecipeStock(viewMode === "table");
   const stockCells = (id: number): { fridge: StockCell; shopify: StockCell } => {
     const row = stock.data?.byRecipe.get(id);
     return { fridge: fridgeCell(row?.fridgePacks), shopify: shopifyCell(row?.listings, stock.data?.shopifyRead ?? false) };
@@ -2169,29 +2183,47 @@ export default function Recipes() {
       />
 
 
-      {/* Drafts · On the menu · Archived (migrations 0141, 0142). Nothing is
-          deleted in any move; drafts and archived recipes are kept in full. */}
-      <div className="grid grid-cols-3 sm:inline-flex w-full sm:w-fit rounded-xl border border-border bg-card p-1 gap-1" role="tablist" aria-label="Which recipes">
-        {([
-          { key: "drafts", label: "Drafts", count: stageCounts.draft, icon: <FlaskConical className="w-4 h-4" /> },
-          { key: "menu", label: "On the menu", count: stageCounts.active, icon: null },
-          { key: "archived", label: "Archived", count: stageCounts.archived, icon: <Archive className="w-4 h-4" /> },
-        ] as const).map(t => (
+      {/* Status filter (Graeme, 1 Dec 2026): one table, drafts and menu
+          recipes together; archived only on "Show archived". Nothing is
+          deleted in any move. */}
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="inline-flex flex-wrap rounded-xl border border-border bg-card p-1 gap-1" role="group" aria-label="Status">
+          {([
+            { key: "all", label: "All", count: stageCounts.active + stageCounts.draft + (showArchived ? stageCounts.archived : 0), icon: null },
+            { key: "active", label: "On the menu", count: stageCounts.active, icon: null },
+            { key: "draft", label: "Drafts", count: stageCounts.draft, icon: <FlaskConical className="w-4 h-4" /> },
+            ...(showArchived ? [{ key: "archived", label: "Archived", count: stageCounts.archived, icon: <Archive className="w-4 h-4" /> }] : []),
+          ] as Array<{ key: RecipeStatusFilter; label: string; count: number; icon: React.ReactNode }>).map(t => (
+            <button
+              key={t.key}
+              type="button"
+              aria-pressed={status === t.key}
+              onClick={() => setStatus(t.key)}
+              className={cn("min-h-11 px-3 sm:px-4 py-1 rounded-lg text-sm sm:text-base font-medium leading-tight transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap", status === t.key ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}
+            >
+              {t.icon}{t.label} ({t.count})
+            </button>
+          ))}
+        </div>
+        {stageCounts.archived > 0 && (
           <button
-            key={t.key}
             type="button"
-            role="tab"
-            aria-selected={view === t.key}
-            onClick={() => setView(t.key)}
-            className={cn("min-h-11 px-2 sm:px-5 py-1 rounded-lg text-sm sm:text-base font-medium leading-tight transition-colors inline-flex items-center justify-center text-center gap-1.5 sm:gap-2 sm:whitespace-nowrap", view === t.key ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}
+            aria-pressed={showArchived}
+            onClick={() => {
+              const next = !showArchived;
+              setShowArchived(next);
+              if (!next && status === "archived") setStatus("all");
+            }}
+            className={cn("min-h-11 px-3 sm:px-4 rounded-xl border text-sm sm:text-base font-medium inline-flex items-center gap-1.5 transition-colors",
+              showArchived ? "bg-secondary text-foreground border-border" : "bg-card text-muted-foreground border-border hover:text-foreground")}
           >
-            {t.icon}{t.label} ({t.count})
+            <Archive className="w-4 h-4" /> {showArchived ? "Hide archived" : `Show archived (${stageCounts.archived})`}
           </button>
-        ))}
+        )}
       </div>
 
-      {/* Margin legend + category filter (only used by the On the menu view) */}
-      <div className={cn("flex items-center justify-between gap-4 flex-wrap", view !== "menu" && "hidden")}>
+      {/* Margin legend + view switch + category filter */}
+      <div className="flex items-center justify-between gap-4 flex-wrap">
         <div className="flex items-center gap-4 text-xs text-muted-foreground">
           <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-full bg-green-500 inline-block" /> ≥80% — Great</span>
           <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-full bg-amber-400 inline-block" /> 75–79% — OK</span>
@@ -2267,7 +2299,7 @@ export default function Recipes() {
             </button>
           )}
         </div>
-        {allTags.length > 0 && view === "menu" && (
+        {allTags.length > 0 && (
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-xs text-muted-foreground mr-1">Tags:</span>
             {allTags.map(tag => {
@@ -2331,8 +2363,8 @@ export default function Recipes() {
               const payload = body as unknown as typeof data;
               createRecipe.mutate({ data: payload }, {
                 onSuccess: (created) => {
-                  // Show the new recipe where it now lives.
-                  setView(isDraft ? "drafts" : "menu");
+                  // Make sure the new recipe is in view.
+                  if (status !== "all" && status !== (isDraft ? "draft" : "active")) setStatus("all");
                   const newId = (created as { id?: number } | undefined)?.id;
                   if (isFridgeProduct === true && newId) {
                     fetch(`/api/recipes/${newId}/fridge-product`, {
@@ -2399,32 +2431,27 @@ export default function Recipes() {
         </div>
       )}
 
-      {view === "archived" ? (
-        <ArchivedRecipesPanel recipes={archivedList} canManage={canArchive} onOpen={setEditingId} />
-      ) : view === "drafts" ? (
-        <DraftRecipesPanel
-          recipes={draftList as Array<(typeof draftList)[number] & { grossMargin?: number | null }>}
-          canManage={canArchive}
-          onOpen={setEditingId}
-          onArchive={canArchive ? setArchiving : undefined}
-          onBreakdown={setBreakdownId}
-        />
-      ) : viewMode === "cards" ? (
+      {viewMode === "cards" ? (
+        filteredRecipes.length === 0 ? (
+          <p className="py-8 text-center text-muted-foreground text-sm">No recipes match your filters.</p>
+        ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
           {filteredRecipes.map((recipe) => (
             <RecipeCard
               key={recipe.id}
               recipe={recipe as RecipeItem}
+              stage={stageOf(recipe)}
               upf={recipeUpfById.get(recipe.id)}
               onEdit={() => setEditingId(recipe.id)}
               onDelete={() => { if (confirm(`Delete "${recipe.name}"?`)) deleteRecipe.mutate({ id: recipe.id }); }}
               onBreakdown={() => setBreakdownId(recipe.id)}
               onDuplicate={() => setDuplicatingId(recipe.id)}
-              onArchive={canArchive ? () => setArchiving({ id: recipe.id, name: recipe.name }) : undefined}
-              onMoveToDraft={canArchive ? () => setDrafting({ id: recipe.id, name: recipe.name }) : undefined}
+              onArchive={canArchive && stageOf(recipe) !== "archived" ? () => setArchiving({ id: recipe.id, name: recipe.name }) : undefined}
+              onMoveToDraft={canArchive && stageOf(recipe) === "active" ? () => setDrafting({ id: recipe.id, name: recipe.name }) : undefined}
             />
           ))}
         </div>
+        )
       ) : (
         <div className="overflow-x-auto glass-panel rounded-2xl">
           <table className="w-full text-sm">
@@ -2454,16 +2481,18 @@ export default function Recipes() {
                 const mColor = m == null ? "text-muted-foreground" : m >= 80 ? "text-green-600" : m >= 75 ? "text-amber-600" : "text-red-600";
                 const color = (r as Record<string, unknown>).color as string | undefined;
                 const secondColor = (r as Record<string, unknown>).secondaryColor as string | null | undefined;
+                const stage = stageOf(r);
                 return (
                   <tr
                     key={r.id}
                     onClick={() => setEditingId(r.id)}
-                    className="border-b border-border/50 hover:bg-secondary/40 cursor-pointer"
+                    className={cn("border-b border-border/50 hover:bg-secondary/40 cursor-pointer", stage === "archived" && "bg-muted/40 text-muted-foreground")}
                   >
                     <td className="py-2.5 px-3 font-medium min-w-[13rem]">
-                      <span className="inline-flex items-center gap-2">
-                        {color && <RecipeSwatch color={color} secondaryColor={secondColor ?? null} className="w-2.5 h-2.5 rounded-full flex-shrink-0" />}
+                      <span className="inline-flex items-center gap-2 flex-wrap">
+                        {color && <RecipeSwatch color={color} secondaryColor={secondColor ?? null} className={cn("w-2.5 h-2.5 rounded-full flex-shrink-0", stage === "archived" && "grayscale")} />}
                         {r.name}
+                        {stage !== "active" && <RecipeStagePill stage={stage} />}
                       </span>
                     </td>
                     {(() => {
@@ -2506,7 +2535,7 @@ export default function Recipes() {
                       >
                         <BarChart2 className="w-4 h-4" />
                       </button>
-                      {canArchive && (
+                      {canArchive && stage === "active" && (
                         <button
                           type="button"
                           onClick={() => setDrafting({ id: r.id, name: r.name })}
@@ -2517,7 +2546,31 @@ export default function Recipes() {
                           <FlaskConical className="w-4 h-4" />
                         </button>
                       )}
-                      {canArchive && (
+                      {canArchive && stage === "draft" && (
+                        <button
+                          type="button"
+                          disabled={publish.isPending && publish.variables === r.id}
+                          onClick={() => void publishWithToast({ id: r.id, name: r.name })}
+                          title="Put on the menu"
+                          aria-label={`Put ${r.name} on the menu`}
+                          className="text-muted-foreground hover:text-primary p-1 ml-1 disabled:opacity-50"
+                        >
+                          {publish.isPending && publish.variables === r.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <Rocket className="w-4 h-4" />}
+                        </button>
+                      )}
+                      {canArchive && stage === "archived" && (
+                        <button
+                          type="button"
+                          disabled={restore.isPending && restore.variables === r.id}
+                          onClick={() => void restoreWithToast({ id: r.id, name: r.name })}
+                          title={(r as ArchiveFields).isDraft ? "Restore to drafts" : "Restore"}
+                          aria-label={`Restore ${r.name}`}
+                          className="text-muted-foreground hover:text-primary p-1 ml-1 disabled:opacity-50"
+                        >
+                          {restore.isPending && restore.variables === r.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <ArchiveRestore className="w-4 h-4" />}
+                        </button>
+                      )}
+                      {canArchive && stage !== "archived" && (
                         <button
                           type="button"
                           onClick={() => setArchiving({ id: r.id, name: r.name })}

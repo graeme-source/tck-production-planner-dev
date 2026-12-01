@@ -20,7 +20,10 @@
  *   notArchivedRecipes()  development tools where a draft must be usable
  *                         (Product Labels decks/nutrition/labels, Recipe P&L,
  *                         test boxes): on the menu + drafts — label drafts.
- *   draftRecipes() / archivedRecipes()  the Recipes page's other two views.
+ *   draftRecipes() / archivedRecipes()  lists of just one stage.
+ *   recipesInList()       the Recipes page's one table (Graeme, 1 Dec 2026):
+ *                         drafts and menu recipes together, a status
+ *                         filter, archived only when "Show archived" is on.
  */
 
 export type ArchivableRecipe = { id: number; archivedAt?: string | Date | null; isDraft?: boolean | null };
@@ -71,7 +74,26 @@ export function archivedRecipes<T extends ArchivableRecipe>(list: readonly T[] |
   return (list ?? []).filter(r => isArchived(r));
 }
 
-/** How many recipes are in each stage — the Recipes page switch. */
+/** The Recipes page status filter: everything, or one stage. */
+export type RecipeStatusFilter = "all" | RecipeStage;
+
+/** The Recipes page's single table (Graeme, 1 Dec 2026: "I want them all to
+ *  be in that table, then I can filter by draft"): drafts and menu recipes
+ *  together, narrowed by the status filter. Archived recipes only appear
+ *  when `showArchived` is on — they're kept in case they're wanted back. */
+export function recipesInList<T extends ArchivableRecipe>(
+  list: readonly T[] | null | undefined,
+  status: RecipeStatusFilter,
+  showArchived: boolean,
+): T[] {
+  return (list ?? []).filter(r => {
+    const stage = recipeStage(r);
+    if (stage === "archived" && !showArchived) return false;
+    return status === "all" || stage === status;
+  });
+}
+
+/** How many recipes are in each stage — the Recipes page status filter. */
 export function recipeStageCounts(list: readonly ArchivableRecipe[] | null | undefined): Record<RecipeStage, number> {
   const out: Record<RecipeStage, number> = { draft: 0, active: 0, archived: 0 };
   for (const r of list ?? []) out[recipeStage(r)] += 1;

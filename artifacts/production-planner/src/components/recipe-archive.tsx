@@ -7,10 +7,6 @@
  *   MoveToDraftDialog     "Move 'X' to drafts?" — the same confirm and
  *                         heads-ups; a core-menu / special recipe must be
  *                         taken off the menu first (asked, never silent).
- *   ArchivedRecipesPanel  the Archived view on the Recipes page: big greyed
- *                         cards, "Archived 2 Oct by Graeme", big Restore.
- *   DraftRecipesPanel     the Drafts view: big cards with a Draft badge and
- *                         a big "Put on the menu".
  *   RecipeArchiveFooter   foot of Edit Recipe: the stage and the moves.
  *   RecipeDraftBadge      the small "Draft" pill used wherever a draft is
  *                         listed beside menu recipes (Product Labels, test boxes).
@@ -24,12 +20,11 @@
 import { useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { getListRecipesQueryKey } from "@workspace/api-client-react";
-import { Archive, ArchiveRestore, AlertTriangle, BarChart2, FlaskConical, Loader2, Pencil, Rocket } from "lucide-react";
+import { Archive, ArchiveRestore, AlertTriangle, FlaskConical, Loader2, Rocket } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ToastAction } from "@/components/ui/toast";
 import { toast } from "@/hooks/use-toast";
-import { archivedLabel, archiveWarnings, draftedLabel, draftMenuQuestion, menuFlagQuestion } from "@/lib/recipe-archive";
-import { RecipeSwatch } from "@/components/recipe-swatch";
+import { archivedLabel, archiveWarnings, draftMenuQuestion, menuFlagQuestion } from "@/lib/recipe-archive";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 
@@ -104,7 +99,7 @@ export function useRecipeArchiveActions() {
       await archive.mutateAsync({ id: recipe.id, clearMenuFlags });
       toast({
         title: `Archived "${recipe.name}"`,
-        description: "Nothing was deleted — find it under Archived to restore it.",
+        description: "Nothing was deleted — tap Show archived on Recipes to restore it.",
         action: <ToastAction altText="Undo" onClick={() => void restoreWithToast(recipe)}>Undo</ToastAction>,
       });
       return true;
@@ -361,174 +356,6 @@ export function RecipeArchiveFooter({ recipe, onArchive, onMoveToDraft }: {
           <Archive className="w-5 h-5" /> Archive recipe
         </button>
       </div>
-    </div>
-  );
-}
-
-export type DraftRecipeRow = {
-  id: number; name: string; category?: string | null; color?: string | null;
-  rrp?: number | string | null; grossMargin?: number | null;
-  draftedAt?: string | null; draftedByName?: string | null;
-};
-
-/** The Drafts view on the Recipes page: big cards, Draft badge, a big
- *  "Put on the menu" for managers and admins. */
-export function DraftRecipesPanel({ recipes, canManage, onOpen, onArchive, onBreakdown }: {
-  recipes: DraftRecipeRow[];
-  canManage: boolean;
-  onOpen: (id: number) => void;
-  onArchive?: (recipe: { id: number; name: string }) => void;
-  onBreakdown?: (id: number) => void;
-}) {
-  const { publish, publishWithToast } = useRecipeArchiveActions();
-
-  if (recipes.length === 0) {
-    return (
-      <div className="text-center py-16 text-muted-foreground rounded-2xl border-2 border-dashed border-border">
-        <FlaskConical className="w-10 h-10 mx-auto mb-3 opacity-30" />
-        <p className="text-lg font-medium">No drafts</p>
-        <p className="text-sm mt-1 px-4">New recipe ideas start here. They're kept out of plans, stock and sales until you put them on the menu.</p>
-      </div>
-    );
-  }
-
-  return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
-      {recipes.map(r => {
-        const busy = publish.isPending && publish.variables === r.id;
-        const rrp = Number(r.rrp) || 0;
-        const margin = r.grossMargin;
-        return (
-          <div key={r.id} className="rounded-2xl border-2 border-amber-300/70 dark:border-amber-700/60 bg-card p-5 flex flex-col gap-3" data-testid="draft-recipe-card">
-            <div className="min-w-0">
-              <p className="text-lg font-semibold leading-tight flex items-center gap-2">
-                {r.color && <RecipeSwatch recipeId={r.id} color={r.color} className="w-3 h-3 rounded-full shrink-0" />}
-                <span className="truncate">{r.name}</span>
-              </p>
-              {r.category && <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mt-1">{r.category}</p>}
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 dark:bg-amber-900/40 px-3 py-1 text-sm font-medium text-amber-900 dark:text-amber-100">
-                <FlaskConical className="w-3.5 h-3.5" /> {draftedLabel(r.draftedAt, r.draftedByName)}
-              </span>
-              {rrp > 0 && (
-                <span className="text-sm text-muted-foreground tabular-nums">
-                  £{rrp.toFixed(2)}{margin != null && Number.isFinite(Number(margin)) ? ` · ${Number(margin).toFixed(1)}% GP` : ""}
-                </span>
-              )}
-            </div>
-            <div className="flex flex-wrap gap-2 mt-auto pt-1">
-              {canManage && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void publishWithToast(r)}
-                  className="w-full min-h-12 rounded-xl bg-primary text-primary-foreground px-4 text-base font-semibold inline-flex items-center justify-center gap-2 hover:bg-primary/90 disabled:opacity-50 transition-colors"
-                >
-                  {busy ? <Loader2 className="w-5 h-5 animate-spin" /> : <Rocket className="w-5 h-5" />}
-                  Put on the menu
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => onOpen(r.id)}
-                className="flex-1 min-h-12 rounded-xl border border-border px-4 text-base font-medium inline-flex items-center justify-center gap-2 hover:bg-secondary/60 transition-colors"
-              >
-                <Pencil className="w-4 h-4" /> Open
-              </button>
-              {onBreakdown && (
-                <button
-                  type="button"
-                  onClick={() => onBreakdown(r.id)}
-                  className="min-h-12 min-w-12 rounded-xl border border-border px-4 text-base font-medium inline-flex items-center justify-center gap-2 hover:bg-secondary/60 transition-colors"
-                  title="Cost breakdown"
-                  aria-label={`Cost breakdown for ${r.name}`}
-                >
-                  <BarChart2 className="w-4 h-4" />
-                </button>
-              )}
-              {canManage && onArchive && (
-                <button
-                  type="button"
-                  onClick={() => onArchive({ id: r.id, name: r.name })}
-                  className="min-h-12 min-w-12 rounded-xl border border-border px-4 text-base font-medium inline-flex items-center justify-center gap-2 hover:bg-secondary/60 transition-colors"
-                  title="Archive (hide, keep everything)"
-                  aria-label={`Archive ${r.name}`}
-                >
-                  <Archive className="w-4 h-4" />
-                </button>
-              )}
-            </div>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-export type ArchivedRecipeRow = {
-  id: number; name: string; category?: string | null; color?: string | null;
-  archivedAt?: string | null; archivedByName?: string | null; isDraft?: boolean;
-};
-
-export function ArchivedRecipesPanel({ recipes, canManage, onOpen }: {
-  recipes: ArchivedRecipeRow[];
-  canManage: boolean;
-  onOpen: (id: number) => void;
-}) {
-  const { restore, restoreWithToast } = useRecipeArchiveActions();
-
-  if (recipes.length === 0) {
-    return (
-      <div className="text-center py-16 text-muted-foreground rounded-2xl border-2 border-dashed border-border">
-        <Archive className="w-10 h-10 mx-auto mb-3 opacity-30" />
-        <p className="text-lg font-medium">Nothing archived</p>
-        <p className="text-sm mt-1">Archive a recipe you no longer make and it moves here, out of the way.</p>
-      </div>
-    );
-  }
-
-  return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
-      {recipes.map(r => {
-        const busy = restore.isPending && restore.variables === r.id;
-        return (
-          <div key={r.id} className="rounded-2xl border-2 border-dashed border-border bg-muted/40 p-5 flex flex-col gap-3" data-testid="archived-recipe-card">
-            <div className="min-w-0 opacity-70">
-              <p className="text-lg font-semibold leading-tight flex items-center gap-2">
-                {r.color && <RecipeSwatch recipeId={r.id} color={r.color} className="w-3 h-3 rounded-full shrink-0 grayscale" />}
-                <span className="truncate">{r.name}</span>
-              </p>
-              {r.category && <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mt-1">{r.category}</p>}
-            </div>
-            <p className="inline-flex items-center gap-1.5 self-start rounded-full bg-secondary px-3 py-1 text-sm text-muted-foreground">
-              <Archive className="w-3.5 h-3.5" /> {archivedLabel(r.archivedAt, r.archivedByName)}
-              {r.isDraft && <span className="font-medium"> · was a draft</span>}
-            </p>
-            <div className="flex gap-2 mt-auto pt-1">
-              {canManage && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void restoreWithToast(r)}
-                  className="flex-1 min-h-12 rounded-xl bg-primary text-primary-foreground px-4 text-base font-semibold inline-flex items-center justify-center gap-2 hover:bg-primary/90 disabled:opacity-50 transition-colors"
-                >
-                  {busy ? <Loader2 className="w-5 h-5 animate-spin" /> : <ArchiveRestore className="w-5 h-5" />}
-                  {r.isDraft ? "Restore to Drafts" : "Restore"}
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => onOpen(r.id)}
-                className="min-h-12 rounded-xl border border-border px-4 text-base font-medium inline-flex items-center justify-center gap-2 hover:bg-secondary/60 transition-colors"
-                title="Open the recipe"
-              >
-                <Pencil className="w-4 h-4" /> Open
-              </button>
-            </div>
-          </div>
-        );
-      })}
     </div>
   );
 }

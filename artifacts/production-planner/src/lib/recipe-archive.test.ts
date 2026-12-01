@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activeRecipes, archivedLabel, archivedRecipeIds, archivedRecipes, archiveWarnings, draftedLabel, draftMenuQuestion, draftMenuTickNotice, draftRecipeIds, draftRecipes, isArchived, isDraftRecipe, menuFlagQuestion, notArchivedRecipes, planDayPhrase, recipeStage, recipeStageCounts } from "./recipe-archive";
+import { activeRecipes, archivedLabel, archivedRecipeIds, archivedRecipes, archiveWarnings, draftedLabel, draftMenuQuestion, draftMenuTickNotice, draftRecipeIds, draftRecipes, isArchived, isDraftRecipe, menuFlagQuestion, notArchivedRecipes, planDayPhrase, recipeStage, recipeStageCounts, recipesInList } from "./recipe-archive";
 
 const list = [
   { id: 1, name: "Philly", archivedAt: null },
@@ -144,5 +144,30 @@ describe("archiveWarnings", () => {
     const both = menuFlagQuestion({ isCoreMenu: true, isCurrentSpecial: true })!;
     expect(both.message).toMatch(/core menu recipe and the current special/);
     expect(both.message).toMatch(/won't replace whatever is the special/);
+  });
+});
+
+// Graeme, 1 Dec 2026: a draft couldn't be found from the search bar or a tag
+// because drafts lived on their own tab. One table now; archived on request.
+describe("recipesInList — one table for drafts and the menu", () => {
+  const list = [
+    { id: 1, isDraft: false, archivedAt: null },
+    { id: 2, isDraft: true, archivedAt: null },
+    { id: 3, isDraft: false, archivedAt: "2026-10-02T10:00:00Z" },
+    { id: 4, isDraft: true, archivedAt: "2026-10-02T10:00:00Z" },
+  ];
+  const ids = (xs: Array<{ id: number }>) => xs.map(x => x.id);
+  it("All shows menu recipes and drafts, never archived by default", () => {
+    expect(ids(recipesInList(list, "all", false))).toEqual([1, 2]);
+  });
+  it("Show archived adds the archived ones (an archived draft counts as archived)", () => {
+    expect(ids(recipesInList(list, "all", true))).toEqual([1, 2, 3, 4]);
+    expect(ids(recipesInList(list, "archived", true))).toEqual([3, 4]);
+    expect(ids(recipesInList(list, "draft", true))).toEqual([2]);
+  });
+  it("the status filter narrows to one stage", () => {
+    expect(ids(recipesInList(list, "draft", false))).toEqual([2]);
+    expect(ids(recipesInList(list, "active", false))).toEqual([1]);
+    expect(ids(recipesInList(list, "archived", false))).toEqual([]);
   });
 });
