@@ -98,7 +98,7 @@ export function factoryAdvice(
 
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
 
-/** The floor never exceeds the day's cap (a no-Dough-Prep day caps at 80). */
+/** The floor never exceeds the day's cap (the DPT daily batches). */
 export function batchRange(cap: number, minBatchesPerDay: number): { floor: number; cap: number } {
   const c = Math.max(0, Math.round(cap));
   return { floor: Math.min(c, Math.max(0, Math.round(minBatchesPerDay))), cap: c };

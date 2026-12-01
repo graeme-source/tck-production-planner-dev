@@ -374,7 +374,7 @@ function ScheduleView({ orderId }: { orderId: number }) {
       {!data.plandayAvailable && (
         <p className="text-xs text-muted-foreground flex items-start gap-1.5">
           <AlertTriangle className="w-3.5 h-3.5 text-amber-500 flex-shrink-0 mt-0.5" />
-          Rota unavailable — every day assumes the safe {data.days[0]?.capacity ?? 80}-batch ceiling (no Dough Prep person). Connect Planday to lift days automatically.
+          Rota unavailable — every day uses the DPT's {data.days[0]?.capacity ?? 110} batches a day.
         </p>
       )}
 
@@ -404,7 +404,6 @@ function ScheduleView({ orderId }: { orderId: number }) {
                     <p>
                       <span className="font-bold text-foreground tabular-nums">{day.capacity}</span> batches
                       {day.doughPrep === true && <span className="text-emerald-600"> · Dough Prep on</span>}
-                      {day.doughPrep === false && <span className="text-amber-600"> · no Dough Prep</span>}
                     </p>
                     <p className="tabular-nums">{day.existingBatches} planned · {day.headroomAfter} spare after</p>
                   </td>

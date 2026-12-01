@@ -15,7 +15,6 @@ import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { format, parseISO } from "date-fns";
 import { Minus, Plus, SlidersHorizontal, Users, Loader2 } from "lucide-react";
-import { cn } from "@/lib/utils";
 import { rotaLine } from "@/lib/plan-batch-total";
 
 export interface ScheduleCapacityData {
@@ -149,10 +148,11 @@ export function PlanTotalBatchesPanel({ planDate, total, onTotalChange, suggeste
           <Users className="w-4 h-4 mt-0.5 flex-shrink-0 text-muted-foreground" />
           <span>
             <span className="text-foreground">{team.onShift}</span>
-            {" · "}
-            <span className={cn("font-semibold", team.doughPrep ? "text-emerald-700 dark:text-emerald-400" : "text-amber-700 dark:text-amber-400")}>
-              {team.doughPrep ?? "No dough prep on shift"}
-            </span>
+            {/* No amber "No dough prep" any more: the sheeter mixes the dough,
+                so it no longer limits the day (Graeme, 1 Dec 2026). */}
+            {team.doughPrep && (
+              <>{" · "}<span className="font-semibold text-emerald-700 dark:text-emerald-400">{team.doughPrep}</span></>
+            )}
           </span>
         </p>
       ) : (

@@ -1818,8 +1818,8 @@ router.post("/chilled-exclusions", async (req, res) => {
 // ── Schedule capacity — the plan date's rota + suggested batch ceiling ─────
 // Imports the Planday schedule for the production day (same source as the
 // morning meeting's Who's On Today) and derives the calzone batch capacity:
-// a Dough Prep person on shift unlocks the full ceiling (the DPT daily batches, #305), no
-// Dough Prep caps the day (default 80). The fried-chicken line (Frying /
+// the DPT daily batches (#305), whoever is on — no Dough Prep no longer caps
+// the day at 80, as the sheeter mixes the dough now (Graeme, 1 Dec 2026). The fried-chicken line (Frying /
 // Breading positions) is irrelevant to calzone production, so those shifts
 // are listed separately and never counted. Absence-type shifts (sick,
 // holiday, leave) don't count as bodies on the floor either.

@@ -3,21 +3,22 @@
  * schedule-capacity and Case Orders' schedule suggestion, so the two can't
  * drift (#305, Jane Miles; approved by Graeme 2026-10-22).
  *
- *  - Dough Prep on the rota (full team): the ceiling IS the DPT "Total Daily
- *    Batches" figure (app_settings.total_daily_batches), which Jane sets
- *    herself on the DPT settings. It used to be a hidden 110.
- *  - No Dough Prep: the existing 80 setting
- *    (capacity_batches_without_dough_prep), or the DPT figure if that is
- *    lower — a short team can never have a higher ceiling than a full one.
+ *  - The ceiling IS the DPT "Total Daily Batches" figure
+ *    (app_settings.total_daily_batches), whoever is on tomorrow's rota.
+ *    Dough mixing is no longer the limit: the mixer has gone and the dough
+ *    sheeter does the mixing, so a day without a Dough Prep person is no
+ *    longer capped at 80 (Graeme, 1 Dec 2026). The old
+ *    capacity_batches_without_dough_prep setting is no longer read.
  *  - DPT not set (0 / blank): falls back to the old full-team setting
  *    (capacity_batches_with_dough_prep, default 110) so nothing collapses
  *    to zero.
+ *
+ * `withoutDoughPrep` stays in the shape so the callers and the screens that
+ * still say who's on dough prep keep working; it now equals the DPT figure.
  */
 export interface BatchCeilingSettings {
   /** app_settings.total_daily_batches — 0 when not set. */
   dptDailyBatches: number;
-  /** capacity_batches_without_dough_prep — default 80. */
-  withoutDoughPrep: number;
   /** capacity_batches_with_dough_prep — only used when DPT isn't set. */
   legacyWithDoughPrep: number;
 }
@@ -30,14 +31,11 @@ export interface BatchCeilings {
 const positive = (n: number): number | null => (Number.isFinite(n) && n > 0 ? Math.round(n) : null);
 
 export function batchCeilings(s: BatchCeilingSettings): BatchCeilings {
-  const dpt = positive(s.dptDailyBatches);
-  const withDoughPrep = dpt ?? positive(s.legacyWithDoughPrep) ?? 110;
-  const without = positive(s.withoutDoughPrep) ?? 80;
-  return { withDoughPrep, withoutDoughPrep: Math.min(without, withDoughPrep) };
+  const dpt = positive(s.dptDailyBatches) ?? positive(s.legacyWithDoughPrep) ?? 110;
+  return { withDoughPrep: dpt, withoutDoughPrep: dpt };
 }
 
-/** The ceiling for one day. */
-export function batchCeilingFor(hasDoughPrep: boolean, s: BatchCeilingSettings): number {
-  const c = batchCeilings(s);
-  return hasDoughPrep ? c.withDoughPrep : c.withoutDoughPrep;
+/** The ceiling for one day — the same with or without a Dough Prep person. */
+export function batchCeilingFor(_hasDoughPrep: boolean, s: BatchCeilingSettings): number {
+  return batchCeilings(s).withDoughPrep;
 }

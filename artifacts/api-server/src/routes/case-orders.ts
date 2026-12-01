@@ -319,8 +319,8 @@ async function resolveCapacity(from: string, to: string): Promise<{
   withoutDough: number;
   doughDates: Set<string> | null;
 }> {
-  // Same rule as Create Plan's schedule-capacity (#305): full team = DPT
-  // daily batches, no Dough Prep = the 80 setting (or DPT if lower).
+  // Same rule as Create Plan's schedule-capacity (#305): the DPT daily
+  // batches, with or without a Dough Prep person (no mixing cap, 1 Dec 2026).
   const { withDoughPrep: withDough, withoutDoughPrep: withoutDough } = await loadBatchCeilings();
   const positionName = (await getSetting("capacity_dough_prep_position_name")) || "Dough Prep";
   let doughDates: Set<string> | null = null;

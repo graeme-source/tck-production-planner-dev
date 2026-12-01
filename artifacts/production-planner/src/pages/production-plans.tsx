@@ -2506,7 +2506,7 @@ function CreatePlanDialog({ open, onClose, onCreated, onOpenExisting, initialDat
     setTotalBatchesOverride(Math.round(rowsBatchTotal(next, totalOpts)));
   };
 
-  // Pre-populate Total Batches from the rota (80 / 110) instead of leaving
+  // Pre-populate Total Batches from the rota cap (the DPT daily batches) instead of leaving
   // the static DPT default: the cap, unless that would land the fridge at the
   // warning level (or over the target while stock keeps building), then the
   // total that lands near the target top — never below the fewest a day.
