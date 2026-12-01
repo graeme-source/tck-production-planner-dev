@@ -26,6 +26,7 @@ import { normaliseMerchant } from "../lib/finance/merchant-normalise";
 import { findOrCreateVendor } from "../lib/finance/vendors";
 import { applyVendorDefaultCategories } from "../lib/finance/vendor-default-category";
 import { vendorForName } from "../lib/finance/vendor-default-category-rules";
+import { deleteWrongFile } from "../lib/finance/invoice-delete";
 import { supplierNameChoices } from "../lib/finance/supplier-names";
 import { sealSecret } from "../lib/finance/secret-box";
 import { runMailboxSync, refreshSuggestions, fetchAttachmentForMessage, fetchEmailPreview, testMailboxLogin } from "../lib/finance/mailbox-sync";
@@ -548,6 +549,19 @@ router.post("/lines/:id/documents", requireFinanceAccess, upload.single("file"),
 // Re-tag a document's kind after the fact (order confirmation vs VAT
 // invoice vs receipt) — the kind drives whether a line still needs chasing.
 const docKindSchema = z.object({ docKind: z.enum(["invoice", "order_confirmation", "receipt", "statement", "other"]) });
+// A wrong file on a transaction: deleted from the transaction and from the
+// invoice library (lib/finance/invoice-delete.ts, Graeme 1 Dec 2026).
+router.post("/documents/:id/delete", requireFinanceAccess, validate(z.object({})), async (req: Request, res: Response) => {
+  try {
+    const r = await deleteWrongFile({ documentId: Number(req.params.id) }, req.session.userId ?? null);
+    if (!r.ok) { res.status(r.status).json({ error: r.error }); return; }
+    res.json(r);
+  } catch (err) {
+    console.error("[finance] document delete error:", err);
+    res.status(500).json({ error: "Couldn't delete it — try again." });
+  }
+});
+
 router.patch("/documents/:id", requireFinanceAccess, validate(docKindSchema), async (req: Request, res: Response) => {
   const id = Number(req.params.id);
   const { docKind } = req.body as z.infer<typeof docKindSchema>;

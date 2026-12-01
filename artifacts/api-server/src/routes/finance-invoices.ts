@@ -10,6 +10,7 @@ import { extractInvoiceFiles, financialYearOfDate, financialYearRange, invoiceMi
 import { storedFileHeaders } from "../lib/finance/posted-rules";
 import { addInvoiceFile, kickInvoiceReader, logFinEvent, pendingInvoiceCount, readInvoiceNow, refreshDuplicate } from "../lib/finance/invoice-store";
 import { attachInvoiceToLines, detachInvoiceFromLine, suggestLinesForInvoice } from "../lib/finance/invoice-attach";
+import { deleteWrongFile } from "../lib/finance/invoice-delete";
 import { goesToInbox, quickAddNote, QUICK_ADD_NOTE_MAX } from "../lib/finance/inbox-rules";
 import { canTagOwnUpload, parseCategoryId } from "../lib/finance/categories";
 import { requireFeature } from "../lib/feature-access";
@@ -540,6 +541,20 @@ router.post("/:id/detach", requireFinanceAccess, validate(z.object({})), async (
   } catch (err) {
     console.error("[finance] invoice detach error:", err);
     res.status(500).json({ error: "Couldn't take it off — try again." });
+  }
+});
+
+// A wrong file uploaded by mistake: off every transaction and out of the
+// library (lib/finance/invoice-delete.ts, Graeme 1 Dec 2026). The page asks
+// first.
+router.post("/:id/delete", requireFinanceAccess, validate(z.object({})), async (req: Request, res: Response) => {
+  try {
+    const r = await deleteWrongFile({ invoiceId: Number(req.params.id) }, req.session.userId ?? null);
+    if (!r.ok) { res.status(r.status).json({ error: r.error }); return; }
+    res.json(r);
+  } catch (err) {
+    console.error("[finance] invoice delete error:", err);
+    res.status(500).json({ error: "Couldn't delete it — try again." });
   }
 });
 

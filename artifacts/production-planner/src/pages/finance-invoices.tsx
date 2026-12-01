@@ -828,6 +828,10 @@ const ACTION_LABELS: Record<string, (d: Record<string, any>) => string> = {
   document_attached_from_email: () => "File attached from the mailbox",
   added_by_hand: () => "Transaction added by hand",
   category_from_supplier: (d) => `Category set from ${d.supplier ? `${d.supplier}'s` : "the supplier's"} default`,
+  invoice_deleted: (d) => `Wrong file deleted${d.fileName ? `: ${d.fileName}` : ""}`,
+  deleted_wrong_file: (d) => `Deleted as the wrong file${d.fileName ? `: ${d.fileName}` : ""}`,
+  invoice_taken_off: () => "Invoice taken off — wrong transaction",
+  taken_off_transaction: () => "Taken off its transaction — wrong transaction",
   supplier_named_from_invoice: (d) => `Supplier name taken from its invoice${d.from ? `: “${d.from}” → “${d.to}”` : `: ${d.to}`}`,
 };
 const FIELD_NAMES: Record<string, string> = {

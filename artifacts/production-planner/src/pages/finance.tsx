@@ -9,6 +9,7 @@ import { DeliveriesPanel } from "@/pages/finance-deliveries";
 import { CategorySelect, categoryName, useFinanceCategories } from "@/components/finance/category-select";
 import { CategoriesEditor } from "@/components/finance/categories-editor";
 import { SupplierNameInput } from "@/components/finance/supplier-name-input";
+import { DeleteWrongFileButton } from "@/components/finance/delete-wrong-file";
 import { BillingPortalChip } from "@/components/finance/billing-portal-chip";
 import { TransactionDateFilter } from "@/components/finance/transaction-date-filter";
 import { ALL_DATES, inTxnRange, txnRangeLabel, type TxnDateRange } from "@/lib/finance-date-filter";
@@ -989,6 +990,13 @@ function MatchedLineCard({ line, vendor, doc, invoice, provenance, details, onDe
         {invoice && (
           <Button variant="ghost" size="sm" className="sm:ml-auto" disabled={busy} onClick={() => detach.mutate()}>Wrong transaction — take it off</Button>
         )}
+        {(doc || invoice) && (
+          <DeleteWrongFileButton
+            className={invoice ? "" : "sm:ml-auto"}
+            target={doc ? { documentId: doc.id } : { invoiceId: invoice!.id }}
+            what={[supplier, amount, doc?.fileName].filter(Boolean).join(" · ")}
+          />
+        )}
       </div>
 
       <ConfirmPostedDialog open={confirmPost} onOpenChange={setConfirmPost}
@@ -1464,6 +1472,7 @@ function DocumentsBlock({ line, docs }: { line: FinLine; docs: FinDocMeta[] }) {
                 Wrong transaction
               </button>
             )}
+            <DeleteWrongFileButton compact target={{ documentId: d.id }} what={d.fileName} />
           </div>
         ))}
       </div>

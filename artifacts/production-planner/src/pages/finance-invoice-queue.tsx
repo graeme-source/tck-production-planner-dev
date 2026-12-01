@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { DeleteWrongFileButton } from "@/components/finance/delete-wrong-file";
 import { SupplierNameButton } from "@/components/finance/supplier-dialog";
 import { ConfirmPostedDialog } from "@/components/finance/confirm-posted";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -172,6 +173,9 @@ export function InboxRow({ entry }: { entry: QueueEntry }) {
         )}
         <Button variant="ghost" size="sm" onClick={() => setEditing((v) => !v)}>Correct details</Button>
         {!isStatement && <Button variant="ghost" size="sm" className="sm:ml-auto" disabled={busy} onClick={() => leave.mutate()}>Remove from Inbox</Button>}
+        <DeleteWrongFileButton target={{ invoiceId: inv.id }}
+          className={isStatement ? "sm:ml-auto" : ""}
+          what={[inv.supplierName, inv.totalAmount ? invoiceMoney(inv.totalAmount, inv.currency) : null, inv.fileName].filter(Boolean).join(" · ")} />
       </div>
 
       <ConfirmPostedDialog open={confirmPost} onOpenChange={setConfirmPost}
