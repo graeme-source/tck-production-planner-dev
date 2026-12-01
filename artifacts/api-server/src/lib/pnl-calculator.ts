@@ -1,6 +1,7 @@
 import { db, recipesTable, recipePackSizeOrOne } from "@workspace/db";
 import { sql } from "drizzle-orm";
-import { inArray } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
+import { isClubSpecialTitle } from "@workspace/barcodes";
 import { computeCosts } from "../routes/recipes";
 import type { ShopifyOrder } from "../services/shopify";
 import { getVariantCosts } from "../services/shopify";
@@ -8,7 +9,7 @@ import { loadEightPackVariantToRecipe, loadProductTitleToRecipe } from "./eight-
 import { EIGHT_PACK_SIZE, isEightPackLine } from "./eight-pack-bags";
 import {
   boxSizeFor, isDigitalLine, isDigitalOnlyOrder, manualUnitCosting, pickVariantCosting, supplyUnitCosting,
-  type CostSource, type VariantCosting, eightPackBagCosting,
+  type CostSource, type VariantCosting, eightPackBagCosting, recipePackCosting,
 } from "./finance/profit-tracker";
 
 // ── Types ───────────────────────────────────────────────────────────────────
@@ -91,7 +92,7 @@ async function loadMappings(): Promise<RecipeMapping[]> {
 
 // ── Recipe cost loading ─────────────────────────────────────────────────────
 
-async function loadRecipeCosts(recipeIds: number[]): Promise<Map<number, RecipeCostInfo>> {
+export async function loadRecipeCosts(recipeIds: number[]): Promise<Map<number, RecipeCostInfo>> {
   if (recipeIds.length === 0) return new Map();
 
   const recipes = await db
@@ -357,8 +358,7 @@ export async function loadVariantCosting(
     const rid = variantToRecipe.get(vid);
     const c = rid != null ? recipeCosts.get(rid) : undefined;
     if (!c) { unmapped.push(vid); continue; }
-    const perPortion = c.servings > 0 ? c.rawMaterialCostPerBatch / c.servings : 0;
-    out.set(vid, { name: c.name, food: perPortion * c.packSize, packaging: c.packagingCost, isPack: true });
+    out.set(vid, recipePackCosting(c));
   }
   // No recipe: a supply linked to the Shopify product (pack cost ÷ units per
   // pack, 25 Nov 2026: the order insert), then a cost set by hand in the app,
@@ -399,7 +399,7 @@ export const EIGHT_PACK_BAG_SETTING_KEY = "eight_pack_bag_ingredient_id";
 
 /** What one big 8-pack bag costs, from the supply the setting points at:
  *  cost per pack ÷ the bags in a pack. 0 when the setting isn't set. */
-async function eightPackBagUnitCost(): Promise<number> {
+export async function eightPackBagUnitCost(): Promise<number> {
   const r = await db.execute<{ cost_per_pack: string | null; pack_weight: string | null }>(sql`
     SELECT i.cost_per_pack, i.pack_weight FROM app_settings s
       JOIN ingredients i ON i.id = NULLIF(s.value, '')::int
@@ -445,10 +445,41 @@ async function loadEightPackBagCosting(
   return out;
 }
 
+/** Club Special lines costed as the current special's recipe — its 2-pack,
+ *  or its 8-pack bag for a bag variant. Empty when nothing is the special. */
+async function loadClubSpecialCosting(
+  items: ReadonlyArray<{ variantId: string; title: string; variantTitle?: string | null }>,
+): Promise<Map<string, VariantCosting>> {
+  const out = new Map<string, VariantCosting>();
+  const lines = items.filter(i => isClubSpecialTitle(i.title));
+  if (lines.length === 0) return out;
+  const [cur] = await db.select({ id: recipesTable.id }).from(recipesTable).where(eq(recipesTable.isCurrentSpecial, true)).limit(1);
+  if (!cur) return out;
+  const c = (await loadRecipeCosts([cur.id])).get(cur.id);
+  if (!c) return out;
+  const needsBag = lines.some(l => isEightPackLine({ variant_title: l.variantTitle ?? null }));
+  const bagCost = needsBag ? await eightPackBagUnitCost() : 0;
+  for (const l of lines) {
+    const isBag = isEightPackLine({ variant_title: l.variantTitle ?? null });
+    const base = isBag
+      ? eightPackBagCosting({ recipeName: c.name, costPerPortion: c.servings > 0 ? c.rawMaterialCostPerBatch / c.servings : 0, portionsPerBag: EIGHT_PACK_SIZE, bagCost, portionsPerPack: c.packSize })
+      : recipePackCosting(c);
+    out.set(l.variantId, { ...base, name: `Calzone Club Special (${base.name})` });
+  }
+  return out;
+}
+
 export async function loadNonRecipeCosting(
   items: ReadonlyArray<{ variantId: string; title: string; variantTitle?: string | null }>,
 ): Promise<Map<string, { costing: VariantCosting; source: CostSource }>> {
   const out = new Map<string, { costing: VariantCosting; source: CostSource }>();
+  if (items.length === 0) return out;
+  // The Calzone Club Special: whatever recipe it delivers now (Graeme,
+  // 1 Dec 2026: "make sure the Calzone Club Special costing is always
+  // whatever it's currently set to"), never a cost typed into Shopify.
+  const special = await loadClubSpecialCosting(items);
+  for (const [vid, costing] of special) out.set(vid, { costing, source: "recipe" });
+  items = items.filter(i => !special.has(i.variantId));
   if (items.length === 0) return out;
   // 8-pack bags first: they ARE recipe items, costed like the 2-packs.
   const bags = await loadEightPackBagCosting(items);

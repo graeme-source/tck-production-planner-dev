@@ -341,3 +341,15 @@ describe("8-pack bag costing (27 Nov 2026 — was Shopify's old cost with labour
     expect(c).toEqual({ name: "Margherita – 8-pack bag", food: 10, packaging: 0.48, isPack: true, packsPerUnit: 4 });
   });
 });
+
+import { recipePackCosting } from "./profit-tracker";
+
+describe("a recipe's pack cost (1 Dec 2026: Club Special and Shopify's cost per item)", () => {
+  it("is the pack's portions at the batch's cost per portion, plus pack packaging", () => {
+    expect(recipePackCosting({ name: "Beef", rawMaterialCostPerBatch: 30, servings: 10, packSize: 2, packagingCost: 0.4 }))
+      .toEqual({ name: "Beef", food: 6, packaging: 0.4, isPack: true });
+  });
+  it("costs no food when the batch has no servings set", () => {
+    expect(recipePackCosting({ name: "X", rawMaterialCostPerBatch: 30, servings: 0, packSize: 2, packagingCost: 0.4 }).food).toBe(0);
+  });
+});

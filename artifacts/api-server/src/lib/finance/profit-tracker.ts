@@ -279,6 +279,17 @@ export interface VariantCosting {
  * eight_pack_bag_ingredient_id setting). It used to fall through to Shopify's
  * old "cost per item", which still had labour in it. Pure — tested.
  */
+/** A recipe's 2-pack (or whatever its pack is), costed: food = the
+ *  portions in a pack at the batch's cost per portion, plus the recipe's
+ *  pack packaging. The same sum Order Analysis has always used for a
+ *  mapped variant; shared with the Club Special and the Shopify cost push. */
+export function recipePackCosting(c: {
+  name: string; rawMaterialCostPerBatch: number; servings: number; packSize: number; packagingCost: number;
+}): VariantCosting {
+  const perPortion = c.servings > 0 ? c.rawMaterialCostPerBatch / c.servings : 0;
+  return { name: c.name, food: perPortion * c.packSize, packaging: c.packagingCost, isPack: true };
+}
+
 export function eightPackBagCosting(o: {
   recipeName: string; costPerPortion: number; portionsPerBag: number; bagCost: number; portionsPerPack: number;
 }): VariantCosting {
