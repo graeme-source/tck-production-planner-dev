@@ -31,6 +31,9 @@ export interface CheckRow {
   problems: Array<{ kind: string; label: string }>;
   cancelDecision: string | null;
   cancelDecidedBy: string | null;
+  labelPrintedAt?: string | null;
+  /** Unused labels: the booking the order went out on instead, if any. */
+  sentOn?: { waybill: string; date: string | null } | null;
 }
 
 export interface CheckReport {
@@ -40,6 +43,8 @@ export interface CheckReport {
   apcReads: number;
   apcUnreachable: number;
   mismatches: CheckRow[];
+  /** Label printed, then the booking cancelled before APC handled anything. */
+  unusedLabels?: CheckRow[];
   oldBookings: CheckRow[];
   lastRun: { ranAt: string; checkedRows: number; apcReads: number; apcUnreachable: number; found: number; oldBookings: number } | null;
   adminOrderBase: string;

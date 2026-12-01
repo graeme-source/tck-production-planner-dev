@@ -371,6 +371,8 @@ export interface UsedConsignmentRow extends LedgerConsignment {
   labelPrintedAt: Date | string | null;
   apcStatus: string | null;
   apcDeadStatus: string | null;
+  /** APC's latest status code (the last scan), when read. */
+  apcStatusCode?: string | null;
 }
 
 export type MismatchKind = "collected-other-day" | "dead-in-apc" | "retired-in-ledger";
@@ -391,6 +393,27 @@ export function consignmentMismatches(row: UsedConsignmentRow): MismatchKind[] {
   const retiredAt = toDate(row.cancelledAt) ?? toDate(row.supersededAt);
   if (pushed && retiredAt && retiredAt.getTime() <= pushed.getTime()) out.push("retired-in-ledger");
   return out;
+}
+
+/** APC codes for a cancelled booking (97 CANCELLED, 151 Parcelly's cancelled
+ *  consignment) — not 149 DISPOSED OF, which means a parcel was handled. */
+const CANCELLED_CODES: ReadonlySet<string> = new Set(["97", "151"]);
+
+/**
+ * A label printed for a booking that never carried the order (Graeme, 1 Dec
+ * 2026, on #138446 and #137271: both were listed as "went out on a cancelled
+ * booking", but each only had a label printed, then the booking cancelled
+ * before APC collected anything). True when this waybill was never sent to
+ * Shopify, its label was printed, and APC's LATEST word on it is the
+ * cancellation itself — no scan after it, so APC never handled a parcel on it.
+ * Anything after the cancel (a hub scan, DISPOSED OF) is #136845's pattern
+ * and stays a real problem.
+ */
+export function isUnusedLabel(row: UsedConsignmentRow): boolean {
+  if (toDate(row.pushedToShopifyAt)) return false;
+  if (!toDate(row.labelPrintedAt)) return false;
+  if (!row.apcDeadStatus) return false;
+  return !!row.apcStatusCode && CANCELLED_CODES.has(String(row.apcStatusCode));
 }
 
 export function mismatchLabel(kind: MismatchKind): string {
