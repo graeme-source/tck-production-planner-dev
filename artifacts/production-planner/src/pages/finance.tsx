@@ -138,6 +138,9 @@ const coversSeveral = (d: FinDocMeta) => (d.coversLines ?? 1) > 1;
 const DOC_KINDS: Array<{ value: string; label: string }> = [
   { value: "invoice", label: "VAT invoice" },
   { value: "order_confirmation", label: "Order confirmation" },
+  // Kept on the transaction as a reminder, never posted: it stays in
+  // Outstanding until the real VAT invoice comes (Graeme, 1 Dec 2026).
+  { value: "proforma", label: "Pro forma invoice" },
   { value: "receipt", label: "Receipt" },
   { value: "statement", label: "Statement" },
   { value: "other", label: "Other" },
@@ -1116,11 +1119,14 @@ function LineRow({
     : STATUS_LABELS[line.status] ?? STATUS_LABELS.open;
   const hasInvoiceDoc = docs.some(d => d.docKind === "invoice");
   const hasConfirmationDoc = docs.some(d => d.docKind === "order_confirmation");
+  const hasProformaDoc = docs.some(d => d.docKind === "proforma");
   const noVat = noVatInstruction(line);
   const status = noVat && line.status !== "done" && line.status !== "not_needed"
     ? { label: noVat.pill, tone: "bg-violet-600 text-white" }
     : (line.status === "matched" || line.status === "identified") && hasInvoiceDoc
     ? { label: "Invoice attached", tone: "bg-emerald-100 text-emerald-900" }
+    : (line.status === "matched" || line.status === "identified") && hasProformaDoc
+      ? { label: "Pro forma — needs VAT invoice", tone: "bg-amber-100 text-amber-900" }
     : (line.status === "matched" || line.status === "identified") && hasConfirmationDoc
       ? { label: "Order confirmation — needs VAT invoice", tone: "bg-sky-100 text-sky-900" }
       : baseStatus;
@@ -1749,6 +1755,9 @@ function EmailAttachments({ matchId, busy, onAttach }: { matchId: number; busy: 
               </Button>
               <Button size="sm" variant="ghost" onClick={() => onAttach(f.index, "order_confirmation")} disabled={busy}>
                 Attach as order confirmation
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => onAttach(f.index, "proforma")} disabled={busy}>
+                Attach as pro forma
               </Button>
             </div>
             {open === f.index && <FilePreview url={url} mime={f.contentType} name={f.filename} />}

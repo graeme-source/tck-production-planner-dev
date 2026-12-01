@@ -1,6 +1,6 @@
 // Where a card transaction sits once documents are on it (Graeme, 19 Nov
 // 2026): only a VAT invoice — the thing that lets us reclaim the VAT — moves
-// it to the Inbox ('matched'). An order confirmation or receipt keeps it in
+// it to the Inbox ('matched'). An order confirmation, pro forma or receipt keeps it in
 // Outstanding ('identified': we know what it was, still chasing the VAT
 // invoice). Pure; the routes apply it after adding or relabelling a document.
 

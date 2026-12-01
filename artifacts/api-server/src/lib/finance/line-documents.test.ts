@@ -21,3 +21,11 @@ describe("statusForDocuments — only a VAT invoice leaves Outstanding", () => {
     expect(statusForDocuments("not_needed", [])).toBeNull();
   });
 });
+
+describe("pro forma invoices (1 Dec 2026)", () => {
+  it("keep the transaction in Outstanding like an order confirmation — never the Inbox", () => {
+    expect(statusForDocuments("open", ["proforma"])).toBe("identified");
+    expect(statusForDocuments("matched", ["proforma"])).toBe("identified");
+    expect(statusForDocuments("identified", ["proforma", "invoice"])).toBe("matched");
+  });
+});

@@ -580,7 +580,7 @@ router.post("/lines/:id/documents", requireFinanceAccess, upload.single("file"),
 
 // Re-tag a document's kind after the fact (order confirmation vs VAT
 // invoice vs receipt) — the kind drives whether a line still needs chasing.
-const docKindSchema = z.object({ docKind: z.enum(["invoice", "order_confirmation", "receipt", "statement", "other"]) });
+const docKindSchema = z.object({ docKind: z.enum(["invoice", "order_confirmation", "proforma", "receipt", "statement", "other"]) });
 // A wrong file on a transaction: deleted from the transaction and from the
 // invoice library (lib/finance/invoice-delete.ts, Graeme 1 Dec 2026).
 router.post("/documents/:id/delete", requireFinanceAccess, validate(z.object({})), async (req: Request, res: Response) => {
@@ -722,7 +722,7 @@ router.post("/matches/:id/confirm", requireFinanceAccess, async (req: Request, r
     // The bookkeeper says what this email IS at attach time (VAT invoice vs
     // order confirmation etc. — Graeme, 2026-09-10); absent a choice, a PDF
     // is assumed to be the invoice and a bare email an order confirmation.
-    const DOC_KINDS = new Set(["invoice", "order_confirmation", "receipt", "statement", "other"]);
+    const DOC_KINDS = new Set(["invoice", "order_confirmation", "proforma", "receipt", "statement", "other"]);
     const requestedKind = typeof req.body?.docKind === "string" && DOC_KINDS.has(req.body.docKind)
       ? req.body.docKind
       : attachment.mime === "application/pdf" ? "invoice" : "order_confirmation";
