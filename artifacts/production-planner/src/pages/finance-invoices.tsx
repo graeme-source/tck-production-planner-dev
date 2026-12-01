@@ -7,6 +7,7 @@
  * March) and month; the same invoice arriving as a different file is set
  * aside as a possible duplicate. Every action is kept with who and when.
  */
+import { SupplierNameButton } from "@/components/finance/supplier-dialog";
 import { useMemo, useRef, useState } from "react";
 import { WhatIsEach, type TagPatch } from "@/components/finance/what-is-each";
 import { InvoiceTransactionFinder } from "@/components/finance/invoice-transaction-finder";
@@ -548,7 +549,9 @@ export function InvoiceList({ invoices, onOpen }: { invoices: Invoice[]; onOpen:
                 {inv.fileMime === "application/pdf" ? <FileText className="h-5 w-5" /> : <ImageIcon className="h-5 w-5" />}
               </div>
               <div className="flex-1 min-w-0">
-                <div className="font-medium">{inv.supplierName ?? <span className="text-muted-foreground italic">Supplier not known yet</span>}</div>
+                <div className="font-medium">{inv.supplierName
+                  ? <SupplierNameButton name={inv.supplierName}>{inv.supplierName}</SupplierNameButton>
+                  : <span className="text-muted-foreground italic">Supplier not known yet</span>}</div>
                 <div className="text-xs text-muted-foreground">
                   {fmtDate(inv.invoiceDate)}{inv.invoiceNumber ? ` · ${inv.invoiceNumber}` : ""}{inv.financialYear ? ` · FY ${inv.financialYear} P${periodNo(inv.invoiceDate!)}` : ""}
                   {inv.source === "transaction"

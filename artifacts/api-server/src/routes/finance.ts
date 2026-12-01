@@ -25,6 +25,7 @@ import { afterCardImport, matchQueuedInvoices } from "../lib/finance/invoice-que
 import { normaliseMerchant } from "../lib/finance/merchant-normalise";
 import { findOrCreateVendor } from "../lib/finance/vendors";
 import { applyVendorDefaultCategories } from "../lib/finance/vendor-default-category";
+import { vendorForName } from "../lib/finance/vendor-default-category-rules";
 import { supplierNameChoices } from "../lib/finance/supplier-names";
 import { sealSecret } from "../lib/finance/secret-box";
 import { runMailboxSync, refreshSuggestions, fetchAttachmentForMessage, fetchEmailPreview, testMailboxLogin } from "../lib/finance/mailbox-sync";
@@ -832,6 +833,44 @@ router.patch("/vendors/:id", requireFinanceAccess, validate(vendorPatchSchema), 
   } catch (err) {
     console.error("[finance] vendor update error:", err);
     res.status(500).json({ error: "Failed to update vendor" });
+  }
+});
+
+/** The supplier record behind an invoice's supplier name — for the supplier
+ *  pop-up on the Inbox and the invoice library, so a supplier's default
+ *  category and billing portal can be changed once its transactions are no
+ *  longer outstanding (Graeme, 1 Dec 2026). Same matching as the default
+ *  category uses (vendorForName). */
+const vendorSummaryCols = {
+  id: finVendorsTable.id, name: finVendorsTable.name,
+  defaultCategoryId: finVendorsTable.defaultCategoryId, portalUrl: finVendorsTable.portalUrl,
+};
+const vendorByNameQuery = z.object({ name: z.string().trim().min(1).max(200) });
+
+router.get("/vendors/by-name", requireFinanceAccess, async (req: Request, res: Response) => {
+  const q = vendorByNameQuery.safeParse(req.query);
+  if (!q.success) { res.status(400).json({ error: "name is required" }); return; }
+  try {
+    const all = await db.select(vendorSummaryCols).from(finVendorsTable);
+    res.json({ vendor: vendorForName(q.data.name, all) });
+  } catch (err) {
+    console.error("[finance] vendor lookup error:", err);
+    res.status(500).json({ error: "Failed to look up the supplier" });
+  }
+});
+
+/** Add a supplier record for an invoice's supplier that has none yet (or
+ *  return the one with the same name). */
+router.post("/vendors", requireFinanceAccess, validate(vendorByNameQuery), async (req: Request, res: Response) => {
+  try {
+    const { name } = req.body as z.infer<typeof vendorByNameQuery>;
+    const id = await findOrCreateVendor(name);
+    if (id == null) { res.status(400).json({ error: "That name can't be a supplier" }); return; }
+    const [vendor] = await db.select(vendorSummaryCols).from(finVendorsTable).where(eq(finVendorsTable.id, id));
+    res.json({ vendor });
+  } catch (err) {
+    console.error("[finance] vendor create error:", err);
+    res.status(500).json({ error: "Failed to add the supplier" });
   }
 });
 

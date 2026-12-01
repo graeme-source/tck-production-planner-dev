@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { SupplierNameButton } from "@/components/finance/supplier-dialog";
 import { ConfirmPostedDialog } from "@/components/finance/confirm-posted";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -128,7 +129,11 @@ export function InboxRow({ entry }: { entry: QueueEntry }) {
           {isStatement && (
             <span className="inline-block mb-1 rounded-full bg-indigo-600 text-white px-2.5 py-0.5 text-xs font-bold uppercase tracking-wide">Statement</span>
           )}
-          <div className="font-semibold break-words">{inv.supplierName ?? inv.fileName}</div>
+          <div className="font-semibold break-words">
+            {inv.supplierName
+              ? <SupplierNameButton name={inv.supplierName}>{inv.supplierName}</SupplierNameButton>
+              : inv.fileName}
+          </div>
           <div className="text-sm text-muted-foreground break-words">
             {inv.invoiceDate ? ukDate(inv.invoiceDate) : "date not read"}
             {inv.invoiceNumber ? ` · No. ${inv.invoiceNumber}` : ""}
