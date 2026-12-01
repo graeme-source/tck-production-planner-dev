@@ -29,10 +29,11 @@ import { sql } from "drizzle-orm";
 import { ensureOrdersFresh, refreshOrdersByIds } from "../orders-cache";
 import { addDaysToDateString, londonDateString } from "../london-time";
 import {
-  getEmployerCostSettings, getPlandayAbsenceAccounts, getPlandayAbsenceRecords, getPlandayPayrollRows,
+  getEmployerCostSettings, getPlandayAbsenceAccounts, getPlandayAbsenceRecords, getPlandayPayrollRows, getPlandayPunchClockShifts,
   getPlandayPositions, getPlandaySections, isPlandayConfigured,
 } from "../../services/planday";
 import { assemblePayroll } from "./report-data";
+import { estimateNote, estimateRows } from "./month-end-estimate";
 import { payPeriodLabel } from "./period";
 import {
   HISTORY_START, LOOKBACK_DAYS, chainHistory, computeDeferredIncome, deferralOrderFromShopify, isFinal,
@@ -187,15 +188,22 @@ export async function loadDeferredIncome(monthEnd: string, opts: LoadOptions = {
 export async function loadMonthEndLabour(monthEnd: string, today = londonDateString()): Promise<MonthEndLabour> {
   if (!isPlandayConfigured()) throw new Error("Planday isn't connected.");
   const w = labourWindow(monthEnd);
-  const [rows, absenceRecords, absenceAccounts, positions, sections, settings] = await Promise.all([
+  // Every shift, not only approved ones (Graeme, 1 Dec 2026): unapproved
+  // shifts take their punch-clock times, or the rota's if nobody punched
+  // (month-end-estimate.ts). Approved ones are as Planday has them.
+  const [allRows, approvedRows, punches, absenceRecords, absenceAccounts, positions, sections, settings] = await Promise.all([
+    getPlandayPayrollRows(w.from, w.to, { approvedOnly: false }),
     getPlandayPayrollRows(w.from, w.to),
+    getPlandayPunchClockShifts(w.from, w.to).catch(() => []),
     getPlandayAbsenceRecords(w.from, w.to),
     getPlandayAbsenceAccounts(),
     getPlandayPositions(),
     getPlandaySections(),
     getEmployerCostSettings().catch(() => null),
   ]);
-  if (rows == null) throw new Error(`Couldn't get payroll from Planday for ${w.from} to ${w.to}.`);
+  if (allRows == null || approvedRows == null) throw new Error(`Couldn't get payroll from Planday for ${w.from} to ${w.to}.`);
+  const estimate = estimateRows(allRows, new Set(approvedRows.map(r => r.id)), punches);
+  const rows = estimate.rows;
   // The payroll report's own rules, run over the 25th → month-end window.
   const data = assemblePayroll({
     period: { from: w.from, to: w.to, label: payPeriodLabel(w.from, w.to) },
@@ -210,7 +218,10 @@ export async function loadMonthEndLabour(monthEnd: string, today = londonDateStr
     positions,
     sections,
   });
-  return summariseMonthEndLabour(monthEnd, data, settings, today);
+  const labour = summariseMonthEndLabour(monthEnd, data, settings, today);
+  // "More shifts may still be approved" no longer applies — they're all in.
+  const note = estimateNote(estimate.counts);
+  return { ...labour, warnings: [...(note ? [note] : []), ...labour.warnings.filter(x => !/isn't over yet/.test(x))] };
 }
 
 // ── One month end, stored once final ─────────────────────────────────────
