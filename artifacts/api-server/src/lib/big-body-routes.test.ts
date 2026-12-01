@@ -25,6 +25,10 @@ describe("BIG_BODY_JSON_ROUTES", () => {
     expect(BIG_BODY_JSON_ROUTES["/api/recipes/:id/shopify-product/nutrition"]).toBe("2mb");
   });
 
+  it("lets photos through to AI Jane's report chat (report #423)", () => {
+    expect(BIG_BODY_JSON_ROUTES["/api/report-chat/live"]).toBe("10mb");
+  });
+
   it("uses absolute /api/ paths (they are matched at app level, before the router)", () => {
     for (const path of Object.keys(BIG_BODY_JSON_ROUTES)) {
       expect(path, `${path} must start with /api/`).toMatch(/^\/api\//);

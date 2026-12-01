@@ -39,7 +39,7 @@ export function RecordIssueModal({ open, onClose, prefill }: {
    *  (also put in the live chat's box), and safety, which skips the live
    *  chat as the "Safety problem?" button does. The person still sends it.
    *  Pass a stable object: it's applied when it changes or the form opens. */
-  prefill?: { area?: Area; text?: string; safety?: boolean };
+  prefill?: { area?: Area; text?: string; safety?: boolean; files?: File[] };
 }) {
   const queryClient = useQueryClient();
   const [area, setArea] = useState<Area | null>(null);
@@ -73,6 +73,8 @@ export function RecordIssueModal({ open, onClose, prefill }: {
     if (prefill.area) setArea(prefill.area);
     if (prefill.text) setDescription(prefill.text);
     if (prefill.safety) { setIsSafety(true); setSkipJane(true); }
+    // Photos already given to AI Jane arrive attached (1 Dec 2026, #423).
+    if (prefill.files?.length) setFiles(prefill.files);
   }, [open, prefill]);
 
   if (!open) return null;
@@ -242,9 +244,12 @@ export function RecordIssueModal({ open, onClose, prefill }: {
           <JaneLiveReportChat
             area={area!}
             initialText={prefill?.text}
+            initialFiles={prefill?.files}
             onSorted={() => { toast({ title: "Glad that's sorted", description: "Nothing's been reported." }); close(); }}
-            onWriteReport={(draft, transcript) => { setDescription(draft); setLiveChat(transcript); }}
-            onSafety={() => { setIsSafety(true); setSkipJane(true); }}
+            // The chat's photos arrive attached: nobody adds them twice, and
+            // each can be removed below like any other (1 Dec 2026, #423).
+            onWriteReport={(draft, transcript, photos) => { setDescription(draft); setLiveChat(transcript); setFiles(photos); }}
+            onSafety={photos => { setIsSafety(true); setSkipJane(true); setFiles(photos); }}
             onOpenPath={path => { close(); navigate(path); }}
           />
         ) : talk ? (

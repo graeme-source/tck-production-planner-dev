@@ -78,7 +78,7 @@ export function janeAddTools(kinds: JaneAddKind[]): Anthropic.Tool[] {
   const where = kinds.map(k => { const d = destinationFor(k); return `- ${k} ("${d.formName}"): ${d.when}`; }).join("\n");
   const tools: Anthropic.Tool[] = [{
     name: OPEN_ADD_FORM,
-    description: `Open one of the app's own Quick actions forms for this person, filled in from what they told you. Nothing is saved: they check it, add photos, and send it themselves. Use it whenever they want to report, record or log something. The forms:\n${where}`,
+    description: `Open one of the app's own Quick actions forms for this person, filled in from what they told you. Nothing is saved: they check it, add photos, and send it themselves (photos they sent you in this chat are already attached when the Report issue form opens, so never ask them to add those again, and never send anyone to the accident / incident form just to attach a photo). Use it whenever they want to report, record or log something. The forms:\n${where}`,
     input_schema: {
       type: "object",
       properties: {

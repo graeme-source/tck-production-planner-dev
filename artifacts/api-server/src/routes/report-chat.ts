@@ -15,6 +15,7 @@ import { userCan } from "../lib/feature-access";
 import { looksLikeAppRequest } from "../lib/improvement-app-request";
 import { nextStep } from "../lib/report-chat";
 import { TALK_THROUGH_FEATURE, TALK_THROUGH_SETTING_KEY, talkThroughOn } from "../lib/report-chat-rules";
+import { LIVE_IMAGE_TYPES, MAX_LIVE_IMAGE_CHARS, MAX_LIVE_IMAGES } from "../lib/report-live-chat-rules";
 import { buildReport, liveTurn } from "../lib/report-live-chat";
 import { loadJaneAccess } from "../lib/ai/jane-data-tools";
 
@@ -86,8 +87,26 @@ router.post("/turn", validate(turnBody), async (req: Request, res: Response) => 
 
 const liveBody = z.object({ area: z.enum(["factory", "system"]), history: liveTurnsSchema });
 
-router.post("/live", validate(liveBody), async (req: Request, res: Response) => {
-  const { area, history } = req.body as z.infer<typeof liveBody>;
+// Photos added in the chat, for Jane to look at (Graeme, 1 Dec 2026, report
+// #423). Shrunk by the app before sending; the body limit for this path is
+// in lib/big-body-routes.ts. The files themselves are uploaded with the
+// report, as before: nothing is stored from here.
+const liveImageSchema = z.object({
+  mediaType: z.enum(LIVE_IMAGE_TYPES),
+  data: z.string().min(1).max(MAX_LIVE_IMAGE_CHARS).regex(/^[A-Za-z0-9+/]+=*$/),
+});
+const liveChatBody = z.object({
+  area: z.enum(["factory", "system"]),
+  history: z.array(z.object({
+    role: z.enum(["user", "assistant"]),
+    text: z.string().trim().min(1).max(4000),
+    images: z.array(liveImageSchema).max(MAX_LIVE_IMAGES).optional(),
+  })).min(1).max(60)
+    .refine(h => h.reduce((n, t) => n + (t.images?.length ?? 0), 0) <= MAX_LIVE_IMAGES, { message: `At most ${MAX_LIVE_IMAGES} photos` }),
+});
+
+router.post("/live", validate(liveChatBody), async (req: Request, res: Response) => {
+  const { area, history } = req.body as z.infer<typeof liveChatBody>;
   if (!isClaudeConfigured() || !(await switchOn())) { res.status(503).json({ error: "Jane isn't available — write the report as normal." }); return; }
   if (history[history.length - 1].role !== "user") { res.status(400).json({ error: "Say something first" }); return; }
   try {
