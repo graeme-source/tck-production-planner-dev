@@ -38,6 +38,7 @@ import { requireManagerOrAdmin } from "../middleware/roles";
 import { shopifyWritesBlocked, ShopifyWritesBlockedError } from "../services/shopify";
 import { draftListingDescription } from "../services/listing-description-writer";
 import { liveShopify } from "../lib/test-box-shopify";
+import { pushRecipeShopifyCosts, recipeShopifyCostTargets } from "../lib/recipe-shopify-cost";
 import { recipeContentLoader } from "../lib/recipe-shopify-content";
 import {
   RunRefused, buildNutritionPlan, buildRecipePlan, listingRecipeData, recipeShopifyStatus, runRecipeCreate, runRecipeNutrition,
@@ -235,6 +236,28 @@ router.post("/:id/shopify-product/nutrition", requireManagerOrAdmin, validate(Nu
   } finally {
     running.delete(id);
   }
+});
+
+// ── Shopify's cost per item, from the recipe (Graeme, 1 Dec 2026) ──────────
+// GET: what each linked listing would be set to, beside Shopify's figure.
+// POST: write them (live app only). lib/recipe-shopify-cost.ts.
+router.get("/:id/shopify-cost", async (req: Request, res: Response) => {
+  const id = recipeId(req, res); if (!id) return;
+  try {
+    const plan = await recipeShopifyCostTargets(id);
+    if (!plan) { res.status(404).json({ error: "Recipe not found" }); return; }
+    res.json(plan);
+  } catch (err) { fail(res, err, "shopify cost"); }
+});
+
+router.post("/:id/shopify-cost", requireManagerOrAdmin, validate(z.object({})), async (req: Request, res: Response) => {
+  const id = recipeId(req, res); if (!id) return;
+  try {
+    const who = await actor(req);
+    const done = await pushRecipeShopifyCosts(id, who.name);
+    if (!done) { res.status(404).json({ error: "Recipe not found" }); return; }
+    res.json(done);
+  } catch (err) { fail(res, err, "shopify cost push"); }
 });
 
 export default router;

@@ -31,6 +31,7 @@ import { RecipeProductionRoutePanel } from "@/components/recipe-production-route
 import { EditorDialog } from "@/components/recipe-editor/editor-dialog";
 import { ShopifyListingFields } from "@/components/recipe-editor/shopify-listing-fields";
 import { CreateShopifyProductCard } from "@/components/recipe-editor/shopify-product-create";
+import { ShopifyCostCard } from "@/components/recipe-editor/shopify-cost-card";
 import { AfterFirstSaveNote, EDITOR_INPUT, EditorField, EditorSection, EditorTick, EditorTotals, NotesField, RecipeEditorShell, useEditorTabs } from "@/components/recipe-editor/editor-shell";
 import { LinesTable } from "@/components/recipe-editor/lines-table";
 import { useEditorIngredients } from "@/components/recipe-editor/use-editor-ingredients";
@@ -1065,6 +1066,8 @@ function EditRecipeDialog({
                   more: <>
               {/* "Create Shopify product" — preview, then a draft in Shopify linked to this recipe */}
               <CreateShopifyProductCard recipeId={id} canEdit={canEditShopify} unsavedChanges={formIsDirty} onLinked={loadShopifyMappings} />
+              {/* Shopify's cost per item from the recipe (1 Dec 2026). */}
+              <ShopifyCostCard recipeId={id} canEdit={canEditShopify} />
               {/* Shopify Inventory Link */}
               <div className="mt-4 border-t border-border pt-4">
                 <div className="flex items-center gap-2 mb-3">
