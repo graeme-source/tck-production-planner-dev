@@ -43,6 +43,7 @@ import {
   Download,
   ExternalLink,
   CheckCircle2,
+  Save,
   Eye,
   ChevronDown,
   ChevronRight,
@@ -1851,22 +1852,62 @@ function PostedToggle({ line }: { line: FinLine }) {
   );
 }
 
+/** The note, and closing the transaction — kept well apart (Graeme, 1 Dec
+ *  2026: the green button beside the note said "Mark done", which reads like
+ *  saving the note but takes the line off Outstanding). The note saves with
+ *  its own Save note button, Enter, or tapping away. Mark done sits on its
+ *  own row at the far side and asks first. Neither touches "Posted". */
 function StatusButtons({ line, hasInvoiceDoc, onStatus }: { line: FinLine; hasInvoiceDoc: boolean; onStatus: (status: string, note?: string | null) => void }) {
   const [note, setNote] = useState(line.statusNote ?? "");
+  const [saveAsked, setSaveAsked] = useState(false);
+  const [confirmDone, setConfirmDone] = useState(false);
   const isClosed = line.status === "done" || line.status === "not_needed";
+  const dirty = note.trim() !== (line.statusNote ?? "").trim();
+  // The last text sent, so tapping Save note (which also blurs the box)
+  // doesn't send the same note twice.
+  const sent = useRef<string | null>(null);
+  const saveNote = () => {
+    if (!dirty || sent.current === note.trim()) return;
+    sent.current = note.trim();
+    setSaveAsked(true);
+    onStatus(line.status, note.trim() || null);
+  };
+  const saveState = dirty ? (saveAsked ? "Saving…" : "Not saved yet") : saveAsked ? "Saved" : "";
   return (
-    <div className="space-y-2 border-t pt-3">
-      <Label className="text-xs">Note (what happened / where things stand)</Label>
-      <div className="flex gap-2 flex-wrap items-center">
-        <Input className="flex-1 min-w-[220px]" value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. posted to factory equipment, invoice attached" />
+    <div className="space-y-3 border-t pt-3">
+      <div className="space-y-2">
+        <Label className="text-xs">Note (what happened / where things stand)</Label>
+        <div className="flex gap-2 flex-wrap items-center">
+          <Input
+            className="flex-1 min-w-[220px]"
+            value={note}
+            onChange={(e) => { setNote(e.target.value); setSaveAsked(false); sent.current = null; }}
+            onBlur={saveNote}
+            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); saveNote(); } }}
+            placeholder="e.g. posted to factory equipment, invoice attached"
+          />
+          <Button size="sm" onClick={saveNote} disabled={!dirty}>
+            <Save className="h-4 w-4 mr-1" /> Save note
+          </Button>
+          <span className="text-xs text-muted-foreground min-w-[5.5rem]" aria-live="polite">{saveState}</span>
+        </div>
+      </div>
+      <div className="flex gap-2 flex-wrap items-center justify-end">
         {!isClosed ? (
           <>
-            <Button size="sm" onClick={() => onStatus("done", note || null)}>
-              <CheckCircle2 className="h-4 w-4 mr-1" /> Mark done
-            </Button>
             {!line.noVatReason && !hasInvoiceDoc && <NoVatControl line={line} />}
-            {note !== (line.statusNote ?? "") && (
-              <Button size="sm" variant="ghost" onClick={() => onStatus(line.status, note || null)}>Save note</Button>
+            {confirmDone ? (
+              <div className="flex items-center gap-2 flex-wrap justify-end rounded-lg border border-amber-300 bg-amber-50 dark:bg-amber-950/30 px-3 py-2">
+                <span className="text-sm">Take this off Outstanding? It isn't marked posted.</span>
+                <Button size="sm" variant="ghost" onClick={() => setConfirmDone(false)}>Cancel</Button>
+                <Button size="sm" variant="outline" onClick={() => { setConfirmDone(false); onStatus("done", note.trim() || null); }}>
+                  <CheckCircle2 className="h-4 w-4 mr-1" /> Yes, mark done
+                </Button>
+              </div>
+            ) : (
+              <Button size="sm" variant="outline" onClick={() => setConfirmDone(true)}>
+                <CheckCircle2 className="h-4 w-4 mr-1" /> Mark done
+              </Button>
             )}
           </>
         ) : (
