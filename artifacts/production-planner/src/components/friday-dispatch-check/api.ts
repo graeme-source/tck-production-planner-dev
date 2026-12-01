@@ -66,6 +66,8 @@ export interface FridayCheck {
   /** False: Zapiet's calendar couldn't be read, so the move-to date used our closure list only. */
   calendarChecked?: boolean;
   source: string;
+  /** Other days the reschedule can move an order to (Graeme, 1 Dec 2026). */
+  deliveryOptions?: Array<{ delivery: string; dispatch: string; label: string }>;
 }
 
 async function json<T>(res: Response): Promise<T> {
@@ -103,10 +105,10 @@ export interface RescheduleResult {
   linkIncluded: boolean; linkError: string | null;
 }
 
-export function useNoSaturdayEmailDraft(orderId: number | null, dispatchDate: string) {
+export function useNoSaturdayEmailDraft(orderId: number | null, dispatchDate: string, newDelivery: string | null = null) {
   return useQuery<EmailDraft>({
-    queryKey: [...FRIDAY_CHECK_KEY, "email", orderId, dispatchDate],
-    queryFn: async () => json(await fetch(`${BASE}/api/fulfilment/friday-check/orders/${orderId}/email?dispatchDate=${dispatchDate}`, { credentials: "include" })),
+    queryKey: [...FRIDAY_CHECK_KEY, "email", orderId, dispatchDate, newDelivery],
+    queryFn: async () => json(await fetch(`${BASE}/api/fulfilment/friday-check/orders/${orderId}/email?dispatchDate=${dispatchDate}${newDelivery ? `&newDelivery=${newDelivery}` : ""}`, { credentials: "include" })),
     enabled: orderId != null,
     staleTime: 0,
     retry: false,
@@ -116,12 +118,12 @@ export function useNoSaturdayEmailDraft(orderId: number | null, dispatchDate: st
 export function useSendNoSaturdayEmail() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (v: { orderId: number; dispatchDate: string; confirmOrderName: string }) =>
+    mutationFn: async (v: { orderId: number; dispatchDate: string; confirmOrderName: string; newDelivery?: string | null }) =>
       json<RescheduleResult>(await fetch(`${BASE}/api/fulfilment/friday-check/orders/${v.orderId}/email`, {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ dispatchDate: v.dispatchDate, confirmOrderName: v.confirmOrderName }),
+        body: JSON.stringify({ dispatchDate: v.dispatchDate, confirmOrderName: v.confirmOrderName, ...(v.newDelivery ? { newDelivery: v.newDelivery } : {}) }),
       })),
     onSettled: () => qc.invalidateQueries({ queryKey: FRIDAY_CHECK_KEY }),
   });

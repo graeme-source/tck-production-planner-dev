@@ -47,3 +47,16 @@ describe("parseZapietDisabled", () => {
     expect(firstDeliveryAfterWeekend("2026-11-14", c)?.delivery).toBe("2026-11-19");
   });
 });
+
+import { openDeliveryDays } from "./next-delivery-after-weekend";
+
+describe("days an order can be moved to (Graeme, 1 Dec 2026)", () => {
+  const cal = { disabledWeekdays: new Set([0, 1]), blockedDates: new Set(["2026-12-09"]), nonDispatchDates: new Set<string>() };
+  it("lists open weekdays with a weekday dispatch, after today, never the weekend or a blackout", () => {
+    const days = openDeliveryDays("2026-12-01", cal).map(d => d.delivery);
+    expect(days.slice(0, 6)).toEqual(["2026-12-03", "2026-12-04", "2026-12-08", "2026-12-10", "2026-12-11", "2026-12-15"]);
+  });
+  it("gives each day its dispatch day", () => {
+    expect(openDeliveryDays("2026-12-01", cal)[2]).toEqual({ delivery: "2026-12-08", dispatch: "2026-12-07" });
+  });
+});

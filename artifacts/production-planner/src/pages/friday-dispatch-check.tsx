@@ -96,9 +96,15 @@ function BigButton({ onClick, disabled, title, icon, label, tone }: {
 
 function OrderCard({ row, check, onEmail }: {
   row: FridayCheckRow; check: FridayCheck;
-  onEmail: (row: FridayCheckRow) => void;
+  onEmail: (row: FridayCheckRow, newDelivery: string | null) => void;
 }) {
   const style = STYLE[row.status as Exclude<FridayStatus, "ok">];
+  // Which day to move it to: next week's first delivery day unless another
+  // is picked (Graeme, 1 Dec 2026).
+  const defaultDay = check.dates.nextWeekDelivery;
+  const [moveTo, setMoveTo] = useState(defaultDay);
+  const options = check.deliveryOptions ?? [];
+  const chosenOther = moveTo !== defaultDay;
   const noPerm = check.canCourier ? undefined : "Needs the \"Fix APC booking problems\" permission";
   return (
     <article className={cn("rounded-3xl border-2 bg-card shadow-sm overflow-hidden flex flex-col", style.ring)}>
@@ -163,10 +169,25 @@ function OrderCard({ row, check, onEmail }: {
               ))}
             </>
           ) : (
-            <BigButton onClick={() => onEmail(row)}
-              disabled={!row.canEmail || !row.nextWeek.possible || !check.canCourier || !!row.done?.movedAt}
-              title={noPerm ?? row.emailNote ?? row.nextWeek.note ?? undefined} icon={<CalendarClock className="w-5 h-5" />}
-              label={`Reschedule to ${shortDay(check.dates.nextWeekDelivery)} & email`} tone="red" />
+            <>
+              {options.length > 0 && (
+                <label className="flex flex-wrap items-center gap-2 text-base">
+                  <span className="font-semibold">Deliver on</span>
+                  <select value={moveTo} onChange={e => setMoveTo(e.target.value)}
+                    disabled={!check.canCourier || !!row.done?.movedAt}
+                    className="min-h-11 px-3 rounded-xl border-2 border-border bg-background text-base font-semibold">
+                    {!options.some(o => o.delivery === defaultDay) && <option value={defaultDay}>{shortDay(defaultDay)}</option>}
+                    {options.map(o => (
+                      <option key={o.delivery} value={o.delivery}>{shortDay(o.delivery)}{o.delivery === defaultDay ? " (next week)" : ""}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <BigButton onClick={() => onEmail(row, chosenOther ? moveTo : null)}
+                disabled={!row.canEmail || (!chosenOther && !row.nextWeek.possible) || !check.canCourier || !!row.done?.movedAt}
+                title={noPerm ?? row.emailNote ?? (chosenOther ? undefined : row.nextWeek.note) ?? undefined} icon={<CalendarClock className="w-5 h-5" />}
+                label={`Reschedule to ${shortDay(moveTo)} & email`} tone="red" />
+            </>
           )}
           {!row.lockedReason && (noPerm || row.emailNote || (!row.nextWeek.possible ? row.nextWeek.note : null)) && (
             <p className="text-sm text-muted-foreground">{noPerm ?? row.emailNote ?? row.nextWeek.note}</p>
@@ -229,8 +250,8 @@ function SafeProductsList({ products, canEdit }: { products: Array<{ recipeId: n
   );
 }
 
-function EmailSheet({ row, dispatchDate, onClose }: { row: FridayCheckRow; dispatchDate: string; onClose: () => void }) {
-  const draft = useNoSaturdayEmailDraft(row.orderId, dispatchDate);
+function EmailSheet({ row, dispatchDate, newDelivery, onClose }: { row: FridayCheckRow; dispatchDate: string; newDelivery: string | null; onClose: () => void }) {
+  const draft = useNoSaturdayEmailDraft(row.orderId, dispatchDate, newDelivery);
   const send = useSendNoSaturdayEmail();
   const d = draft.data;
   return (
@@ -244,7 +265,7 @@ function EmailSheet({ row, dispatchDate, onClose }: { row: FridayCheckRow; dispa
       tone="danger"
       onClose={onClose}
       onConfirm={() => send.mutate(
-        { orderId: row.orderId, dispatchDate, confirmOrderName: row.orderName },
+        { orderId: row.orderId, dispatchDate, confirmOrderName: row.orderName, newDelivery },
         {
           onSuccess: r => {
             if (!r.emailed) toast({ title: `${row.orderName} moved, but the email didn't send`, description: r.emailError ?? "", variant: "destructive" });
@@ -296,7 +317,7 @@ function EmailSheet({ row, dispatchDate, onClose }: { row: FridayCheckRow; dispa
 export default function FridayDispatchCheck({ embedded = false }: { embedded?: boolean } = {}) {
   const [picked, setPicked] = useState<string | null>(null);
   const { data, isLoading, isFetching, error, refetch } = useFridayCheck(picked);
-  const [emailRow, setEmailRow] = useState<FridayCheckRow | null>(null);
+  const [emailRow, setEmailRow] = useState<{ row: FridayCheckRow; newDelivery: string | null } | null>(null);
 
   // The server's answer when it has one; worked out here too, so the date
   // controls still work when the Shopify read failed.
@@ -362,7 +383,7 @@ export default function FridayDispatchCheck({ embedded = false }: { embedded?: b
           {flagged.length > 0 && (
             <div className="grid grid-cols-1 xl:grid-cols-2 2xl:grid-cols-3 gap-4">
               {flagged.map(r => (
-                <OrderCard key={r.orderId} row={r} check={data} onEmail={setEmailRow} />
+                <OrderCard key={r.orderId} row={r} check={data} onEmail={(row, newDelivery) => setEmailRow({ row, newDelivery })} />
               ))}
             </div>
           )}
@@ -425,7 +446,7 @@ export default function FridayDispatchCheck({ embedded = false }: { embedded?: b
       )}
 
       {emailRow && data && (
-        <EmailSheet row={emailRow} dispatchDate={data.dispatchDate} onClose={() => setEmailRow(null)} />
+        <EmailSheet row={emailRow.row} newDelivery={emailRow.newDelivery} dispatchDate={data.dispatchDate} onClose={() => setEmailRow(null)} />
       )}
     </div>
   );

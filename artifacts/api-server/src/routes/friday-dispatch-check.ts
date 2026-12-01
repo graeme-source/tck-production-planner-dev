@@ -37,7 +37,7 @@ import { clearDateLockedProductsCache, loadDateLockedProducts, loadSafeToMovePro
 import { rescheduleLinkFor } from "../lib/cs-agent-links";
 import { supersedeOrderConsignments } from "../lib/apc-consignment-ledger";
 import { londonDayStartUtc } from "../lib/london-time";
-import { firstDeliveryAfterWeekend } from "../lib/next-delivery-after-weekend";
+import { firstDeliveryAfterWeekend, openDeliveryDays } from "../lib/next-delivery-after-weekend";
 import { loadDeliveryCalendar } from "../lib/next-delivery-calendar";
 import { loadPostcodeContext } from "../lib/apc-postcode-context";
 import { lookupPostcodeService, POSTINFO_SOURCE } from "../services/apc-postinfo";
@@ -147,6 +147,8 @@ router.get("/friday-check", requireFulfilmentAccess, validateQuery(checkQuery), 
       refusalDays: REFUSAL_LOOKBACK_DAYS,
       calendarChecked,
       source: POSTINFO_SOURCE,
+      // Other days the reschedule can move an order to (next week's is the default).
+      deliveryOptions: await moveOptions(dates.deliveryDate),
     });
   } catch (err) {
     console.error("[friday-check] failed:", err);
@@ -167,6 +169,12 @@ async function datesFor(dispatchDate: string): Promise<{ dates: ReturnType<typeo
   };
 }
 
+/** Days an order can be moved to (Graeme, 1 Dec 2026), labelled. */
+async function moveOptions(saturday: string): Promise<Array<{ delivery: string; dispatch: string; label: string }>> {
+  const { calendar } = await loadDeliveryCalendar();
+  return openDeliveryDays(londonDateString(), calendar, saturday).map(d => ({ ...d, label: friendlyDate(d.delivery) }));
+}
+
 /** Links stop working at 1:45pm on the new dispatch day. */
 function linkExpiry(dates: ReturnType<typeof fridayDates>): string {
   return new Date(londonDayStartUtc(dates.nextWeekDispatch).getTime() + (13 * 60 + 45) * 60_000).toISOString();
@@ -174,10 +182,19 @@ function linkExpiry(dates: ReturnType<typeof fridayDates>): string {
 
 /** The email for one order, built from Shopify as it is now and the check
  *  re-run for that order — never from what the browser last saw. */
-async function emailPlan(req: Request, res: Response, dispatchDate: string) {
+async function emailPlan(req: Request, res: Response, dispatchDate: string, newDelivery?: string) {
   const orderId = Number(req.params["orderId"]);
   if (!Number.isInteger(orderId) || orderId <= 0) { res.status(400).json({ error: "Invalid order" }); return null; }
-  const { dates } = await datesFor(dispatchDate);
+  const base = await datesFor(dispatchDate);
+  let dates = base.dates;
+  // A different day picked on the card (Graeme, 1 Dec 2026); next week's
+  // first delivery day stays the default.
+  const chosenOther = newDelivery != null && newDelivery !== dates.nextWeekDelivery;
+  if (chosenOther) {
+    const pick = (await moveOptions(dates.deliveryDate)).find(d => d.delivery === newDelivery);
+    if (!pick) { res.status(400).json({ error: `${friendlyDate(newDelivery)} isn't open for deliveries — pick another day.` }); return null; }
+    dates = { ...dates, nextWeekDelivery: pick.delivery, nextWeekDispatch: pick.dispatch };
+  }
   const order = await getOrderForReschedule(orderId);
   if (!order) { res.status(502).json({ error: "Couldn't read that order from Shopify — nothing was sent." }); return null; }
   const tags = order.tags.split(",").map(t => t.trim());
@@ -197,7 +214,7 @@ async function emailPlan(req: Request, res: Response, dispatchDate: string) {
     res.status(409).json({ error: result.status === "ok" ? `${order.name} should get its Saturday delivery — no email needed.` : (result.emailNote ?? "That email isn't offered for this order.") });
     return null;
   }
-  if (!result.nextWeek.possible) {
+  if (!chosenOther && !result.nextWeek.possible) {
     res.status(409).json({ error: `${order.name} can't go on ${friendlyDate(dates.nextWeekDelivery)} either — change it by hand.` });
     return null;
   }
@@ -222,7 +239,8 @@ async function emailPlan(req: Request, res: Response, dispatchDate: string) {
   };
 }
 
-const emailQuery = z.object({ dispatchDate: fridayDate });
+const isoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a delivery day.");
+const emailQuery = z.object({ dispatchDate: fridayDate, newDelivery: isoDay.optional() });
 
 // GET — the exact email, for the confirm step. Sends nothing.
 // "Safe to move" (Graeme, 12 Nov 2026: "the mayo is not an issue. We always
@@ -247,9 +265,9 @@ router.post("/friday-check/date-change-safe", requireCourier, validate(safeSchem
 });
 
 router.get("/friday-check/orders/:orderId/email", requireCourier, validateQuery(emailQuery), async (req: Request, res: Response) => {
-  const { dispatchDate } = res.locals["query"] as z.infer<typeof emailQuery>;
+  const { dispatchDate, newDelivery } = res.locals["query"] as z.infer<typeof emailQuery>;
   try {
-    const plan = await emailPlan(req, res, dispatchDate);
+    const plan = await emailPlan(req, res, dispatchDate, newDelivery);
     if (!plan) return;
     // A real link in the preview (Graeme, 11 Nov 2026), so it can be tried
     // before sending. Making one changes nothing; the send makes its own.
@@ -281,13 +299,15 @@ const sendSchema = z.object({
   /** The order number the person confirmed on screen — must match, so a
    *  stale or mis-tapped confirm can't email the wrong customer. */
   confirmOrderName: z.string().trim().min(1).max(40),
+  /** A day other than next week's default (Graeme, 1 Dec 2026). */
+  newDelivery: isoDay.optional(),
 });
 
 // POST — send it. Only ever from a confirmed button press.
 router.post("/friday-check/orders/:orderId/email", requireCourier, validate(sendSchema), async (req: Request, res: Response) => {
-  const { dispatchDate, confirmOrderName } = req.body as z.infer<typeof sendSchema>;
+  const { dispatchDate, confirmOrderName, newDelivery } = req.body as z.infer<typeof sendSchema>;
   try {
-    const plan = await emailPlan(req, res, dispatchDate);
+    const plan = await emailPlan(req, res, dispatchDate, newDelivery);
     if (!plan) return;
     if (confirmOrderName !== plan.order.name) {
       res.status(409).json({ error: `This is ${plan.order.name}, not ${confirmOrderName} — nothing was sent.` });

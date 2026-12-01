@@ -69,3 +69,26 @@ export function firstDeliveryAfterWeekend(saturday: string, cal: DeliveryCalenda
   }
   return null;
 }
+
+/**
+ * Every day an order could be moved to instead (Graeme, 1 Dec 2026: "the
+ * option to choose a different delivery date ... still default to the
+ * following Tuesday"): open delivery days whose dispatch day is after
+ * `today`, by the same rules as firstDeliveryAfterWeekend, skipping `exclude`
+ * (the Saturday it's coming off).
+ */
+export function openDeliveryDays(today: string, cal: DeliveryCalendar, exclude: string | null = null, searchDays = 28): Array<{ delivery: string; dispatch: string }> {
+  const out: Array<{ delivery: string; dispatch: string }> = [];
+  for (let i = 2; i <= searchDays; i++) {
+    const delivery = addDaysToDateString(today, i);
+    const dispatch = addDaysToDateString(delivery, -1);
+    if (delivery === exclude) continue;
+    const wd = weekday(delivery);
+    const dispatchWd = weekday(dispatch);
+    if (wd === 0 || wd === 6) continue;
+    if (dispatchWd === 0 || dispatchWd === 6) continue;
+    if (!isOpenDeliveryDate(delivery, cal)) continue;
+    out.push({ delivery, dispatch });
+  }
+  return out;
+}
