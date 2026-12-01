@@ -23,6 +23,7 @@ import { declaredParcelWeightKg, isLargeBox } from "../lib/parcel-weight";
 import { APC_NO_SERVICE_TAG, isNoServiceFailure, isDataFixableFailure } from "../lib/apc-failure-tags";
 import { settledOrders } from "../lib/order-age";
 import { dispatchProgressForTag } from "../services/dispatch-progress";
+import { hasSomethingToPack } from "../lib/packable-order";
 import { isDispatchTagged, isCollectionOrder, isLocalDeliveryTag, isPartOfDespatchWave, isCancelledOrder, bulkTagCandidates, packQueueOrders, cancelledOrderMessage } from "../lib/dispatch-tag";
 import { sql } from "drizzle-orm";
 import { resolveRole, requireFulfilmentAccess } from "../lib/fulfilment-access";
@@ -2145,7 +2146,8 @@ async function buildPreflight(tag: string, dispatchDate: Date, chargebackHeld: R
   // blocked so the operator sees why it isn't in the wave; an untagged
   // cancelled order simply isn't part of the day.
   const cancelledTagged = tagged.filter(o => isCancelledOrder(o) && isDispatchTagged(o.tags) && isPartOfDespatchWave(o.tags));
-  const unfulfilled = tagged.filter(o => !isCancelledOrder(o));
+  // Nothing to pack (gift card / Club membership only) = nothing to book.
+  const unfulfilled = tagged.filter(o => !isCancelledOrder(o) && hasSomethingToPack(o));
   // Collections are handled on their own collection day, not by the despatch
   // wave that shares their date tag — so they are neither booked nor chased
   // for approval here. Kept aside rather than dropped: they still get their

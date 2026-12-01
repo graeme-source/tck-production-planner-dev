@@ -2,6 +2,7 @@ import { isProduction, shouldSkipSideEffect, logSkippedSideEffect } from "../lib
 import { retryWaitMs, SHOPIFY_RETRY_BUDGET_MS, withShopifyRetry } from "../lib/shopify-retry";
 import { apcTrackingUrl } from "./apc";
 import { withoutCancelledOrders } from "../lib/dispatch-tag";
+import { hasSomethingToPack, isPackableLine } from "../lib/packable-order";
 // Circular at module level (orders-cache imports shopifyFetchRaw from here)
 // but both sides only touch the other at call time, so ESM resolves it fine.
 import { getCachedOrders, getCachedOrdersLondonDays } from "../lib/orders-cache";
@@ -372,8 +373,7 @@ function toPackableLineItems(order: ShopifyOrder): ShopifyOrder {
   return {
     ...order,
     line_items: order.line_items
-      .filter(li => li.current_quantity == null || li.current_quantity > 0)
-      .filter(li => li.requires_shipping !== false && li.gift_card !== true)
+      .filter(isPackableLine)
       .map(li =>
         li.current_quantity != null && li.current_quantity < li.quantity
           ? { ...li, quantity: li.current_quantity }
@@ -468,8 +468,11 @@ export interface ShopifyProduct {
  * silently missing, and a label already booked for an order cancelled
  * afterwards is shown to the bench as "cancel this label".
  */
+/** Orders to send on this delivery date: cancelled ones and ones with
+ *  nothing to pack (a gift card or Club membership on its own —
+ *  lib/packable-order.ts) left out. */
 export async function getOrdersByTag(tag: string): Promise<ShopifyOrder[]> {
-  return withoutCancelledOrders(await getOrdersByTagIncludingCancelled(tag));
+  return withoutCancelledOrders(await getOrdersByTagIncludingCancelled(tag)).filter(hasSomethingToPack);
 }
 
 /** Every order carrying this tag, cancelled ones included (cancelled_at set).
@@ -891,7 +894,11 @@ export async function getRecentUnfulfilledOrders(daysBack = 30): Promise<Shopify
 
   // status "open" already leaves cancelled orders out; the explicit check is
   // belt and braces for the day-card counts and weights (21 Oct 2026).
-  return withoutCancelledOrders(allOrders.filter(o => o.fulfillment_status !== "fulfilled")).map(toPackableLineItems);
+  // Nothing-to-pack orders (gift card / Club membership only) aren't work
+  // for the bench, so they never sit in "to tag" or "needs an APC label".
+  return withoutCancelledOrders(allOrders.filter(o => o.fulfillment_status !== "fulfilled"))
+    .filter(hasSomethingToPack)
+    .map(toPackableLineItems);
 }
 
 /**
