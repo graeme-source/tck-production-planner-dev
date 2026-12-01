@@ -1,5 +1,5 @@
 // The month-end report on its own — PDF, email, and the automatic send on the
-// 1st (Graeme, 1 Dec 2026). The workings are unchanged (month-end-load.ts);
+// 3rd (Graeme, 1 Dec 2026). The workings are unchanged (month-end-load.ts);
 // this puts them in their own report, separate from the payroll report that
 // left them out on 27 Nov. Sends are logged in payroll_report_sends, so they
 // show in the page's Sent list. Objective I.
@@ -83,7 +83,7 @@ export async function sendMonthEndReport(input: {
   return { ok, error, attached };
 }
 
-// ── Automatic send on the 1st ──────────────────────────────────────────────
+// ── Automatic send on the 3rd ──────────────────────────────────────────────
 
 export async function getMonthEndAutoSend(): Promise<boolean> {
   const r = await db.execute<{ value: string }>(sql`SELECT value FROM app_settings WHERE key = ${AUTO_SEND_KEY}`);

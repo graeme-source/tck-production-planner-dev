@@ -97,9 +97,12 @@ export function PayrollMonthEnd({ monthEnd }: { monthEnd: string }) {
                   {hrs(c.labour.hours)} · {c.labour.people} {c.labour.people === 1 ? "person" : "people"}
                   {c.labour.holidayHours > 0 ? ` · incl. ${gbp(c.labour.holidayPay)} holiday` : ""}
                 </p>
+                {/* The one number is the figure above (Graeme, 1 Dec 2026: "I
+                    was assuming I'd just get one number"). Last month's figure
+                    and the net change are for the accountant, worded plainly. */}
                 <div className="rounded-xl bg-secondary/50 px-3 py-2 text-sm tabular-nums space-y-0.5">
-                  <p className="flex justify-between gap-3"><span>Opening ({s.previous?.labour ? `${day(s.previous.labour.from)} – ${day(s.previous.labour.to)}` : "—"})</span><span>{gbp(s.previous?.labour?.pay)}</span></p>
-                  <p className="flex justify-between gap-3 font-semibold"><span>Movement — add to {c.label}'s wages</span><span>{signed(s.movement.labourPay)}</span></p>
+                  <p className="flex justify-between gap-3 text-muted-foreground"><span>Last month's figure ({s.previous?.labour ? `${day(s.previous.labour.from)} – ${day(s.previous.labour.to)}` : "—"}), already in this payroll</span><span>{gbp(s.previous?.labour?.pay)}</span></p>
+                  <p className="flex justify-between gap-3 text-muted-foreground"><span>Net change to {c.label}'s wages (this figure minus last month's)</span><span>{signed(s.movement.labourPay)}</span></p>
                 </div>
                 {c.labour.employer && (
                   <div className="rounded-xl border-2 border-dashed border-amber-400 px-3 py-2 text-sm">

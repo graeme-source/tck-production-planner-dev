@@ -3444,7 +3444,7 @@ async function startup() {
     // form is signed (Graeme, 2026-09-14).
     const { startRtwScheduler } = await import("./lib/rtw-scheduler");
     startRtwScheduler();
-    // The month-end report emails itself to the accountant on the 1st when
+    // The month-end report emails itself to the accountant on the 3rd when
     // switched on, on Finance → Payroll (Graeme, 2026-12-01).
     const { startMonthEndAutoSendScheduler } = await import("./lib/payroll/month-end-send");
     startMonthEndAutoSendScheduler();

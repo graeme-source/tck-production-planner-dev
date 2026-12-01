@@ -12,16 +12,17 @@ describe("previousMonthEndOf", () => {
 
 describe("monthEndDueNow", () => {
   const never = () => false;
-  it("sends November's on the 1st of December from 8am", () => {
-    expect(monthEndDueNow("2026-12-01", 7, never)).toBeNull();
-    expect(monthEndDueNow("2026-12-01", 8, never)).toBe("2026-11-30");
+  it("sends November's on the 3rd of December from 8am, not before", () => {
+    expect(monthEndDueNow("2026-12-01", 9, never)).toBeNull();
+    expect(monthEndDueNow("2026-12-03", 7, never)).toBeNull();
+    expect(monthEndDueNow("2026-12-03", 8, never)).toBe("2026-11-30");
   });
-  it("keeps trying to the 3rd if it hasn't gone, then stops", () => {
-    expect(monthEndDueNow("2026-12-03", 2, never)).toBe("2026-11-30");
-    expect(monthEndDueNow("2026-12-04", 9, never)).toBeNull();
+  it("keeps trying to the 5th if it hasn't gone, then stops", () => {
+    expect(monthEndDueNow("2026-12-05", 2, never)).toBe("2026-11-30");
+    expect(monthEndDueNow("2026-12-06", 9, never)).toBeNull();
   });
   it("never twice", () => {
-    expect(monthEndDueNow("2026-12-01", 9, (me) => me === "2026-11-30")).toBeNull();
+    expect(monthEndDueNow("2026-12-03", 9, (me) => me === "2026-11-30")).toBeNull();
   });
 });
 

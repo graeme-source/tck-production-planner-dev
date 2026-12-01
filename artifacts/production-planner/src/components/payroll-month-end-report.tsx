@@ -5,7 +5,7 @@
  * month end; it's made and sent separately, about five days after the
  * payroll report, once the month has ended. Labour only (deferred income left
  * out, Graeme 1 Dec 2026): wages for the 25th to the month end, worked this
- * month and paid next pay period. A switch sends it on the 1st by itself.
+ * month and paid next pay period. A switch sends it on the 3rd by itself.
  * API: /api/payroll/month-end. Objective I.
  */
 import { useState } from "react";
@@ -57,29 +57,22 @@ export function PayrollMonthEndPanel({ monthEnd }: { monthEnd: string }) {
 
   return (
     <div id="month-end-report" className="rounded-3xl border-2 border-border bg-card p-4 space-y-4 scroll-mt-4">
-      <div>
-        <h2 className="text-xl font-bold flex items-center gap-2"><CalendarClock className="w-5 h-5 text-primary" />Month-end report — {monthName(monthEnd)}</h2>
-        <p className="text-sm text-muted-foreground">
-          For {monthName(monthEnd)}'s accounts: wages for the 25th to {longDay(monthEnd)} — worked this month, paid in the next pay
-          period. Sent separately from the payroll report, once the month has ended.
-        </p>
-      </div>
+      <h2 className="text-xl font-bold flex items-center gap-2"><CalendarClock className="w-5 h-5 text-primary" />Month-end report — {monthName(monthEnd)}</h2>
 
-      {/* Automatic send on the 1st */}
+      {/* Automatic send on the 3rd */}
       <div className="rounded-2xl bg-secondary/50 px-3 py-2 space-y-1">
         <div className="flex items-center gap-3 flex-wrap">
-          <p className="font-semibold flex-1 min-w-[14rem]">Send it to the accountant on the 1st of each month</p>
+          <p className="font-semibold flex-1 min-w-[14rem]">Send it to the accountant on the 3rd of each month</p>
           <Switch checked={!!a?.on} disabled={!a?.canEdit || setAuto.isPending} onCheckedChange={(on) => setAuto.mutate(on)} aria-label="Send the month-end report automatically" />
           <span className="text-sm font-semibold w-16">{setAuto.isPending ? "Saving…" : a?.on ? "On" : "Off"}</span>
         </div>
-        <p className="text-xs text-muted-foreground">
-          {a?.on
-            ? a.accountantEmail
-              ? <>At 8am on the 1st, last month's report goes to <b>{a.accountantEmail}</b>; if Planday or Shopify can't be read it tries every hour until the 3rd.</>
-              : <span className="text-amber-700 dark:text-amber-300 font-semibold">On, but there's no accountant's email set above — add it and it will go.</span>
-            : "Off — send it by hand below."}
-          {a && !a.canEdit && " Only Graeme can switch this."}
-        </p>
+        {a?.on && (
+          <p className="text-xs text-muted-foreground">
+            {a.accountantEmail
+              ? <>At 8am on the 3rd, last month's report goes to <b>{a.accountantEmail}</b>; if Planday can't be read it tries every hour until the 5th.</>
+              : <span className="text-amber-700 dark:text-amber-300 font-semibold">On, but there's no accountant's email set above — add it and it will go.</span>}
+          </p>
+        )}
       </div>
 
       {!ready ? (
