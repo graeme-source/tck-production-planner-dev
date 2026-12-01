@@ -148,7 +148,9 @@ export function WeekEndStock({ weekStart, knownPacksByDate, ordersReady, couldMa
   const { data, result, isLoading, error } = useWeekEnd(weekStart, knownPacksByDate, ordersReady, couldMakeByDate);
 
   const shell = (children: React.ReactNode) => (
-    <div className="w-full sm:w-auto rounded-xl border-2 border-border bg-secondary/40 p-3 space-y-2">
+    // Full width under the chart, left to right (Graeme, 1 Dec 2026 — in the
+    // Week total column it made the panel far too tall).
+    <div className="w-full rounded-xl border-2 border-border bg-secondary/40 p-3 space-y-2 mt-4">
       <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">End of week · in the fridge</p>
       {children}
     </div>
@@ -171,7 +173,8 @@ export function WeekEndStock({ weekStart, knownPacksByDate, ordersReady, couldMa
     ? `selling ${Math.round(Math.abs(sales.ratio - 1) * 100)}% ${sales.ratio > 1 ? "above" : "below"} normal this week`
     : "selling about as normal this week";
   return shell(
-    <>
+    <div className="flex flex-col md:flex-row md:items-start gap-3 md:gap-6">
+      <div className="md:w-[22rem] md:shrink-0 space-y-2">
       {/* "In the fridge now" is its own number at the top of the Week total
           column (FridgeNow, Graeme 25 Nov 2026), so the column reads in
           order: now → dispatching → making → could make → end of week. */}
@@ -199,16 +202,18 @@ export function WeekEndStock({ weekStart, knownPacksByDate, ordersReady, couldMa
           />
         </div>
       )}
+      </div>
+      <div className="flex-1 min-w-0 space-y-2 md:pt-1">
       {/* If no more orders come in at all (Graeme, 1 Dec 2026), with the
           could-make included too. */}
       {result.ifNothingChanges != null && (
-        <p className="text-xs leading-snug">
+        <p className="text-sm leading-snug">
           <span className="font-semibold">If nothing changes: {formatEndPacks(result.ifNothingChanges, true)}</span>
           <span className="text-muted-foreground"> — no more orders{result.couldMake > 0 ? `, and the ${result.couldMake.toLocaleString("en-GB")} we could make` : ""}</span>
         </p>
       )}
       {result.closedDays.length > 0 && (
-        <p className="text-xs text-muted-foreground leading-snug">
+        <p className="text-sm text-muted-foreground leading-snug">
           No more orders expected for {result.closedDays.map(d => dayName(nextDay(d))).join(", ")} delivery — closed or full on Zapiet.
         </p>
       )}
@@ -216,7 +221,8 @@ export function WeekEndStock({ weekStart, knownPacksByDate, ordersReady, couldMa
         weekdays={data.deliveryWeekdays ?? ["tuesday", "wednesday", "thursday", "friday", "saturday"]}
         placed={Object.fromEntries(data.days.filter(d => d.isDispatchDay).map(d => [format(new Date(`${d.deliveryDate}T12:00:00`), "EEEE").toLowerCase(), { placed: d.ordersPlaced ?? 0, date: d.deliveryDate }]))}
       />
-    </>,
+      </div>
+    </div>,
   );
 }
 
