@@ -132,6 +132,7 @@ export default function PackReport() {
             slide={reportSlide(isAfter3pmLondon() ? `${packDayNameCap(data.today, data.tomorrow)}'s` : "Today's")}
             isPreviewing={false}
             stockMode={stockMode}
+            nextDayPager
           />
         </div>
       )}

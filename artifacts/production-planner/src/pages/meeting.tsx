@@ -35,6 +35,8 @@ import { SortableContext, useSortable, verticalListSortingStrategy, arrayMove } 
 import { CSS } from "@dnd-kit/utilities";
 import { cn } from "@/lib/utils";
 import { plannedPacksNetOfBags } from "@/lib/short-on-pack";
+import { nextDayStock } from "@/lib/pack-next-day";
+import { mergeDefaultOrder } from "@/lib/production-order-default";
 import { packDayName, packDayNameCap } from "@/lib/pack-day";
 import { resetScrollWithin } from "@/lib/scroll";
 import { planSlideProductionTotals, planSlideScope } from "@/lib/meeting-plan-totals";
@@ -2289,7 +2291,7 @@ function SortableProductionRow({ id, disabled, children }: {
  *                  where the fridge actually lands by close of play. */
 export type PackStockMode = "actual" | "predicted";
 
-export function ProductionPlanSlide({ data, slide, isPreviewing, stockMode = "actual", stickyTotals = false, compact = false, mainKitchenOnly = false }: {
+export function ProductionPlanSlide({ data, slide, isPreviewing, stockMode = "actual", stickyTotals = false, compact = false, mainKitchenOnly = false, nextDayPager = false }: {
   data: DashboardData;
   slide: MeetingSlide;
   isPreviewing: boolean;
@@ -2306,6 +2308,11 @@ export function ProductionPlanSlide({ data, slide, isPreviewing, stockMode = "ac
    *  rows, the stock totals and the oversell warning (Graeme, 2026-10-12 —
    *  its team doesn't attend). The Pack Report keeps every line. */
   mainKitchenOnly?: boolean;
+  /** Pack report (Graeme, 2 Dec 2026): arrows over the five stock and
+   *  production columns slide them to the next despatch day — stock left
+   *  tonight, that day's orders, the difference, its packs and batches —
+   *  so tomorrow's shortages show today. */
+  nextDayPager?: boolean;
 }) {
   // In a live meeting the pack is today's; in a preview of tomorrow's
   // meeting it's tomorrow's. Matches the old Short-on-pack behaviour.
@@ -2325,6 +2332,10 @@ export function ProductionPlanSlide({ data, slide, isPreviewing, stockMode = "ac
   // the rest of the afternoon (Graeme, 2026-08-13).
   const tomorrowMode = isPreviewing || showTomorrowPack;
   const effectivePlanDate = tomorrowMode ? data.tomorrow : data.today;
+  // The next-day page (pack report only, and only while the table shows
+  // today — after 3pm it already shows the next pack).
+  const pagerOn = nextDayPager && !tomorrowMode;
+  const [dayPage, setDayPage] = useState<0 | 1>(0);
   const effectivePlan = tomorrowMode ? (data.tomorrowPlan ?? { id: null, items: [] }) : data.todayPlan;
 
   // ── Drag-to-reorder (Graeme, 2026-09-11): the meeting reviews this table,
@@ -2370,7 +2381,26 @@ export function ProductionPlanSlide({ data, slide, isPreviewing, stockMode = "ac
         const body = await res.json().catch(() => null) as { error?: string } | null;
         throw new Error(body?.error ?? `HTTP ${res.status}`);
       }
-      toast({ title: "Production order saved", description: "Every station now follows this order." });
+      // The default order follows too, so new plans start in this order
+      // (Graeme, 2 Dec 2026; lib/production-order-default.ts). The plan's
+      // own order is already saved whatever happens here.
+      const defaultSaved = await (async () => {
+        try {
+          const cur = await fetch(`${BASE}/api/app-settings/production_order_recipe_ids`, { credentials: "include" });
+          const body = cur.ok ? await cur.json().catch(() => null) as { value?: string } | null : null;
+          let current: number[] = [];
+          try { const v = JSON.parse(body?.value ?? "[]"); if (Array.isArray(v)) current = v.filter((x): x is number => typeof x === "number"); } catch { /* none yet */ }
+          const merged = mergeDefaultOrder(current, items.map(it => it.recipeId));
+          const put = await fetch(`${BASE}/api/app-settings/production_order_recipe_ids`, {
+            method: "PUT", credentials: "include", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ value: JSON.stringify(merged) }),
+          });
+          return put.ok;
+        } catch { return false; }
+      })();
+      toast(defaultSaved
+        ? { title: "Production order saved", description: "Every station follows it now, and new plans will start in this order." }
+        : { title: "Production order saved for today", description: "Every station follows it now. The default order for new plans wasn't changed (managers only)." });
     } catch (err) {
       setOrderOverride(null);
       toast({ title: "Reorder failed", description: err instanceof Error ? err.message : "Could not save the new order.", variant: "destructive" });
@@ -2415,6 +2445,18 @@ export function ProductionPlanSlide({ data, slide, isPreviewing, stockMode = "ac
     },
     staleTime: 60_000,
   });
+  // The next despatch day's orders (same endpoint and cache key the 3pm flip uses).
+  const { data: nextCalc, isLoading: nextLoading } = useQuery<{ recipes: CalcRecipeRow[]; dispatchDates: string[]; deliveryDates: string[] }>({
+    queryKey: ["production-plan-calc", data.tomorrow],
+    enabled: pagerOn && dayPage === 1,
+    queryFn: async () => {
+      const res = await fetch(`${BASE}/api/production-plans/calculate?planDate=${data.tomorrow}`, { credentials: "include" });
+      if (!res.ok) throw new Error("Failed");
+      return res.json();
+    },
+    staleTime: 60_000,
+  });
+  const nextPage = pagerOn && dayPage === 1 && !!nextCalc;
 
   // Predicted build-start time per recipe from the day-schedule engine (the
   // same numbers the mixing station shows). Mac cheese runs on its own station
@@ -2560,7 +2602,52 @@ export function ProductionPlanSlide({ data, slide, isPreviewing, stockMode = "ac
     .filter(r => r.stock !== null && (r.stock.have > 0 || r.stock.need > 0))
     .sort((a, b) => (a.stock!.surplus) - (b.stock!.surplus));
 
-  const rows = [...plannedRows, ...notPlanned];
+  const todayRows = [...plannedRows, ...notPlanned];
+
+  // The next-day page: the same rows (today's production order), the five
+  // columns a day on (lib/pack-next-day.ts), plus anything on the next day's
+  // plan that isn't already listed.
+  const rows: ProductionPlanRow[] = (() => {
+    if (!nextPage || !nextCalc) return todayRows;
+    const nextItems = planSlideScope(data.tomorrowPlan?.items ?? [], [], mainKitchenOnly).items;
+    const nextCalcById = new Map(planSlideScope([], nextCalc.recipes, mainKitchenOnly).calcRecipes.map(r => [r.recipeId, r]));
+    const nextItemByRecipe = new Map(nextItems.map(it => [it.recipeId, it]));
+    const nextPacks = (it: (typeof nextItems)[number]): number => {
+      const cr = nextCalcById.get(it.recipeId) ?? calcRowById.get(it.recipeId);
+      const isMac = it.recipeCategory === "Macaroni Cheese";
+      const ppb = cr?.packsPerBatch ?? (isMac ? 1 : null);
+      return ppb == null ? 0 : plannedPacksNetOfBags(it.batchesTarget, ppb, cr?.packSize, it.eightPackBagCount);
+    };
+    const shift = (r: ProductionPlanRow): ProductionPlanRow => {
+      const today = calcRowById.get(r.recipeId);
+      const next = nextCalcById.get(r.recipeId);
+      const it = nextItemByRecipe.get(r.recipeId);
+      const isMac = (it?.recipeCategory ?? r.category) === "Macaroni Cheese";
+      const stock = today ? nextDayStock({
+        stockNow: today.shopifyStock ?? today.fridgeStock,
+        stillToWrapToday: today.remainingWrappingPacksToday ?? 0,
+        leftToDispatchToday: today.dispatch2RemainingQty ?? today.dispatch2Qty,
+        nextDispatch: next ? (next.dispatch2RemainingQty ?? next.dispatch2Qty) : 0,
+        nextPlannedPacks: it ? nextPacks(it) : 0,
+      }) : null;
+      return {
+        ...r,
+        target: it ? it.batchesTarget : null,
+        packs: it ? nextPacks(it) : null,
+        bags: it?.eightPackBagCount ?? 0,
+        unit: isMac ? "packs" : "batches",
+        stock,
+      };
+    };
+    const listed = new Set(todayRows.map(r => r.recipeId));
+    const extra: ProductionPlanRow[] = nextItems
+      .filter(it => !listed.has(it.recipeId))
+      .map(it => shift({
+        recipeId: it.recipeId, recipeName: it.recipeName, color: it.recipeColor, category: it.recipeCategory,
+        itemId: null, locked: false, seq: null, target: null, packs: null, bags: 0, unit: "batches", stock: null,
+      }));
+    return [...todayRows.map(shift), ...extra];
+  })();
 
   // Column totals. Production keeps calzone batches and mac packs as
   // separate numbers — packs never count as batches. Stock columns
@@ -2588,8 +2675,12 @@ export function ProductionPlanSlide({ data, slide, isPreviewing, stockMode = "ac
   // 2026-08-21: "left to dispatch tomorrow · 0" on a Friday afternoon read
   // like a real, empty Saturday dispatch).
   const nextPackDay = packDayName(data.today, data.tomorrow);
-  const packDayLabel = tomorrowMode ? `${nextPackDay}'s` : "today's";
+  const packDayLabel = tomorrowMode || nextPage ? `${nextPackDay}'s` : "today's";
   const dayCap = tomorrowMode ? `${packDayNameCap(data.today, data.tomorrow)}'s` : "Today's";
+  // The five right-hand columns' day: the next despatch day on the next-day page.
+  const colDayCap = nextPage ? `${packDayNameCap(data.today, data.tomorrow)}'s` : dayCap;
+  const nextDispatchLabel = fmtDay(nextCalc?.dispatchDates?.[1]);
+  const nextDeliveryLabel = fmtDay(nextCalc?.deliveryDates?.[1]);
   // minmax on the recipe column: without it the 1fr track collapses to zero
   // on an iPad in portrait and the names vanish before anything truncates.
   // Compact (meeting) keeps a wider # column: the sequence number and the
@@ -2643,11 +2734,51 @@ export function ProductionPlanSlide({ data, slide, isPreviewing, stockMode = "ac
       ) : (
         <div className="glass-panel rounded-2xl overflow-hidden overflow-x-auto">
          <div className="min-w-[44rem]">
+          {/* Day pager over the five stock + production columns (Graeme,
+              2 Dec 2026): ‹ today · next despatch day › */}
+          {pagerOn && (
+            <div className={cn("grid gap-1.5 items-center border-b border-border/60", compact ? "px-4 py-1.5" : "px-5 py-2", cols)}>
+              <span className="col-span-3" />
+              <div className="col-span-5 flex items-center justify-center gap-2">
+                <button
+                  type="button" onClick={() => setDayPage(0)} disabled={dayPage === 0}
+                  aria-label="Back to today"
+                  className="p-1.5 rounded-lg border border-border hover:bg-secondary disabled:opacity-30"
+                >
+                  <ChevronLeft className="w-5 h-5" />
+                </button>
+                <div className="flex items-center gap-1 rounded-lg bg-secondary/50 p-0.5" role="group" aria-label="Which day">
+                  {([0, 1] as const).map(p => (
+                    <button
+                      key={p} type="button" onClick={() => setDayPage(p)} aria-pressed={dayPage === p}
+                      className={cn("px-3 py-1 rounded-md text-sm font-semibold", dayPage === p ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground")}
+                    >
+                      {p === 0 ? "Today" : packDayNameCap(data.today, data.tomorrow)}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button" onClick={() => setDayPage(1)} disabled={dayPage === 1}
+                  aria-label={`On to ${nextPackDay}`}
+                  className="p-1.5 rounded-lg border border-border hover:bg-secondary disabled:opacity-30"
+                >
+                  <ChevronRight className="w-5 h-5" />
+                </button>
+                {dayPage === 1 && nextLoading && <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />}
+              </div>
+            </div>
+          )}
           {/* Header */}
           <div className={cn("grid gap-1.5 bg-secondary/30 leading-snug font-bold text-muted-foreground items-start", compact ? "px-4 py-2 text-sm" : "px-5 py-3 text-base", cols)}>
             <span>#</span>
             <span>Start</span>
             <span>Recipe</span>
+            {nextPage ? (
+              <span className="text-center">
+                In stock {nextPackDay} morning
+                <HeaderInfo>What will be in the fridge when {nextPackDay}'s despatch starts: the fridge now + what wrapping still has to push in today − everything left to dispatch today. A negative is today's shortfall carried over — those orders still have to go.</HeaderInfo>
+              </span>
+            ) : (
             <span className="text-center">
               {stockMode === "predicted" ? "Fridge + still to wrap" : "What's in stock"}
               <HeaderInfo>
@@ -2656,21 +2787,29 @@ export function ProductionPlanSlide({ data, slide, isPreviewing, stockMode = "ac
                   : "What's counted in the fridge right now — we pack from this before making anything new."}
               </HeaderInfo>
             </span>
+            )}
+            {nextPage ? (
+              <span className="text-center">
+                Left to dispatch {nextPackDay}
+                <HeaderInfo>{nextPackDay}'s orders so far: dispatch {nextDispatchLabel} · delivery {nextDeliveryLabel}. More will come in before its cut-off.</HeaderInfo>
+              </span>
+            ) : (
             <span className="text-center">
               Left to dispatch {showTomorrowPack ? nextPackDay : "today"}
               <HeaderInfo>Orders still to be fulfilled for this pack: dispatch {dispatchLabel} · delivery {deliveryLabel}. Orders already packed drop off this count — they've also left the stock column — so the numbers stay honest all day. Before packing starts this is the full dispatch.</HeaderInfo>
             </span>
+            )}
             <span className="text-center">
-              {stockMode === "predicted" ? "Predicted end of day" : "The difference"}
-              {stockMode === "predicted" && (
+              {stockMode === "predicted" && !nextPage ? "Predicted end of day" : "The difference"}
+              {stockMode === "predicted" && !nextPage && (
                 <HeaderInfo>Where each recipe lands at close of play, with everything wrapped in and every remaining order out: fridge + still to wrap − left to dispatch. Negative means today's orders oversell what we'll have.</HeaderInfo>
               )}
             </span>
             <span className={cn("text-center self-stretch border-l-[3px] border-border pl-3 bg-secondary/40", compact ? "-my-2 py-2" : "-my-3 py-3")}>
-              {dayCap} packs
-              <HeaderInfo>{dayCap} production in 2-packs — batches × packs per batch, minus any packs going into 8-pack bags. Compare it straight against The difference: red means even this production won't cover what's left to dispatch, amber means it only just does (10 or fewer spare).</HeaderInfo>
+              {colDayCap} packs
+              <HeaderInfo>{colDayCap} production in 2-packs — batches × packs per batch, minus any packs going into 8-pack bags. Compare it straight against The difference: red means even this production won't cover what's left to dispatch, amber means it only just does (10 or fewer spare).</HeaderInfo>
             </span>
-            <span className={cn("text-center self-stretch bg-secondary/40", compact ? "-my-2 py-2" : "-my-3 py-3")}>{dayCap} batches</span>
+            <span className={cn("text-center self-stretch bg-secondary/40", compact ? "-my-2 py-2" : "-my-3 py-3")}>{colDayCap} batches</span>
           </div>
           <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleRowDragEnd}>
           <SortableContext items={plannedRows.filter(r => r.itemId != null).map(r => r.itemId as number)} strategy={verticalListSortingStrategy}>
@@ -2695,7 +2834,7 @@ export function ProductionPlanSlide({ data, slide, isPreviewing, stockMode = "ac
               <div>
                 {firstUnplanned && (
                   <div className="px-5 py-1.5 bg-secondary/40 text-[11px] uppercase tracking-wide text-muted-foreground font-semibold border-t border-border/50">
-                    In the fridge, but not on {packDayLabel} plan
+                    {nextPage ? "Not on today's plan" : <>In the fridge, but not on {packDayLabel} plan</>}
                   </div>
                 )}
                 <div
