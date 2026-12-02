@@ -4,7 +4,8 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 // every token use re-checks it. No database here — the store is mocked.
 const store = vi.hoisted(() => ({
   users: new Map<number, { email: string | null; active: boolean }>(),
-  tokens: new Map<string, { kind: "access" | "refresh"; clientId: string; userId: number; scopes: string[]; resource: string | null; expiresAt: Date }>(),
+  tokens: new Map<string, { kind: "access" | "refresh"; clientId: string; userId: number; scopes: string[]; resource: string | null; expiresAt: Date; grantExpiresAt?: Date }>(),
+  issued: [] as Array<{ grantExpiresAt: Date }>,
   codes: new Map<string, { clientId: string; userId: number; codeChallenge: string; redirectUri: string; scopes: string[]; resource: string | null }>(),
   used: new Set<string>(),
   revoked: [] as string[],
@@ -16,7 +17,7 @@ vi.mock("./oauth-store", () => ({
   findToken: async (raw: string) => store.tokens.get(raw) ?? null,
   findCode: async (clientId: string, code: string) => { const c = store.codes.get(code); return c && c.clientId === clientId ? c : null; },
   useCode: async (code: string) => { if (store.used.has(code)) return false; store.used.add(code); return true; },
-  issueTokens: async () => ({ access: "new-access", refresh: "new-refresh", expiresIn: 3600 }),
+  issueTokens: async (a: { grantExpiresAt: Date }) => { store.issued.push(a); return { access: "new-access", refresh: "new-refresh", expiresIn: 3600 }; },
   revokeToken: async (raw: string) => { store.revoked.push(raw); },
   createRequest: async () => "req-1",
   getClient: async () => undefined,
@@ -34,7 +35,7 @@ const provider = new PlannerOAuthProvider();
 const hour = () => new Date(Date.now() + 3600_000);
 
 beforeEach(() => {
-  store.users.clear(); store.tokens.clear(); store.codes.clear(); store.used.clear(); store.revoked.length = 0; store.saved.length = 0;
+  store.users.clear(); store.tokens.clear(); store.codes.clear(); store.used.clear(); store.revoked.length = 0; store.saved.length = 0; store.issued.length = 0;
   store.users.set(FOUNDER, { email: FOUNDER_EMAIL, active: true });
   store.users.set(MANAGER, { email: "manager@example.com", active: true });
   store.users.set(LEFT, { email: FOUNDER_EMAIL, active: false });
@@ -84,5 +85,20 @@ describe("only the founder's account", () => {
     await expect(provider.clientsStore.registerClient!({ redirect_uris: ["https://evil.example/cb"] } as never)).rejects.toThrow(/redirect_uris/);
     await provider.clientsStore.registerClient!({ client_id: "c2", redirect_uris: ["https://claude.ai/api/mcp/auth_callback"] } as never);
     expect(store.saved).toHaveLength(1);
+  });
+});
+
+// Graeme, 2 Dec 2026: approve again every 30 days, however often it's used.
+describe("the 30-day approval", () => {
+  it("Allow starts 30 days; a refresh keeps the same end, never extends it", async () => {
+    store.codes.set("code-30", { clientId: "claude-1", userId: FOUNDER, codeChallenge: "x", redirectUri: "https://claude.ai/api/mcp/auth_callback", scopes: ["planner:read"], resource: null });
+    await provider.exchangeAuthorizationCode(client, "code-30");
+    const days = (store.issued[0]!.grantExpiresAt.getTime() - Date.now()) / 86_400_000;
+    expect(days).toBeGreaterThan(29.99);
+    expect(days).toBeLessThanOrEqual(30);
+    const end = new Date(Date.now() + 5 * 86_400_000);
+    store.tokens.set("r-5", { kind: "refresh", clientId: "claude-1", userId: FOUNDER, scopes: ["planner:read"], resource: null, expiresAt: end, grantExpiresAt: end });
+    await provider.exchangeRefreshToken(client, "r-5");
+    expect(store.issued[1]!.grantExpiresAt).toEqual(end);
   });
 });

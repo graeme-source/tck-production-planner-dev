@@ -18,6 +18,14 @@ export const REQUEST_TTL_S = 15 * 60;
 export const ACCESS_TTL_S = 60 * 60;
 export const REFRESH_TTL_S = 30 * 24 * 60 * 60;
 export const MCP_SCOPE = "planner:read";
+/** An approval (pressing Allow) lasts this long, however often it's used —
+ *  then Claude must ask again (Graeme, 2 Dec 2026). */
+export const GRANT_DAYS = 30;
+
+/** A token's expiry: its own life, but never past the end of its approval. */
+export function cappedExpiry(ttlSeconds: number, grantExpiresAt: Date, now = Date.now()): Date {
+  return new Date(Math.min(now + ttlSeconds * 1000, grantExpiresAt.getTime()));
+}
 
 export function newSecret(): string {
   return randomBytes(32).toString("base64url");

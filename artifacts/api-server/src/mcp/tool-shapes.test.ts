@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { assertNoSecrets, balanceHeadline, balanceSheetLines, groupDays, monthEnd, monthsBetween, pnlRows, secretValues, type BucketTotals, type DayFigures } from "./tool-shapes";
-import { consentCsp, isAllowedRedirect, hashSecret, newSecret, redirectWith } from "./oauth-rules";
+import { cappedExpiry, consentCsp, isAllowedRedirect, hashSecret, newSecret, redirectWith } from "./oauth-rules";
 
 // Graeme, 2 Dec 2026: the read-only MCP connector for Claude.
 describe("month ranges", () => {
@@ -117,5 +117,14 @@ describe("balance sheet headline in the UK layout", () => {
       { name: "Capital and Reserves", depth: 0, amount: 186788.45 },
     ]);
     expect(h).toMatchObject({ fixed_assets: 252783.41, cash_at_bank: -67317.01, net_current_assets: -36046.96, creditors_within_one_year: 87853.54, total_net_assets: 186788.45, capital_and_reserves: 186788.45 });
+  });
+});
+
+describe("tokens never outlive their approval", () => {
+  it("an access or refresh token stops at the approval's end", () => {
+    const now = Date.parse("2026-12-02T08:00:00Z");
+    const grantEnd = new Date(now + 20 * 60_000);
+    expect(cappedExpiry(3600, grantEnd, now)).toEqual(grantEnd); // 1 h token, 20 min of approval left
+    expect(cappedExpiry(600, grantEnd, now)).toEqual(new Date(now + 600_000));
   });
 });

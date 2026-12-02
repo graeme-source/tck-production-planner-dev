@@ -5,7 +5,7 @@
 import { db } from "@workspace/db";
 import { sql } from "drizzle-orm";
 import type { OAuthClientInformationFull } from "@modelcontextprotocol/sdk/shared/auth.js";
-import { hashSecret, inSeconds, newSecret, ACCESS_TTL_S, CODE_TTL_S, REFRESH_TTL_S, REQUEST_TTL_S } from "./oauth-rules";
+import { cappedExpiry, hashSecret, inSeconds, newSecret, ACCESS_TTL_S, CODE_TTL_S, REFRESH_TTL_S, REQUEST_TTL_S } from "./oauth-rules";
 
 // ── Clients ────────────────────────────────────────────────────────────────
 
@@ -93,28 +93,36 @@ export async function useCode(code: string): Promise<boolean> {
 
 // ── Tokens ─────────────────────────────────────────────────────────────────
 
-export interface TokenRow { kind: "access" | "refresh"; clientId: string; userId: number; scopes: string[]; resource: string | null; expiresAt: Date }
+export interface TokenRow { kind: "access" | "refresh"; clientId: string; userId: number; scopes: string[]; resource: string | null; expiresAt: Date; grantExpiresAt: Date }
 
-export async function issueTokens(args: { clientId: string; userId: number; scopes: string[]; resource: string | null }) {
+/** New access + refresh tokens, neither outliving the approval they come from. */
+export async function issueTokens(args: { clientId: string; userId: number; scopes: string[]; resource: string | null; grantExpiresAt: Date }) {
   const access = newSecret();
   const refresh = newSecret();
   const scopes = `{${args.scopes.map(s => `"${s.replace(/"/g, "")}"`).join(",")}}`;
+  const accessEnd = cappedExpiry(ACCESS_TTL_S, args.grantExpiresAt);
+  const refreshEnd = cappedExpiry(REFRESH_TTL_S, args.grantExpiresAt);
+  const grant = args.grantExpiresAt.toISOString();
   await db.execute(sql`
-    INSERT INTO mcp_oauth_tokens (token_hash, kind, client_id, user_id, scopes, resource, expires_at) VALUES
-      (${hashSecret(access)}, 'access', ${args.clientId}, ${args.userId}, ${scopes}::text[], ${args.resource}, ${inSeconds(ACCESS_TTL_S).toISOString()}),
-      (${hashSecret(refresh)}, 'refresh', ${args.clientId}, ${args.userId}, ${scopes}::text[], ${args.resource}, ${inSeconds(REFRESH_TTL_S).toISOString()})
+    INSERT INTO mcp_oauth_tokens (token_hash, kind, client_id, user_id, scopes, resource, expires_at, grant_expires_at) VALUES
+      (${hashSecret(access)}, 'access', ${args.clientId}, ${args.userId}, ${scopes}::text[], ${args.resource}, ${accessEnd.toISOString()}, ${grant}),
+      (${hashSecret(refresh)}, 'refresh', ${args.clientId}, ${args.userId}, ${scopes}::text[], ${args.resource}, ${refreshEnd.toISOString()}, ${grant})
   `);
-  return { access, refresh, expiresIn: ACCESS_TTL_S };
+  return { access, refresh, expiresIn: Math.max(1, Math.round((accessEnd.getTime() - Date.now()) / 1000)) };
 }
 
 /** A live (unrevoked, unexpired) token. */
 export async function findToken(raw: string): Promise<TokenRow | null> {
-  const r = await db.execute<{ kind: "access" | "refresh"; client_id: string; user_id: number; scopes: string[]; resource: string | null; expires_at: string }>(sql`
-    SELECT kind, client_id, user_id, scopes, resource, expires_at FROM mcp_oauth_tokens
+  const r = await db.execute<{ kind: "access" | "refresh"; client_id: string; user_id: number; scopes: string[]; resource: string | null; expires_at: string; grant_expires_at: string | null; created_at: string }>(sql`
+    SELECT kind, client_id, user_id, scopes, resource, expires_at, grant_expires_at, created_at FROM mcp_oauth_tokens
      WHERE token_hash = ${hashSecret(raw)} AND revoked_at IS NULL AND expires_at > now()
+       AND (grant_expires_at IS NULL OR grant_expires_at > now())
   `);
   const row = r.rows[0];
-  return row ? { kind: row.kind, clientId: row.client_id, userId: Number(row.user_id), scopes: row.scopes ?? [], resource: row.resource, expiresAt: new Date(row.expires_at) } : null;
+  if (!row) return null;
+  // A token from before the approval limit: 30 days from when it was issued.
+  const grant = row.grant_expires_at ? new Date(row.grant_expires_at) : new Date(new Date(row.created_at).getTime() + 30 * 86_400_000);
+  return { kind: row.kind, clientId: row.client_id, userId: Number(row.user_id), scopes: row.scopes ?? [], resource: row.resource, expiresAt: new Date(row.expires_at), grantExpiresAt: grant };
 }
 
 export async function revokeToken(raw: string): Promise<void> {

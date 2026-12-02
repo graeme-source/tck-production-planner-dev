@@ -18,7 +18,7 @@ import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
 import type { OAuthClientInformationFull, OAuthTokenRevocationRequest, OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js";
 import { InvalidClientMetadataError, InvalidGrantError, InvalidTokenError } from "@modelcontextprotocol/sdk/server/auth/errors.js";
 import { isFounderEmail } from "../lib/founder-email";
-import { isAllowedRedirect, MCP_SCOPE } from "./oauth-rules";
+import { isAllowedRedirect, inSeconds, GRANT_DAYS, MCP_SCOPE } from "./oauth-rules";
 import {
   createRequest, findCode, findToken, getClient, issueTokens, revokeToken, saveClient, useCode, userEmail,
 } from "./oauth-store";
@@ -76,7 +76,8 @@ export class PlannerOAuthProvider implements OAuthServerProvider {
     if (redirectUri && redirectUri !== row.redirectUri) throw new InvalidGrantError("redirect_uri doesn't match");
     if (!(await useCode(code))) throw new InvalidGrantError("Authorisation code already used");
     if (!(await isConnectorUser(row.userId))) throw new InvalidGrantError("This account can't use the connector");
-    const t = await issueTokens({ clientId: client.client_id, userId: row.userId, scopes: row.scopes, resource: row.resource });
+    // Pressing Allow starts a 30-day approval.
+    const t = await issueTokens({ clientId: client.client_id, userId: row.userId, scopes: row.scopes, resource: row.resource, grantExpiresAt: inSeconds(GRANT_DAYS * 86_400) });
     return { access_token: t.access, token_type: "bearer", expires_in: t.expiresIn, refresh_token: t.refresh, scope: row.scopes.join(" ") };
   }
 
@@ -85,7 +86,8 @@ export class PlannerOAuthProvider implements OAuthServerProvider {
     if (!row || row.kind !== "refresh" || row.clientId !== client.client_id) throw new InvalidGrantError("Invalid refresh token");
     await revokeToken(refreshToken); // rotate
     if (!(await isConnectorUser(row.userId))) throw new InvalidGrantError("This account can't use the connector");
-    const t = await issueTokens({ clientId: client.client_id, userId: row.userId, scopes: row.scopes, resource: row.resource });
+    // A refresh keeps the approval's end date — it never extends it.
+    const t = await issueTokens({ clientId: client.client_id, userId: row.userId, scopes: row.scopes, resource: row.resource, grantExpiresAt: row.grantExpiresAt });
     return { access_token: t.access, token_type: "bearer", expires_in: t.expiresIn, refresh_token: t.refresh, scope: row.scopes.join(" ") };
   }
 
