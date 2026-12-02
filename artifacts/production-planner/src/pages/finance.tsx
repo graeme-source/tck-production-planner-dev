@@ -20,7 +20,7 @@ import { cardholderOptions, defaultPeopleFor, latestNameByCard, matchesPeople, p
 import { VendorDefaultCategory } from "@/components/finance/vendor-default-category";
 import { AttachConfirmDialog } from "@/components/finance/attach-confirm-dialog";
 import { InvoicesLibraryPanel, InvoiceUploadCard, PostedInvoicesList, HistoryList, FilePreview } from "@/pages/finance-invoices";
-import { UndoUploadLink } from "@/pages/finance-upload-undo";
+import { CardStatementUploadCard } from "@/components/finance/card-statement-upload";
 import { InboxPanel, InboxRow, useInboxInvoiceEntries, useInvoiceQueue, type InboxQueueEntry } from "@/pages/finance-invoice-queue";
 import { InvoiceNotes } from "@/pages/finance-invoice-notes";
 import { invoiceMoney, ukDate } from "@/pages/finance-invoice-drop";
@@ -185,15 +185,6 @@ type MatchRow = {
   snippet?: string | null;
 };
 
-/** What a card statement upload found, in one read. */
-function statementSummary(r: { new: number; duplicates: number; foundPosted: number | null; autoMatched: number; autoDone: number; toCheck: number }): string {
-  const parts = [`${r.new} new transaction${r.new === 1 ? "" : "s"}, ${r.duplicates} already known.`];
-  parts.push(r.foundPosted === null ? "QuickBooks couldn't be checked; it will try again within the hour." : `${r.foundPosted} found posted in QuickBooks.`);
-  if (r.autoMatched > 0) parts.push(`${r.autoMatched} invoice${r.autoMatched === 1 ? "" : "s"} matched automatically.`);
-  if (r.toCheck > 0) parts.push(`${r.toCheck} invoice${r.toCheck === 1 ? "" : "s"} to check.`);
-  return parts.join(" ");
-}
-
 async function jsonFetch(url: string, init?: RequestInit) {
   const res = await fetch(url, { credentials: "include", ...init });
   const body = await res.json().catch(() => ({}));
@@ -307,8 +298,12 @@ export default function FinancePage() {
         ? "The monthly payroll report from Planday (25th to 24th): hours, pay, sick days, joiners and leavers — download or email it."
         : "Card transactions that still need their invoice, and every invoice we hold."} />
       {/* The only place to add invoices, above the tabs so it's there from
-          every Finance page (Graeme, 17 Nov 2026). Uploads go to the Inbox. */}
-      <InvoiceUploadCard />
+          every Finance page (Graeme, 17 Nov 2026). Uploads go to the Inbox.
+          The card statement CSV shares its row (Graeme, 2 Dec 2026). */}
+      <div className="grid gap-3 lg:grid-cols-2 items-stretch">
+        <InvoiceUploadCard />
+        <CardStatementUploadCard />
+      </div>
       {/* The main tabs: one full-width row floating on the page, a line
           between each, like The Business tabs (Graeme, 17 Nov 2026). */}
       <nav className="@container flex rounded-2xl border border-border bg-card shadow-sm overflow-hidden divide-x divide-border" aria-label="Finance">
@@ -568,10 +563,8 @@ function InvoicesTab() {
   const [dateRange, setDateRange] = useState<TxnDateRange>(ALL_DATES);
   // Whose card (Graeme, 1 Dec 2026). Nobody ticked = everyone.
   const [people, setPeople] = useState<string[]>([]);
-  const [csvDragOver, setCsvDragOver] = useState(false);
   const [expanded, setExpanded] = useState<number | null>(null);
   const [adding, setAdding] = useState(false);
-  const fileInput = useRef<HTMLInputElement>(null);
   const libraryYears = useQuery<{ years: Array<{ fy: string; n: number }> }>({
     queryKey: ["/api/finance/invoices", "years-only"],
     queryFn: () => jsonFetch(`${BASE}/api/finance/invoices?yearsOnly=1`),
@@ -580,20 +573,6 @@ function InvoicesTab() {
   const linesQuery = useQuery<LinesResponse>({
     queryKey: ["/api/finance/lines"],
     queryFn: () => jsonFetch(`${BASE}/api/finance/lines`),
-  });
-
-  const uploadMutation = useMutation({
-    mutationFn: async (file: File) => {
-      const form = new FormData();
-      form.append("file", file);
-      return jsonFetch(`${BASE}/api/finance/uploads`, { method: "POST", body: form });
-    },
-    onSuccess: (r: any) => {
-      toast({ title: "Statement imported", description: statementSummary(r) });
-      queryClient.invalidateQueries({ queryKey: ["/api/finance/lines"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/finance/invoices"] });
-    },
-    onError: (e: Error) => toast({ title: "Import failed", description: e.message, variant: "destructive" }),
   });
 
   const statusMutation = useLineStatus();
@@ -687,46 +666,6 @@ function InvoicesTab() {
             );
           })}
         </div>
-
-        {/* The card statement belongs with the transactions it brings in. */}
-        {filter === "outstanding" && (
-          <Card
-            className={`rounded-xl transition-colors ${csvDragOver ? "bg-primary/10 outline-dashed outline-2 outline-primary" : ""}`}
-            onDragOver={(e) => { e.preventDefault(); setCsvDragOver(true); }}
-            onDragLeave={() => setCsvDragOver(false)}
-            onDrop={(e) => {
-              e.preventDefault();
-              setCsvDragOver(false);
-              const f = Array.from(e.dataTransfer.files).find((x) => x.name.toLowerCase().endsWith(".csv"));
-              if (f) uploadMutation.mutate(f);
-            }}
-          >
-            <CardContent className="p-3 sm:px-4 flex flex-col sm:flex-row sm:items-center gap-3">
-              <div className="flex-1 min-w-0">
-                <div className="font-semibold flex items-start gap-2"><Upload className="h-4 w-4 mt-1 shrink-0 text-primary" /> Card statement</div>
-                <div className="text-xs text-muted-foreground">Capital on Tap CSV — drop it here. Re-uploading overlapping exports is safe.</div>
-              </div>
-              <input
-                ref={fileInput}
-                type="file"
-                accept=".csv,text/csv"
-                className="hidden"
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f) uploadMutation.mutate(f);
-                  e.target.value = "";
-                }}
-              />
-              <div className="shrink-0 flex flex-col items-start sm:items-end">
-                <Button variant="outline" onClick={() => fileInput.current?.click()} disabled={uploadMutation.isPending}>
-                  {uploadMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Upload className="h-4 w-4 mr-2" />}
-                  {uploadMutation.isPending ? "Uploading and matching…" : "Upload CSV"}
-                </Button>
-                <UndoUploadLink />
-              </div>
-            </CardContent>
-          </Card>
-        )}
 
         <div className="flex flex-wrap items-center gap-2">
           {filter === "outstanding" && (
