@@ -6,6 +6,7 @@
  * hatched grey and say why in the tooltip and the legend.
  */
 import { BarChart, Bar, Cell, XAxis, YAxis, Tooltip, ReferenceLine, ResponsiveContainer, CartesianGrid } from "recharts";
+import { LIFTED_TIP, liftTip } from "@/lib/chart-tip";
 import { fmtHours, fmtSigned, weekNote, weekTone, type BarTone, type WeekHours } from "@/lib/hours-worked-view";
 
 const FILL: Record<BarTone, string> = {
@@ -55,7 +56,7 @@ export function HoursWeekChart({ weeks, contracted }: { weeks: WeekHours[]; cont
               axisLine={false} tickLine={false} minTickGap={16} />
             <YAxis domain={[0, top]} tickFormatter={v => `${v}h`} width={44}
               tick={{ fontSize: 12, fill: "hsl(var(--muted-foreground))" }} axisLine={false} tickLine={false} />
-            <Tooltip content={<TipBox contracted={contracted} />} cursor={{ fill: "hsl(var(--muted-foreground) / 0.08)" }} />
+            <Tooltip {...LIFTED_TIP} content={liftTip(<TipBox contracted={contracted} />)} cursor={{ fill: "hsl(var(--muted-foreground) / 0.08)" }} />
             <Bar dataKey="paidHours" radius={[4, 4, 0, 0]} isAnimationActive={false} maxBarSize={36}>
               {weeks.map(w => <Cell key={w.weekStart} fill={FILL[weekTone(w, contracted)]} />)}
             </Bar>

@@ -6,6 +6,7 @@ import { ShoppingBag, Package, RefreshCw, AlertCircle, ChevronUp, ChevronDown, C
 import { useRefreshSpin } from "@/hooks/use-refresh-spin";
 import { format, startOfWeek, addWeeks, addDays, isSameWeek, parseISO } from "date-fns";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from "recharts";
+import { LIFTED_TIP, liftTip } from "@/lib/chart-tip";
 import { useLocation } from "wouter";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
@@ -561,8 +562,9 @@ export default function Dispatches() {
                 />
                 <YAxis stroke="hsl(var(--muted-foreground))" fontSize={12} tickLine={false} axisLine={false} allowDecimals={false} width={28} />
                 <Tooltip
+                  {...LIFTED_TIP}
                   cursor={{ fill: "hsl(var(--secondary))", cursor: "pointer" }}
-                  content={({ active, payload }) => {
+                  content={liftTip(({ active, payload }: { active?: boolean; payload?: Array<{ payload: unknown }> }) => {
                     if (active && payload?.length) {
                       const item = payload[0].payload as WeeklyOrderDay;
                       return (
@@ -584,7 +586,7 @@ export default function Dispatches() {
                       );
                     }
                     return null;
-                  }}
+                  })}
                 />
                 <Bar dataKey="fulfilledCount" stackId="orders" fill="hsl(142 71% 45%)" radius={[0, 0, 0, 0]} style={{ cursor: "pointer" }} />
                 <Bar dataKey="unfulfilledCount" stackId="orders" radius={[6, 6, 0, 0]} style={{ cursor: "pointer" }}>

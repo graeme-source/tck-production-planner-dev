@@ -13,6 +13,7 @@
  * The day-by-day list under the chart is the table view.
  */
 import { ComposedChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceArea, ReferenceLine, CartesianGrid } from "recharts";
+import { LIFTED_TIP, liftTip } from "@/lib/chart-tip";
 import { BAND_RATIOS, BAND_WORDS } from "@/lib/station-kpi-bands";
 import type { RunRatePoint } from "@/lib/kpis-page";
 
@@ -100,7 +101,7 @@ export function RunRateChart({ points, standard }: { points: RunRatePoint[]; sta
               label={{ value: `Standard ${fmt(standard)}`, position: "right", fontSize: 12, fontWeight: 600, fill: "hsl(var(--foreground))" }} />
             <ReferenceLine y={amber} stroke={WASH.amber} strokeOpacity={0.8} ifOverflow="hidden"
               label={{ value: `Yellow ${fmt(amber)}`, position: "right", fontSize: 12, fill: "hsl(var(--muted-foreground))" }} />
-            <Tooltip content={<TipBox />} cursor={{ stroke: "hsl(var(--muted-foreground))", strokeWidth: 1 }} />
+            <Tooltip {...LIFTED_TIP} content={liftTip(<TipBox />)} cursor={{ stroke: "hsl(var(--muted-foreground))", strokeWidth: 1 }} />
             {/* Each day: grey dots, no line between them. */}
             <Line dataKey="daily" stroke="none" isAnimationActive={false} legendType="none"
               dot={(props: { cx?: number; cy?: number; index?: number; value?: number | null }) => {

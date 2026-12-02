@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { format, startOfWeek, addWeeks, addDays } from "date-fns";
 import { ArrowRight, ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell, LabelList } from "recharts";
+import { LIFTED_TIP, liftTip } from "@/lib/chart-tip";
 import { useRefreshSpin } from "@/hooks/use-refresh-spin";
 import { cn } from "@/lib/utils";
 import { FridgeNow, WeekEndStock, WeekEndStockLine } from "@/components/week-end-stock";
@@ -342,7 +343,7 @@ export function DispatchOrdersPanel({ className }: { className?: string }) {
                 allowDecimals={false}
                 width={32}
               />
-              <Tooltip content={<CustomTooltip />} cursor={{ fill: "hsl(var(--secondary))" }} />
+              <Tooltip {...LIFTED_TIP} content={liftTip(<CustomTooltip />)} cursor={{ fill: "hsl(var(--secondary))" }} />
               {/* Both bars are PACKS so the eye can honestly compare
                   dispatch volume against production volume. Orders and
                   fulfilment progress live in the tooltip and summary.

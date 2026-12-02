@@ -7,6 +7,7 @@
 import {
   ComposedChart, Line, Scatter, XAxis, YAxis, Tooltip, ReferenceLine, ResponsiveContainer, CartesianGrid,
 } from "recharts";
+import { LIFTED_TIP, liftTip } from "@/lib/chart-tip";
 import { BELOW_PCT, GREAT_PCT, pctLabel, yDomain, type ChartPoint } from "@/lib/team-efficiency-view";
 
 const fmtTick = (t: number) => new Date(t).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
@@ -69,7 +70,8 @@ export function TeamEfficiencyChart({ points, mode, periodLabel }: Props) {
           <ReferenceLine y={100} stroke="hsl(var(--foreground))" strokeOpacity={0.45} label={refLabel("100% standard")} />
           <ReferenceLine y={BELOW_PCT} stroke="hsl(var(--muted-foreground))" strokeDasharray="4 4" strokeOpacity={0.7} label={refLabel("90% below")} />
           <Tooltip
-            content={<TipBox mode={mode} periodLabel={periodLabel} />}
+            {...LIFTED_TIP}
+            content={liftTip(<TipBox mode={mode} periodLabel={periodLabel} />)}
             cursor={{ stroke: "hsl(var(--muted-foreground))", strokeOpacity: 0.4 }}
           />
           {mode === "daily" && (

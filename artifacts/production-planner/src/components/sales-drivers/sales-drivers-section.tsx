@@ -12,6 +12,7 @@ import { format, parseISO } from "date-fns";
 import {
   ComposedChart, Bar, Line, XAxis, YAxis, Tooltip, CartesianGrid, ReferenceLine, ResponsiveContainer,
 } from "recharts";
+import { LIFTED_TIP, liftTip } from "@/lib/chart-tip";
 import { Activity, Download, Loader2, RefreshCw, Truck } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
@@ -130,7 +131,7 @@ function DriversChart({ data }: { data: Overview }) {
             <XAxis dataKey="day" tickFormatter={d => format(parseISO(d), "d MMM")} minTickGap={24} tick={{ fontSize: 11 }} />
             <YAxis yAxisId="conv" tick={{ fontSize: 11 }} tickFormatter={v => `${v}%`} width={44} />
             <YAxis yAxisId="lead" orientation="right" allowDecimals={false} tick={{ fontSize: 11 }} width={28} />
-            <Tooltip content={<ChartTip changes={data.changes} />} />
+            <Tooltip {...LIFTED_TIP} content={liftTip(<ChartTip changes={data.changes} />)} />
             <Bar yAxisId="conv" dataKey="conversion" name="Conversion" fill="hsl(var(--primary))" fillOpacity={0.55} radius={[3, 3, 0, 0]} />
             <Line yAxisId="lead" dataKey="lead" name="Days to earliest delivery" type="stepAfter" stroke="#2563eb" strokeWidth={2} dot={false} connectNulls={false} />
             {markers.map(([day, cs]) => (

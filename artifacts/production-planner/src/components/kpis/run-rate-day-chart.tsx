@@ -15,6 +15,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import { Bar, CartesianGrid, ComposedChart, Line, ReferenceArea, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { LIFTED_TIP, liftTip } from "@/lib/chart-tip";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 
@@ -123,7 +124,7 @@ export function RunRateDayChart({ date, standard }: { date: string; standard: nu
               tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }} axisLine={false} tickLine={false} />
             <ReferenceLine yAxisId="rate" y={standard} stroke="hsl(var(--primary))" strokeDasharray="4 4"
               label={{ value: `Standard ${standard}`, position: "insideTopLeft", fontSize: 11, fill: "hsl(var(--muted-foreground))" }} />
-            <Tooltip content={<TipBox />} cursor={{ fill: "hsl(var(--muted-foreground) / 0.08)" }} />
+            <Tooltip {...LIFTED_TIP} content={liftTip(<TipBox />)} cursor={{ fill: "hsl(var(--muted-foreground) / 0.08)" }} />
             <Bar yAxisId="batches" dataKey="batches" fill={BAR} radius={[3, 3, 0, 0]} isAnimationActive={false} />
             <Line yAxisId="rate" dataKey="runRate" type="linear" stroke={LINE} strokeWidth={2.5}
               dot={{ r: 2.5, fill: LINE, strokeWidth: 0 }} activeDot={{ r: 5, strokeWidth: 2, stroke: "hsl(var(--card))" }}

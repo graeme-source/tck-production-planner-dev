@@ -314,3 +314,19 @@ html.dev-env.dark {
   .message-ringing { animation: none; box-shadow: 0 0 0 2px rgb(124 179 66); }
   .message-ringing-icon { animation: none; }
 }
+
+/* Chart hover pop-ups (Graeme, 2 Dec 2026; lib/chart-tip.tsx): above the
+   chart so the cursor stays visible, dark with white words and green figures. */
+.chart-tip-lift { transform: translateY(calc(-100% - 8px)); }
+.chart-tip-dark > * {
+  background: #1f2421 !important;
+  border-color: #1f2421 !important;
+  color: #ffffff !important;
+  box-shadow: 0 10px 25px -5px rgb(0 0 0 / 0.35) !important;
+}
+.chart-tip-dark .text-muted-foreground { color: rgb(255 255 255 / 0.78) !important; }
+.chart-tip-dark .text-foreground { color: #ffffff !important; }
+.chart-tip-dark .font-semibold:not(:first-child),
+.chart-tip-dark span.font-semibold,
+.chart-tip-dark .tabular-nums.font-semibold { color: #9ccc65 !important; }
+.chart-tip-dark > * > :first-child { color: #ffffff !important; }

@@ -18,6 +18,7 @@ import { useState } from "react";
 import {
   LineChart, Line, XAxis, YAxis, Tooltip, CartesianGrid, ReferenceLine, ResponsiveContainer,
 } from "recharts";
+import { LIFTED_TIP, liftTip } from "@/lib/chart-tip";
 import { TipBox, makeDot } from "@/components/sales-trend-chart";
 import { formatAxis, type ChartPoint } from "@/lib/sales-trend-view";
 import {
@@ -145,7 +146,8 @@ export function NewReturningChart({ points, seriesName, reference, basis = "orde
               />
             )}
             <Tooltip
-              content={<TipBox format="percent" seriesName={seriesName} orderSplit={!money} revenueSplit={money} />}
+              {...LIFTED_TIP}
+              content={liftTip(<TipBox format="percent" seriesName={seriesName} orderSplit={!money} revenueSplit={money} />)}
               cursor={{ stroke: "hsl(var(--muted-foreground))", strokeOpacity: 0.4 }}
             />
             {show.returning && (

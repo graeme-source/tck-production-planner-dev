@@ -21,6 +21,7 @@
 import {
   LineChart, Line, XAxis, YAxis, Tooltip, CartesianGrid, ReferenceLine, ResponsiveContainer, Legend,
 } from "recharts";
+import { LIFTED_TIP, liftTip } from "@/lib/chart-tip";
 import { formatAxis, formatMetric, type ChartPoint, type MetricFormat } from "@/lib/sales-trend-view";
 
 interface Props {
@@ -154,7 +155,8 @@ export function SalesTrendChart({ points, format, seriesName, compareName, refer
             />
           )}
           <Tooltip
-            content={<TipBox format={format} seriesName={seriesName} compareName={compareName} perBasket={perBasket} orderSplit={orderSplit} />}
+            {...LIFTED_TIP}
+            content={liftTip(<TipBox format={format} seriesName={seriesName} compareName={compareName} perBasket={perBasket} orderSplit={orderSplit} />)}
             cursor={{ stroke: "hsl(var(--muted-foreground))", strokeOpacity: 0.4 }}
           />
           {compareName && !compact && (

@@ -16,6 +16,7 @@ import { useMemo } from "react";
 import {
   ComposedChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceArea, ReferenceLine, CartesianGrid, Label,
 } from "recharts";
+import { LIFTED_TIP, liftTip } from "@/lib/chart-tip";
 import { trendAxis, trendPoints, type TrendBand, type TrendBands, type TrendPoint, type TrendRow } from "@/lib/kpi-trend-bands";
 
 const BAND_COLOUR: Record<TrendBand, string> = {
@@ -146,7 +147,7 @@ export function KpiTrendChart({ rows, bands, unit, format, bandLabels, hint, win
               <ReferenceLine y={bands.close} stroke={BAND_COLOUR.amber} strokeOpacity={0.8} ifOverflow="hidden"
                 label={{ value: `${names.close} ${format(bands.close)}`, position: "right", fontSize: 12, fill: MUTED }} />
             )}
-            <Tooltip content={<TipBox unit={unit} format={format} hasBands={bands != null} />} cursor={{ stroke: MUTED, strokeWidth: 1 }} />
+            <Tooltip {...LIFTED_TIP} content={liftTip(<TipBox unit={unit} format={format} hasBands={bands != null} />)} cursor={{ stroke: MUTED, strokeWidth: 1 }} />
             {/* Each day: a dot in its band colour, no line between them. */}
             <Line dataKey="shown" stroke="none" isAnimationActive={false} legendType="none"
               dot={(props: { cx?: number; cy?: number; index?: number; value?: number | null }) => {

@@ -12,6 +12,7 @@
  * than one odd shift; the tooltip gives the day's own figure as well.
  */
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
+import { LIFTED_TIP, liftTip } from "@/lib/chart-tip";
 import { trendDayLabel, type KpiTrend } from "@/lib/kpi-trend";
 
 export const TREND_COLOUR: Record<KpiTrend["tone"], string> = {
@@ -58,7 +59,7 @@ export function KpiTrendSparkline({ days, values, daily, tone, fmt, label }: {
           <XAxis dataKey="day" tickFormatter={trendDayLabel} interval={0} axisLine={false} tickLine={false} padding={{ left: 24, right: 24 }}
             tick={{ fontSize: 14, fill: "hsl(var(--muted-foreground))" }} />
           <YAxis hide domain={["dataMin", "dataMax"]} />
-          <Tooltip content={<TipBox fmt={fmt} />} cursor={{ stroke: "hsl(var(--border))" }} />
+          <Tooltip {...LIFTED_TIP} content={liftTip(<TipBox fmt={fmt} />)} cursor={{ stroke: "hsl(var(--border))" }} />
           <Line type="monotone" dataKey="value" stroke={colour} strokeWidth={3} isAnimationActive={false} connectNulls={false}
             dot={(props: { cx?: number; cy?: number; index?: number; value?: number | null }) => {
               const { cx, cy, index, value } = props;
