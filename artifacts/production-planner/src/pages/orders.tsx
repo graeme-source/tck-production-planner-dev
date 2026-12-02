@@ -2,6 +2,7 @@ import { Fragment, useState, useEffect, useCallback, useRef, type ReactNode } fr
 import { clearIngredientMark, OUTSTANDING_KEY } from "@/components/queued-production/api";
 import { QueuedOrdersReminder } from "@/components/queued-production/orders-reminder";
 import { DespatchPackagingBanner } from "@/components/despatch-packaging/banner";
+import { WishListToBuy } from "@/components/wish-list/orders-to-buy";
 import { NewerPlanBanner } from "@/components/newer-plan-banner";
 import { orderingPlan, rememberedPlanId, staleOrderingPlan } from "@/lib/newer-plan";
 import { StandingOrderChip } from "@/components/standing-order-chip";
@@ -2243,6 +2244,8 @@ export default function Orders() {
       <DespatchPackagingBanner canManage={canManageOrders} />
 
       <QueuedOrdersReminder />
+
+      <WishListToBuy />
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="rounded-xl border border-border bg-card p-4">

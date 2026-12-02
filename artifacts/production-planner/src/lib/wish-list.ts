@@ -38,6 +38,9 @@ export interface WishListItem {
   orderedAt: string | null;
   orderedByName: string | null;
   receivedAt: string | null;
+  /** On the Orders page to be bought (while approved). Migration 0419. */
+  sentToOrdersAt: string | null;
+  sentToOrdersByName: string | null;
   createdByName: string | null;
   createdAt: string;
   mine: boolean;

@@ -132,6 +132,39 @@ export function useSetWishStatus() {
   });
 }
 
+export const WISH_LIST_FOR_ORDERS_KEY = ["wish-list", "for-orders"] as const;
+
+/** Put an approved item on the Orders page to be bought, or take it back.
+ *  `approve` approves it in the same tap. Founder/admins. */
+export function useSendWishToOrders() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: ({ id, send, approve }: { id: number; send: boolean; approve?: boolean }) =>
+      call<{ item: WishListItem }>(`/${id}/send-to-orders`, { method: "POST", body: { send, approve } }),
+    onSuccess: invalidate,
+  });
+}
+
+/** Approved Wish List items waiting on the Orders page. */
+export function useWishListForOrders() {
+  return useQuery({
+    queryKey: WISH_LIST_FOR_ORDERS_KEY,
+    queryFn: () => call<{ canOrder: boolean; items: WishListItem[] }>("/for-orders"),
+    staleTime: 20_000,
+    refetchOnWindowFocus: true,
+  });
+}
+
+/** "I've ordered it", from the Orders page. Managers/admins. */
+export function useMarkWishOrderedFromOrders() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: (id: number) => call<{ item: WishListItem }>(`/${id}/ordered-from-orders`, { method: "POST", body: {} }),
+    // A 409 (someone else just ordered it) also means the card is out of date.
+    onSettled: invalidate,
+  });
+}
+
 export function useDeleteWishItem() {
   const invalidate = useInvalidate();
   return useMutation({

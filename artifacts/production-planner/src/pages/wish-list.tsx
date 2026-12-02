@@ -16,8 +16,8 @@
  * bell opens /wish-list?comments=<id> straight onto the thread.
  */
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { useSearch } from "wouter";
-import { ExternalLink, Gift, Loader2, MessageSquare, Pencil, Plus, Search, Send, ThumbsUp, Check, X, Trash2 } from "lucide-react";
+import { Link, useSearch } from "wouter";
+import { ExternalLink, Gift, Loader2, MessageSquare, Pencil, Plus, Search, Send, ShoppingCart, ThumbsUp, Check, X, Trash2 } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { AddToWishListSheet } from "@/components/wish-list/add-to-wish-list-sheet";
 import { cn } from "@/lib/utils";
@@ -28,6 +28,7 @@ import {
   useWishComments,
   useDeleteWishItem,
   useEditWishItem,
+  useSendWishToOrders,
   useSetWishStatus,
   useVote,
   useWishList,
@@ -347,6 +348,13 @@ function StatusPill({ item }: { item: WishListItem }) {
       {item.statusChangedByName && item.status !== "requested" && (
         <p className="text-xs text-muted-foreground mt-0.5">{item.statusChangedByName}{item.statusChangedAt ? ` · ${feedTimestamp(item.statusChangedAt)}` : ""}</p>
       )}
+      {item.status === "approved" && item.sentToOrdersAt && (
+        <p className="text-sm mt-1">
+          <Link href="/orders" className="inline-flex items-center gap-1 font-semibold text-primary hover:underline underline-offset-4">
+            <ShoppingCart className="w-4 h-4" /> On the Orders page to be bought
+          </Link>
+        </p>
+      )}
     </div>
   );
 }
@@ -403,7 +411,20 @@ function ManageDialog({ item, onClose, onEdit }: { item: WishListItem; onClose: 
   const remove = useDeleteWishItem();
   const [note, setNote] = useState(item.statusNote ?? "");
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const busy = setStatus.isPending || remove.isPending;
+  const sendToOrders = useSendWishToOrders();
+  const busy = setStatus.isPending || remove.isPending || sendToOrders.isPending;
+  const onOrdersPage = item.status === "approved" && !!item.sentToOrdersAt;
+  const canSend = (item.status === "requested" || item.status === "approved") && !onOrdersPage;
+
+  const send = (go: boolean) => sendToOrders.mutate({ id: item.id, send: go, approve: go && item.status === "requested" }, {
+    onSuccess: () => {
+      toast(go
+        ? { title: `On the Orders page: ${item.title}`, description: "Whoever does the ordering next will see it there, with the link." }
+        : { title: `Taken off the Orders page: ${item.title}` });
+      onClose();
+    },
+    onError: (e: Error) => toast({ title: go ? "Not sent — try again" : "Couldn't take it back — try again", description: e.message, variant: "destructive" }),
+  });
 
   const apply = (status: WishListStatus) => setStatus.mutate({ id: item.id, status, note: note.trim() || null }, {
     onSuccess: () => { toast({ title: `${STATUS_LABEL[status]}: ${item.title}` }); onClose(); },
@@ -418,6 +439,28 @@ function ManageDialog({ item, onClose, onEdit }: { item: WishListItem; onClose: 
         <textarea id="wish-status-note" value={note} onChange={e => setNote(e.target.value)} rows={2} maxLength={1000}
           className="w-full px-3 py-2.5 rounded-xl border-2 border-border bg-background text-base focus:outline-none focus:ring-2 focus:ring-primary/30" />
       </div>
+      {canSend && (
+        <div className="space-y-1">
+          <button disabled={busy} onClick={() => send(true)}
+            className="w-full h-14 rounded-2xl bg-primary text-primary-foreground text-lg font-bold flex items-center justify-center gap-2 disabled:opacity-50">
+            {sendToOrders.isPending ? <Loader2 className="w-5 h-5 animate-spin" /> : <ShoppingCart className="w-5 h-5" />}
+            {item.status === "requested" ? "Approve and send to Orders" : "Send to Orders"}
+          </button>
+          <p className="text-sm text-muted-foreground">Puts it on the Orders page{item.url ? " with its link" : ""}, to be bought by whoever does the ordering next.</p>
+        </div>
+      )}
+      {onOrdersPage && (
+        <div className="rounded-2xl border-2 border-primary/40 bg-primary/5 p-3 flex flex-wrap items-center gap-3">
+          <p className="flex-1 basis-56 text-base">
+            <ShoppingCart className="inline w-4 h-4 mr-1" />
+            <Link href="/orders" className="font-bold hover:underline underline-offset-4">On the Orders page</Link> to be bought
+            {item.sentToOrdersByName ? ` · sent by ${item.sentToOrdersByName}` : ""}{item.sentToOrdersAt ? ` · ${feedTimestamp(item.sentToOrdersAt)}` : ""}
+          </p>
+          <button disabled={busy} onClick={() => send(false)} className="h-12 px-4 rounded-xl border-2 border-border bg-background font-bold disabled:opacity-50">
+            Take it back
+          </button>
+        </div>
+      )}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
         {STATUS_ACTIONS.filter(a => a.status !== item.status).map(a => (
           <button key={a.status} disabled={busy} onClick={() => apply(a.status)} className={cn("h-14 rounded-2xl text-lg font-bold disabled:opacity-50", a.tone)}>
