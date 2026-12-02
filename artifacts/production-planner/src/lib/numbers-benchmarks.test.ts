@@ -1,13 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
-  benchmarkDays, benchmarkProblem, dayForecast, formatBenchmark, gradeKpi, kpiSpec, londonHoursGone, monthlyFromDaily, dailyFromMonthly, salesBenchmark, shareOfDayDone, type Benchmark,
+  benchmarkDays, benchmarkProblem, dayForecast, roasRevenueBenchmark, roasRevenueNote, formatBenchmark, gradeKpi, kpiSpec, londonHoursGone, monthlyFromDaily, dailyFromMonthly, salesBenchmark, shareOfDayDone, type Benchmark,
 } from "./numbers-benchmarks";
 import { shadeAtRatio } from "./ad-efficiency";
 
 const sales = kpiSpec("sales");
 const aov = kpiSpec("aov");
 const adSpend = kpiSpec("adSpend");
-const ncr = kpiSpec("newCustomerRevenue");
+// A per-day money panel (New customer revenue was, until it followed ad spend).
+const ncr = kpiSpec("subscriptionRevenue");
 const b: Benchmark = { minimum: 1500, stretch: 2000 };
 
 describe("gradeKpi", () => {
@@ -127,4 +128,31 @@ it("formats each unit", () => {
   expect(formatBenchmark(1234.6, "£")).toBe("£1,235");
   expect(formatBenchmark(2.456, "%")).toBe("2.5%");
   expect(formatBenchmark(3.25, "count")).toBe("3.3");
+});
+
+// Graeme, 2 Dec 2026: new customer revenue's target follows ad spend × the
+// New customer ROAS target, so spending more only reads as good when the
+// return holds — and the revenue and ROAS panels always agree.
+describe("new customer revenue follows ad spend", () => {
+  const roas: Benchmark = { minimum: 200, stretch: 250 };
+  const spec = kpiSpec("newCustomerRevenue");
+  it("target = spend × ROAS minimum and stretch, not scaled by days", () => {
+    expect(spec).toMatchObject({ perDay: false, fromRoas: true });
+    expect(roasRevenueBenchmark(161.81, roas)).toEqual({ minimum: 323.62, stretch: 404.525 });
+    expect(gradeKpi(1000, roasRevenueBenchmark(400, roas), spec, 3)?.levels).toEqual({ minimum: 800, stretch: 1000 });
+  });
+  it("today's £257.28 on £161.81 spend (159%) is under target, whatever a fixed figure said", () => {
+    const grade = gradeKpi(257.28, roasRevenueBenchmark(161.81, roas), spec);
+    expect(grade!.shade.hex).toBe(shadeAtRatio(257.28 / 323.62).hex);
+    // Same colour as the ROAS panel at 159% against 200%.
+    expect(grade!.shade.hex).toBe(gradeKpi((257.28 / 161.81) * 100, roas, kpiSpec("newCustomerRoas"))!.shade.hex);
+  });
+  it("no target without spend or both ROAS figures", () => {
+    expect(roasRevenueBenchmark(0, roas)).toBeUndefined();
+    expect(roasRevenueBenchmark(null, roas)).toBeUndefined();
+    expect(roasRevenueBenchmark(100, { minimum: 200, stretch: null })).toBeUndefined();
+  });
+  it("says what it's judged on", () => {
+    expect(roasRevenueNote(161.81, roas)).toBe("Target £324 · 200% of £162 ad spend");
+  });
 });

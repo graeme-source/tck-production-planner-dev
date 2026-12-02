@@ -20,8 +20,17 @@ export function BenchmarkRows({ only, ads = false }: { only?: KpiId; ads?: boole
   return (
     <>
       {KPIS.filter((spec: KpiSpec) => !spec.monthlyTarget && !!spec.ads === ads && (!only || spec.id === only)).map((spec) => (
-        <BenchmarkRow key={spec.id} spec={spec} value={data.benchmarks[spec.id]} />
+        "fromRoas" in spec && spec.fromRoas
+          // No figures of its own: it follows ad spend × the ROAS target.
+          ? <section key={spec.id} className="rounded-xl border border-dashed border-border p-4">
+              <p className="font-semibold">{spec.label}</p>
+              <p className="text-sm text-muted-foreground mt-1">Follows ad spend: the ad spend for the same days × the New customer ROAS minimum and stretch. Change the ROAS target to move it.</p>
+            </section>
+          : <BenchmarkRow key={spec.id} spec={spec} value={data.benchmarks[spec.id]} />
       ))}
+      {only === "newCustomerRoas" && (
+        <p className="text-xs text-muted-foreground">New customer revenue's target is this × the day's ad spend, so the two panels always agree.</p>
+      )}
     </>
   );
 }

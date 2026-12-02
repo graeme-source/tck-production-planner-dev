@@ -1,6 +1,7 @@
 import { cloneElement, Fragment, useState, useMemo, useRef, useCallback, useEffect } from "react";
 import { useFounderArea } from "@/hooks/use-founder-area";
 import { TodayNcRoas } from "@/components/ad-efficiency/today-nc-roas";
+import { useSpendSources } from "@/components/ad-efficiency/api";
 import { Redirect } from "wouter";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { PageHeader } from "@/components/page-header";
@@ -665,6 +666,9 @@ function FounderDashboard() {
   const founderRefresh = useRefreshSpin();
   const today = new Date();
   const todayStr = format(today, "yyyy-MM-dd");
+  // Today's ad spend so far: New customers today's target is this × the
+  // ROAS target (2 Dec 2026). Same query as the ROAS line under the figure.
+  const todaySpend = useSpendSources(todayStr, todayStr).data?.days.find(d => d.date === todayStr)?.amount ?? null;
   const monthStart = format(startOfMonth(today), "yyyy-MM-dd");
 
   // ── Fixed date range: always this month → today ──────────────────────────
@@ -1173,7 +1177,7 @@ function FounderDashboard() {
             error={!!monthError}
             trend={glanceToggle("newCustomersToday")}
             change={vsPrev(todayTrend?.totals.newCustomerRevenue, prevToday.figures?.newCustomerRevenue, formatGBP, prevToday.caption)}
-            grade={<KpiGradeStrip kpi="newCustomerRevenue" value={monthSummary?.todayNewCustomerRevenue} days={benchmarkDays(todayWindow, dayShare("newCustomerRevenue"))} forecast={dayForecast(monthSummary?.todayNewCustomerRevenue, dayShare("newCustomerRevenue"))} />}
+            grade={<KpiGradeStrip kpi="newCustomerRevenue" value={monthSummary?.todayNewCustomerRevenue} days={benchmarkDays(todayWindow, dayShare("newCustomerRevenue"))} adSpend={todaySpend} />}
           />
           {glanceTrend === "newCustomersToday" && (
             <div className="col-span-full">
@@ -1378,7 +1382,7 @@ function FounderDashboard() {
                 loading={orderTypesLoading}
                 trend={periodToggle("newCustomerRevenue")}
                 change={vsPrev(curFig?.newCustomerRevenue, prevFig?.newCustomerRevenue)}
-                grade={<KpiGradeStrip kpi="newCustomerRevenue" value={newCustomerRevenue} days={periodDays("newCustomerRevenue")} />}
+                grade={<KpiGradeStrip kpi="newCustomerRevenue" value={newCustomerRevenue} days={periodDays("newCustomerRevenue")} adSpend={periodRoas.available ? periodRoas.spend : null} />}
               />
               {periodPanel(["newCustomerRevenue"])}
               <RoasTile

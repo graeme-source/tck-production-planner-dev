@@ -29,6 +29,9 @@ export interface KpiSpec {
   monthlyTarget?: boolean;
   /** Belongs to the Ads page, not the Numbers panels. */
   ads?: boolean;
+  /** Has no figures of its own: its target is the same window's ad spend ×
+   *  the New customer ROAS target (roasRevenueBenchmark). */
+  fromRoas?: boolean;
 }
 
 export const KPIS = [
@@ -39,7 +42,11 @@ export const KPIS = [
   { id: "aov", label: "Average order value", unit: "£", perDay: false },
   { id: "newCustomerShare", label: "New customer share of orders", unit: "%", perDay: false },
   { id: "newCustomers", label: "New customers", unit: "count", perDay: true },
-  { id: "newCustomerRevenue", label: "New customer revenue", unit: "£", perDay: true },
+  // Follows ad spend (Graeme, 2 Dec 2026): "when I'm scaling ad spend up and
+  // down, those revenue targets need to change based on that ad spend times
+  // the new customer return on ad spend". Spending more only reads as good if
+  // the return holds, so this panel and the ROAS panel always agree.
+  { id: "newCustomerRevenue", label: "New customer revenue", unit: "£", perDay: false, fromRoas: true },
   { id: "newCustomerRoas", label: "New customer ROAS", unit: "%", perDay: false },
   { id: "adSpend", label: "Ad spend", unit: "£", perDay: true, lowerIsBetter: true },
   { id: "recurringSubs", label: "Recurring subscription orders", unit: "count", perDay: true },
@@ -71,6 +78,21 @@ export const monthlyFromDaily = (daily: number, daysInMonth: number) => Math.rou
 
 export function salesBenchmark(minimum: number, stretch: number | null, daysInMonth: number): Benchmark {
   return { minimum: dailyFromMonthly(minimum, daysInMonth), stretch: stretch == null ? null : dailyFromMonthly(stretch, daysInMonth) };
+}
+
+/** New customer revenue's target for a window: the ad spend in that same
+ *  window × the New customer ROAS minimum and stretch (percentages). None
+ *  until there's spend and both ROAS figures. */
+export function roasRevenueBenchmark(spend: number | null | undefined, roas: Benchmark | undefined): Benchmark | undefined {
+  if (spend == null || !Number.isFinite(spend) || spend <= 0) return undefined;
+  if (roas?.minimum == null || roas.stretch == null) return undefined;
+  return { minimum: (spend * roas.minimum) / 100, stretch: (spend * roas.stretch) / 100 };
+}
+
+/** "Target £514 · 200% of £257 ad spend" — what the colour is judged on. */
+export function roasRevenueNote(spend: number | null | undefined, roas: Benchmark | undefined): string | null {
+  if (!roasRevenueBenchmark(spend, roas) || roas?.minimum == null || spend == null) return null;
+  return `Target ${formatBenchmark((spend * roas.minimum) / 100, "£")} · ${formatBenchmark(roas.minimum, "%")} of ${formatBenchmark(spend, "£")} ad spend`;
 }
 
 /** Both figures, in order: rising, or falling when less is better. */
