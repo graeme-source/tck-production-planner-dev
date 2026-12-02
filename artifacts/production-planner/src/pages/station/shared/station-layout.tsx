@@ -21,12 +21,9 @@ import { messageStationKeys } from "@/components/messages/messages-api";
 import {
   NavLinks,
   AccountButton,
-  navItems,
-  productNavItems,
-  inventorySubItems,
+  useMenuItems,
 } from "@/components/layout";
 import { useAuth } from "@/contexts/auth-context";
-import { usePagePermissions } from "@/hooks/use-page-permissions";
 import { StandardsSopsDialog } from "@/components/standards-sops-dialog";
 import { StationSopRail, StationSopManageModal } from "@/components/sop-link-chips";
 import { StationSopGate } from "@/components/station-sop-gate";
@@ -117,20 +114,14 @@ export function StationLayout({ planId, stationType, plan, children, headerSlot,
   // it when they're told it's there (Graeme, 28 Oct 2026).
   const [ovenTimingsOpen, setOvenTimingsOpen] = useState(false);
   const { state, logout, lockStation } = useAuth();
-  const { canAccess } = usePagePermissions();
   const andonBadge = useAndonBadge(stationType);
 
   const user = state.status === "authenticated" ? state.user : null;
 
-  const visibleNavItems = navItems.filter(item =>
-    canAccess(user?.role ?? "viewer", item.href)
-  );
-  const visibleProductItems = productNavItems.filter(item =>
-    canAccess(user?.role ?? "viewer", item.href)
-  );
-  const visibleInventoryItems = inventorySubItems.filter(item =>
-    canAccess(user?.role ?? "viewer", item.href)
-  );
+  // The same menu as everywhere else — The Business and Fix queue for the
+  // founder, granted pages, Finance (Graeme, 2 Dec 2026: they were missing
+  // here, the station menu built its own shorter list).
+  const { navForUser: visibleNavItems, productForUser: visibleProductItems, inventoryForUser: visibleInventoryItems } = useMenuItems();
 
   const station = STATIONS.find(s => s.key === stationType);
 

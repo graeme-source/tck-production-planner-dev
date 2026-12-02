@@ -124,27 +124,15 @@ export function leftSwipeCommits(o: { dx: number; viewportWidth: number; velocit
 }
 
 /**
- * The Business in the menu? On a touch screen (iPad, phone) the founder
- * reaches it by swiping from the left instead, so it comes out of the menu
- * there; with a mouse it stays. Anyone else Graeme has granted a Business
- * tab keeps the menu entry everywhere — the swipe is his alone.
- * "Touch screen" is decided by the pointer, not the width: iPad landscape
- * is as wide as a laptop.
+ * A touch screen (iPad, phone), decided by the pointer, not the width: iPad
+ * landscape is as wide as a laptop. The Business stays in the menu on every
+ * screen (Graeme, 2 Dec 2026); on touch the founder can also swipe in.
  */
 export function isTouchPrimary(o: { coarsePointer: boolean; canHover: boolean }): boolean {
   return o.coarsePointer || !o.canHover;
 }
 
-export function showBusinessInNav(o: { isFounder: boolean; coarsePointer: boolean; canHover: boolean; anyFinePointer?: boolean }): boolean {
-  if (!o.isFounder) return true;
-  // Any mouse or trackpad attached (a touchscreen PC, a desktop browser that
-  // reports itself oddly): keep it in the menu. Only a pure touch device
-  // relies on the swipe (Graeme, 2026-10-12: on the desktop it came and went).
-  if (o.anyFinePointer) return true;
-  return !isTouchPrimary(o);
-}
-
-/** Does the founder's left swipe work here? Only where the menu entry is hidden. */
+/** Does the founder's left swipe into The Business work here? On touch screens, off The Business itself. */
 export function businessSwipeEnabled(o: { isFounder: boolean; coarsePointer: boolean; canHover: boolean; onBusinessPage: boolean }): boolean {
   return o.isFounder && isTouchPrimary(o) && !o.onBusinessPage;
 }

@@ -20,7 +20,7 @@ import { BusinessSwipe, arrivedBySlide } from "@/components/business-swipe";
 import { useBusinessPagerActive } from "@/hooks/use-business-nav";
 import { MobileHeaderMenu, usePhoneHeader } from "@/components/mobile-header-menu";
 import { usePointerKind } from "@/hooks/use-touch-primary";
-import { quickActionsHandleStyle, showBusinessInNav } from "@/lib/edge-swipe";
+import { quickActionsHandleStyle } from "@/lib/edge-swipe";
 import { useAuth } from "@/contexts/auth-context";
 import { usePagePermissions } from "@/hooks/use-page-permissions";
 import { useIsRtwManager } from "@/hooks/use-rtw-manager";
@@ -720,47 +720,19 @@ export function NavLinks({
   );
 }
 
-export function Layout({ children }: { children: ReactNode }) {
-  const [location] = useLocation();
-  const search = useSearch();
-  // Every page change starts at the top — the container otherwise keeps the
-  // previous page's scroll position, which is how an improvement opened
-  // half-way down the screen (Graeme, 2026-09-07).
-  const mainScrollRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    mainScrollRef.current?.scrollTo({ top: 0 });
-  }, [location]);
-  const { state, logout, lockStation } = useAuth();
+/**
+ * What the menu lists for the signed-in person — ONE list for the main
+ * sidebar, the phone drawer and the station screens' slide-in menu (Graeme,
+ * 2 Dec 2026: The Business and Fix queue were missing from the station
+ * menu, which built its own shorter list). Role pages, Finance, feature
+ * grants, the accountants' finance-only menu, and the founder's own lines.
+ */
+export function useMenuItems() {
+  const { state } = useAuth();
   const user = state.status === "authenticated" ? state.user : null;
   const { canAccess } = usePagePermissions();
   const { can } = useFeatureAccess();
   const founderArea = useFounderArea();
-  const pointerKind = usePointerKind();
-  const [mobileOpen, setMobileOpen] = useState(false);
-  // Collapsible sidebar on tablet/desktop too — the hamburger in the top bar
-  // is always visible, so getting it back is one obvious tap. Choice sticks
-  // across sessions.
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(
-    () => localStorage.getItem("tck-sidebar-collapsed") === "1",
-  );
-  function handleMenuButton() {
-    if (window.matchMedia("(min-width: 768px)").matches) {
-      setSidebarCollapsed(c => {
-        localStorage.setItem("tck-sidebar-collapsed", c ? "0" : "1");
-        return !c;
-      });
-    } else {
-      setMobileOpen(true);
-    }
-  }
-  // SOPs dialog state lives at the Layout root (rather than inside TopBar)
-  // because the header has backdrop-blur, which creates a stacking context
-  // that traps any fixed-position child's z-index inside it. Rendering the
-  // dialog as a sibling of <main> keeps it above everything.
-  const [sopsOpen, setSopsOpen] = useState(false);
-  // Dock state now lives inside QuickActionsDock so station pages (which
-  // render outside Layout) can mount the same thing.
-
   const userRole = user?.role ?? "viewer";
   const isManagerOrAdmin = userRole === "admin" || userRole === "manager";
 
@@ -831,19 +803,62 @@ export function Layout({ children }: { children: ReactNode }) {
   // Fix queue sits on its own line straight below, founder account only
   // (it was a Business tab until 2026-09-29).
   //
-  // On a touch screen (iPad, phone) the FOUNDER's entry comes out of the
-  // menu: he swipes in from the left instead (components/business-swipe.tsx;
-  // Graeme, 2026-10-10). With a mouse it stays. Anyone else granted a tab
-  // keeps it everywhere.
+  // Always in the menu, touch screen or not, and in the station screens'
+  // menu too (Graeme, 2 Dec 2026: "I should be able to see them all the time
+  // when this menu is visible"). On a touch screen the founder's left swipe
+  // into The Business still works as well (components/business-swipe.tsx).
   if (founderArea.home) {
-    const founderItems: NavItem[] = showBusinessInNav({ isFounder: founderArea.isFounder, coarsePointer: pointerKind.coarsePointer, canHover: pointerKind.canHover, anyFinePointer: pointerKind.anyFinePointer })
-      ? [{ name: "The Business", href: founderArea.home, icon: Briefcase }]
-      : [];
+    const founderItems: NavItem[] = [{ name: "The Business", href: founderArea.home, icon: Briefcase }];
     if (founderArea.isFounder) founderItems.push({ name: "Fix queue", href: "/fix-queue", icon: Wrench });
     navForUser = [...founderItems, ...navForUser];
   }
   const productForUser = accountantOnly ? [] : visibleProductItems;
   const inventoryForUser = accountantOnly ? [] : visibleInventoryItems;
+  return { navForUser, productForUser, inventoryForUser, accountantOnly, userRole, isManagerOrAdmin };
+}
+
+export function Layout({ children }: { children: ReactNode }) {
+  const [location] = useLocation();
+  const search = useSearch();
+  // Every page change starts at the top — the container otherwise keeps the
+  // previous page's scroll position, which is how an improvement opened
+  // half-way down the screen (Graeme, 2026-09-07).
+  const mainScrollRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    mainScrollRef.current?.scrollTo({ top: 0 });
+  }, [location]);
+  const { state, logout, lockStation } = useAuth();
+  const user = state.status === "authenticated" ? state.user : null;
+  const { canAccess } = usePagePermissions();
+  const { can } = useFeatureAccess();
+  const founderArea = useFounderArea();
+  const pointerKind = usePointerKind();
+  const [mobileOpen, setMobileOpen] = useState(false);
+  // Collapsible sidebar on tablet/desktop too — the hamburger in the top bar
+  // is always visible, so getting it back is one obvious tap. Choice sticks
+  // across sessions.
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(
+    () => localStorage.getItem("tck-sidebar-collapsed") === "1",
+  );
+  function handleMenuButton() {
+    if (window.matchMedia("(min-width: 768px)").matches) {
+      setSidebarCollapsed(c => {
+        localStorage.setItem("tck-sidebar-collapsed", c ? "0" : "1");
+        return !c;
+      });
+    } else {
+      setMobileOpen(true);
+    }
+  }
+  // SOPs dialog state lives at the Layout root (rather than inside TopBar)
+  // because the header has backdrop-blur, which creates a stacking context
+  // that traps any fixed-position child's z-index inside it. Rendering the
+  // dialog as a sibling of <main> keeps it above everything.
+  const [sopsOpen, setSopsOpen] = useState(false);
+  // Dock state now lives inside QuickActionsDock so station pages (which
+  // render outside Layout) can mount the same thing.
+
+  const { navForUser, productForUser, inventoryForUser, accountantOnly, userRole } = useMenuItems();
 
   // DISPATCH_SUB_ITEMS included so Order Packing Live, Case Orders etc. name
   // themselves — without them the top bar (and its "Show me how" SOPs)
