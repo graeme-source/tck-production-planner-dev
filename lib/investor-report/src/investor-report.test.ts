@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  addMonths, booksMayBeOpen, factMonths, lastFinishedMonths, monthsBetween, periodLabel, previousPeriod, shortPeriodLabel, yearToDate,
+  addMonths, booksMayBeOpen, nextReportPeriod, periodFinished, factMonths, lastFinishedMonths, monthsBetween, periodLabel, previousPeriod, shortPeriodLabel, yearToDate,
   kMoney, pounds2,
   reportNumbers, highlights, statTiles, suggestedTiles, type MonthFacts, type ReportFacts,
   parseBody, unmatchedFigures, reportProblems,
@@ -32,6 +32,14 @@ describe("periods", () => {
   it("defaults to the last three finished months", () => {
     expect(lastFinishedMonths("2026-12-02")).toEqual({ from: "2026-09", to: "2026-11" });
     expect(lastFinishedMonths("2027-01-05")).toEqual({ from: "2026-10", to: "2026-12" });
+  });
+  it("the next report starts the month after the last one reported, three full months", () => {
+    // The July 2026 InDesign report covered January–May 2026.
+    expect(nextReportPeriod(null)).toEqual({ from: "2026-06", to: "2026-08" });
+    expect(nextReportPeriod("2026-08")).toEqual({ from: "2026-09", to: "2026-11" });
+    expect(nextReportPeriod("2026-11")).toEqual({ from: "2026-12", to: "2027-02" });
+    expect(periodFinished({ from: "2026-09", to: "2026-11" }, "2026-12-02")).toBe(true);
+    expect(periodFinished({ from: "2026-12", to: "2027-02" }, "2026-12-02")).toBe(false);
   });
   it("labels like the report covers", () => {
     expect(periodLabel("2026-09", "2026-11")).toBe("September–November 2026");
@@ -127,5 +135,14 @@ describe("problems that stop the final PDF", () => {
     expect(next.map(s => s.id)).toEqual(last.map(s => s.id));
     expect(next.find(s => s.kind === "letter")).toMatchObject({ body: "" });
     expect(next.find(s => s.id === "summary")).toMatchObject({ carriedOver: true });
+  });
+  it("a new report's cover goes back to the usual photo, and that's flagged", () => {
+    const last = firstReportSections().map(s => (s.kind === "cover" ? { ...s, photoId: 7 } : s));
+    const next = nextReportSections(last);
+    expect(next.find(s => s.kind === "cover")).toMatchObject({ photoId: null });
+    const flagged = (secs: Section[]) => reportProblems({ sections: secs, period: p, today: "2026-07-20", numbers: null, overflow: [] })
+      .some(x => x.sectionId === "cover" && x.level === "check");
+    expect(flagged(next)).toBe(true);
+    expect(flagged(last)).toBe(false);
   });
 });

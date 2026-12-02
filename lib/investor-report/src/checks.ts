@@ -128,6 +128,9 @@ export function reportProblems(input: ProblemInput): Problem[] {
     }
     const ph = words.match(PLACEHOLDER);
     if (ph) out.push({ level: "block", sectionId: s.id, text: `"${sectionTitle(s)}" still has "${ph[0]}" in it.` });
+    if (s.kind === "cover" && s.photoId == null) {
+      out.push({ level: "check", sectionId: s.id, text: "The cover still has the usual photo. Add this quarter's under Cover photo for this report, near the top." });
+    }
     if (s.carriedOver) out.push({ level: "check", sectionId: s.id, text: `"${sectionTitle(s)}" is word for word from the last report. Read it through, then tick it as checked.` });
   }
 
