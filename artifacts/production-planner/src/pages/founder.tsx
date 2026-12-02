@@ -1235,6 +1235,10 @@ function FounderDashboard() {
               (Graeme, 2026-09-25); the two month-average tiles follow. */}
           <KpiCard
             title="Today's AOV"
+            // Order totals as Shopify charges them (lib/order-revenue
+            // getNetRevenue: total_price less refunds) — shipping included
+            // (Graeme, 2 Dec 2026).
+            qualifier="Including shipping fees charged"
             value={monthSummary?.todayAov != null ? formatGBP(monthSummary.todayAov) : "—"}
             sub={monthSummary ? aovSub(monthSummary.todayRevenue, monthSummary.todayPaidOrderCount, "No paid orders yet today") : undefined}
             loading={monthLoading}
