@@ -1,0 +1,400 @@
+/**
+ * The MCP connector's tools (Graeme, 2 Dec 2026). READ ONLY — every tool
+ * only reads, reusing the Planner's own integration code (QuickBooks via
+ * lib/finance, Shopify via the orders mirror, Meta/Google spend, Klaviyo,
+ * production tables). Totals only: no customer names, emails or addresses
+ * ever leave. Each returns { summary, ...data }. Objective I.
+ */
+import { z } from "zod";
+import { db } from "@workspace/db";
+import { sql } from "drizzle-orm";
+import { loadQboBuckets } from "../lib/finance/profit-tracker-load";
+import { qboConfigured, qboReport } from "../lib/finance/qbo";
+import { forecastCashFlow, type CfBill, type CfItem, type CfOverride, type CfPayout } from "../lib/finance/cash-flow";
+import { ruleFromRow, type SupplierRule } from "../lib/finance/cash-flow-rules";
+import { loadOpenBills } from "../lib/finance/qbo-open-bills";
+import { loadShopifyPayouts } from "../lib/finance/shopify-payouts";
+import { getOrdersByLondonDays } from "../services/shopify";
+import { loadSpendDays } from "../lib/ad-spend-days";
+import { buildTrendSeries, type Granularity, type TrendSeries } from "../lib/sales-trend";
+import { isCountableOrder } from "../lib/order-revenue";
+import { getEmailRevenue } from "../lib/klaviyo-email-revenue";
+import { loadBatchCeilings } from "../lib/batch-ceiling-settings";
+import { londonDateString } from "../lib/london-time";
+import { balanceSheetLines, monthEnd, monthStart, monthsBetween, pnlRows, round2, words, type BucketTotals, type ReportRow } from "./tool-shapes";
+
+const MONTH = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "YYYY-MM");
+const DATE = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD");
+const { gbp, pct1 } = words;
+
+export class ToolInputError extends Error {}
+
+function months(from: string, to: string, max: number): string[] {
+  const m = monthsBetween(from, to, max);
+  if (!m) throw new ToolInputError(`from_month must be on or before to_month, and at most ${max} months`);
+  return m;
+}
+
+function daysBetween(from: string, to: string): number {
+  return Math.round((Date.parse(`${to}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / 86_400_000) + 1;
+}
+
+const monthRange = (max: number) => ({
+  from_month: MONTH.describe("First month, YYYY-MM"),
+  to_month: MONTH.describe(`Last month, YYYY-MM (at most ${max} months in all)`),
+});
+
+// Sales series by month or week, cached briefly (the Numbers page's maths).
+const trendCache = new Map<string, { at: number; series: TrendSeries; discounts: Map<string, number> }>();
+async function trend(from: string, to: string, granularity: Granularity) {
+  const key = `${from}|${to}|${granularity}`;
+  const hit = trendCache.get(key);
+  if (hit && Date.now() - hit.at < 5 * 60_000) return hit;
+  const [orders, spend] = await Promise.all([getOrdersByLondonDays(from, to), loadSpendDays(from, to)]);
+  const series = buildTrendSeries({ from, to, granularity, orders, spend: spend.days.map(d => ({ date: d.date, amount: d.amount })), now: new Date() });
+  const discounts = new Map<string, number>();
+  for (const o of orders) {
+    if (!isCountableOrder(o)) continue;
+    const m = londonDateString(new Date(o.created_at)).slice(0, 7);
+    discounts.set(m, (discounts.get(m) ?? 0) + (Number(o.total_discounts) || 0));
+  }
+  const value = { at: Date.now(), series, discounts };
+  trendCache.set(key, value);
+  if (trendCache.size > 20) trendCache.delete(trendCache.keys().next().value!);
+  return value;
+}
+
+export interface ToolDef {
+  name: string;
+  title: string;
+  description: string;
+  input: z.ZodRawShape;
+  run: (args: Record<string, unknown>) => Promise<{ summary: string } & Record<string, unknown>>;
+}
+
+export const TOOLS: ToolDef[] = [
+  {
+    name: "list_available_data",
+    title: "What the TCK Planner connector can see",
+    description: "Lists every data source this read-only connector covers (P&L, balance sheet, cash, sales, cohorts, production, ads, email) and the date ranges available. Call this first if unsure what to ask for.",
+    input: {},
+    async run() {
+      const [orders, ads, plans, eff, klaviyo] = await Promise.all([
+        db.execute<{ min: string | null; max: string | null }>(sql`SELECT min(created_at)::date::text AS min, max(created_at)::date::text AS max FROM shopify_orders_cache`),
+        db.execute<{ min: string | null; max: string | null }>(sql`SELECT min(spend_date)::text AS min, max(spend_date)::text AS max FROM founder_ad_spend`),
+        db.execute<{ min: string | null; max: string | null }>(sql`SELECT min(plan_date)::text AS min, max(plan_date)::text AS max FROM production_plans`),
+        db.execute<{ min: string | null; max: string | null }>(sql`SELECT min(date)::text AS min, max(date)::text AS max FROM team_efficiency_days`),
+        db.execute<{ n: number }>(sql`SELECT count(*)::int AS n FROM founder_settings WHERE key = 'klaviyo_api_key' AND value IS NOT NULL AND value <> ''`),
+      ]);
+      const range = (r: { rows: Array<{ min: string | null; max: string | null }> }) => ({ from: r.rows[0]?.min ?? null, to: r.rows[0]?.max ?? null });
+      const sources = {
+        quickbooks: { connected: qboConfigured(), tools: ["get_pnl", "get_balance_sheet", "get_cash_position"], note: "P&L by month from QuickBooks (accrual), from 2020 on." },
+        shopify_orders: { ...range(orders), tools: ["get_sales_summary", "get_cohorts"] },
+        ad_spend: { ...range(ads), tools: ["get_ad_summary"], note: "Meta + Google Ads spend per day." },
+        klaviyo: { connected: (klaviyo.rows[0]?.n ?? 0) > 0, tools: ["get_email_summary"] },
+        production_plans: { ...range(plans), tools: ["get_production_summary"] },
+        team_efficiency_days: { ...range(eff), tools: ["get_production_summary"], note: "Packs made, paid hours and headcount per production day." },
+      };
+      return { summary: `Orders ${sources.shopify_orders.from} to ${sources.shopify_orders.to}; QuickBooks ${sources.quickbooks.connected ? "connected" : "not connected"}; Klaviyo ${sources.klaviyo.connected ? "connected" : "not connected"}.`, today: londonDateString(), sources };
+    },
+  },
+  {
+    name: "get_pnl",
+    title: "Profit and loss by month",
+    description: "QuickBooks profit and loss by month (accrual basis, posted figures) for a range of up to 24 months: revenue, cost of sales, gross profit and margin, production labour, ad spend, overheads, other below-the-line costs and net profit. Accounts are grouped the way the Planner's profit tracker groups them.",
+    input: monthRange(24),
+    async run(a) {
+      const ms = months(String(a["from_month"]), String(a["to_month"]), 24);
+      const q = await loadQboBuckets(ms);
+      const r = pnlRows(q.months, q.totals as unknown as BucketTotals);
+      return { summary: r.summary, basis: "accrual, posted in QuickBooks", months: r.months, total: r.total };
+    },
+  },
+  {
+    name: "get_balance_sheet",
+    title: "Balance sheet",
+    description: "QuickBooks balance sheet (accrual) as at a date: assets, liabilities and equity, with their sections and accounts.",
+    input: { as_of: DATE.optional().describe("Date, YYYY-MM-DD (default today)") },
+    async run(a) {
+      const asOf = typeof a["as_of"] === "string" ? a["as_of"] : londonDateString();
+      if (asOf > londonDateString()) throw new ToolInputError("as_of can't be in the future");
+      const report = await qboReport<{ Rows?: { Row?: ReportRow[] } }>("BalanceSheet", { start_date: asOf, end_date: asOf, accounting_method: "Accrual" });
+      const lines = balanceSheetLines(report.Rows?.Row);
+      const find = (re: RegExp) => lines.find(l => re.test(l.name))?.amount ?? null;
+      const assets = find(/^(total )?assets$/i);
+      const liabilities = find(/^(total )?liabilities$/i);
+      const equity = find(/^(total )?equity$/i);
+      return {
+        summary: `As at ${asOf}: assets ${assets == null ? "n/a" : gbp(assets)}, liabilities ${liabilities == null ? "n/a" : gbp(liabilities)}, equity ${equity == null ? "n/a" : gbp(equity)}.`,
+        as_of: asOf, totals: { assets, liabilities, equity }, lines,
+      };
+    },
+  },
+  {
+    name: "get_cash_position",
+    title: "Cash position and forecast",
+    description: "The bank balance as last set in the Planner, and the day-by-day cash forecast from it: Shopify payouts in, QuickBooks bills out (on their due dates or the supplier's payment rule), regular money in/out. Returns totals, the lowest point and the closing balance — not individual bills.",
+    input: { days: z.number().int().min(7).max(90).optional().describe("Days ahead, 7–90 (default 30)") },
+    async run(a) {
+      const days = typeof a["days"] === "number" ? a["days"] : 30;
+      const today = londonDateString();
+      const [settings, itemRows, ruleRows, overrideRows, bills, payouts] = await Promise.all([
+        db.execute<{ bank_balance: string; balance_as_of: string }>(sql`SELECT bank_balance, to_char(balance_as_of, 'YYYY-MM-DD') AS balance_as_of FROM cash_flow_settings WHERE id = 1`),
+        db.execute<{ id: number; label: string; direction: "in" | "out"; amount: string; on_date: string | null; every_days: number | null; starts_on: string | null; ends_on: string | null; active: boolean }>(sql`
+          SELECT id, label, direction, amount, to_char(on_date, 'YYYY-MM-DD') AS on_date, every_days,
+                 to_char(starts_on, 'YYYY-MM-DD') AS starts_on, to_char(ends_on, 'YYYY-MM-DD') AS ends_on, active FROM cash_flow_items`),
+        db.execute<{ [k: string]: unknown; id: number; vendor_name: string; kind: string; days: number | null; day_of_month: number | null; cutoff_day: number | null; updated_by_name: string | null }>(sql`
+          SELECT id, vendor_name, kind, days, day_of_month, cutoff_day, updated_by_name FROM cash_flow_supplier_rules`),
+        db.execute<{ source: CfOverride["source"]; ref: string; occurrence: string; planned_date: string }>(sql`
+          SELECT source, ref, occurrence, to_char(planned_date, 'YYYY-MM-DD') AS planned_date FROM cash_flow_overrides`),
+        loadOpenBills(),
+        loadShopifyPayouts(),
+      ]);
+      const s = settings.rows[0];
+      const balance = s ? Number(s.bank_balance) : 0;
+      const balanceAsOf = s?.balance_as_of ?? today;
+      const billList: CfBill[] = (bills.bills ?? []).map(b => ({ id: b.id, vendorName: b.vendorName, docNumber: b.docNumber, txnDate: b.txnDate, dueDate: b.dueDate, termsId: b.termsId, termsName: b.termsName, balance: b.balance }));
+      const payoutList: CfPayout[] = (payouts.payouts ?? []).map(p => ({ id: p.id, date: p.date, status: p.status, net: p.net }));
+      const items = itemRows.rows.map(r => ({ id: Number(r.id), label: r.label, direction: r.direction, amount: Number(r.amount), onDate: r.on_date, everyDays: r.every_days, startsOn: r.starts_on, endsOn: r.ends_on, active: r.active })) as unknown as CfItem[];
+      const rules: SupplierRule[] = ruleRows.rows.flatMap(r => { const rule = ruleFromRow(r); return rule ? [{ vendorName: r.vendor_name, rule }] : []; });
+      const overrides: CfOverride[] = overrideRows.rows.map(r => ({ source: r.source, ref: r.ref, occurrence: r.occurrence, plannedDate: r.planned_date }));
+      const f = forecastCashFlow({ today, days, balance, balanceAsOf, bills: billList, payouts: payoutList, items, rules, overrides });
+      const closing = f.days.length ? f.days[f.days.length - 1]!.closing : f.openingBalance;
+      const billsOk = bills.connected && !bills.error;
+      const payoutsOk = payouts.available && !payouts.error;
+      const missing = [!billsOk && "QuickBooks bills", !payoutsOk && "Shopify payouts"].filter(Boolean).join(" and ");
+      return {
+        summary: `Bank balance ${gbp(balance)} (set ${balanceAsOf}); over the next ${days} days ${gbp(f.totalIn)} in, ${gbp(f.totalOut)} out, closing ${gbp(closing)}${f.lowest ? `, lowest ${gbp(f.lowest.balance)} on ${f.lowest.date}` : ""}.${missing ? ` ${missing} couldn't be read, so the forecast leaves them out.` : ""}`,
+        bank_balance: { amount: round2(balance), set_as_of: balanceAsOf },
+        forecast: {
+          days, opening: round2(f.openingBalance), total_in: round2(f.totalIn), total_out: round2(f.totalOut), closing: round2(closing), lowest: f.lowest,
+          by_week: weekly(f.days),
+        },
+        sources: { quickbooks_bills: billsOk, open_bills: billList.length, shopify_payouts: payoutsOk },
+      };
+    },
+  },
+  {
+    name: "get_sales_summary",
+    title: "Sales by month",
+    description: "Shopify sales by month for up to 12 months: net revenue, orders, paid orders, AOV, new vs returning customers (orders and revenue), subscription orders and revenue, and discounts given. Same rules as the Planner's Numbers page.",
+    input: monthRange(12),
+    async run(a) {
+      const ms = months(String(a["from_month"]), String(a["to_month"]), 12);
+      const from = monthStart(ms[0]!);
+      const to = [monthEnd(ms[ms.length - 1]!), londonDateString()].sort()[0]!;
+      const { series, discounts } = await trend(from, to, "month");
+      const rows = series.buckets.filter(b => !b.future).map(b => ({
+        month: b.key.slice(0, 7), partial: b.partial,
+        revenue: round2(b.revenue), orders: b.orders, paid_orders: b.paidOrders, aov: b.aov == null ? null : round2(b.aov),
+        new_customer_orders: b.newCustomerPaidOrders, returning_orders: b.returningOrders,
+        new_customer_revenue: round2(b.newCustomerRevenue), returning_revenue: round2(b.revenue - b.newCustomerRevenue),
+        subscription_orders: b.subscriptionOrders, subscription_revenue: round2(b.subscriptionRevenue),
+        discounts: round2(discounts.get(b.key.slice(0, 7)) ?? 0),
+      }));
+      const t = series.totals;
+      return {
+        summary: `${ms[0]} to ${ms[ms.length - 1]}: ${gbp(t.revenue)} from ${t.orders.toLocaleString("en-GB")} orders, AOV ${t.aov == null ? "n/a" : `£${t.aov.toFixed(2)}`}, new customers ${pct1(t.newCustomerSharePercent)} of paid orders.`,
+        months: rows,
+        total: { revenue: round2(t.revenue), orders: t.orders, aov: t.aov == null ? null : round2(t.aov), new_customer_revenue: round2(t.newCustomerRevenue), new_customer_orders: t.newCustomerPaidOrders },
+      };
+    },
+  },
+  {
+    name: "get_cohorts",
+    title: "New-customer cohorts",
+    description: "Customers grouped by the month of their FIRST order (all order history since 2017), for up to 24 cohort months: how many, first-order revenue, repeat orders and revenue since, and the share who reordered within 30, 60 and 90 days and to date. Order totals as charged (incl. VAT and delivery); cancelled orders left out. Counts only — no customer details.",
+    input: monthRange(24),
+    async run(a) {
+      const ms = months(String(a["from_month"]), String(a["to_month"]), 24);
+      const r = await db.execute<{ cohort: string; customers: number; first_revenue: string; repeat_orders: number; repeat_revenue: string; reordered_30: number; reordered_60: number; reordered_90: number; reordered_ever: number }>(sql`
+        WITH o AS (
+          SELECT payload->'customer'->>'id' AS cid, created_at AS at, COALESCE(NULLIF(payload->>'total_price', '')::numeric, 0) AS total
+            FROM shopify_orders_cache
+           WHERE payload->>'cancelled_at' IS NULL AND payload->'customer'->>'id' IS NOT NULL
+        ),
+        firsts AS (SELECT cid, min(at) AS first_at FROM o GROUP BY cid),
+        per AS (
+          SELECT f.cid, to_char(f.first_at AT TIME ZONE 'Europe/London', 'YYYY-MM') AS cohort,
+                 sum(o.total) FILTER (WHERE o.at = f.first_at) AS first_revenue,
+                 count(*) FILTER (WHERE o.at > f.first_at) AS repeat_orders,
+                 COALESCE(sum(o.total) FILTER (WHERE o.at > f.first_at), 0) AS repeat_revenue,
+                 min(o.at) FILTER (WHERE o.at > f.first_at) AS second_at, f.first_at
+            FROM firsts f JOIN o ON o.cid = f.cid
+           GROUP BY f.cid, f.first_at
+        )
+        SELECT cohort, count(*)::int AS customers, sum(first_revenue)::text AS first_revenue,
+               sum(repeat_orders)::int AS repeat_orders, sum(repeat_revenue)::text AS repeat_revenue,
+               count(*) FILTER (WHERE second_at <= first_at + interval '30 days')::int AS reordered_30,
+               count(*) FILTER (WHERE second_at <= first_at + interval '60 days')::int AS reordered_60,
+               count(*) FILTER (WHERE second_at <= first_at + interval '90 days')::int AS reordered_90,
+               count(*) FILTER (WHERE second_at IS NOT NULL)::int AS reordered_ever
+          FROM per WHERE cohort BETWEEN ${ms[0]!} AND ${ms[ms.length - 1]!}
+         GROUP BY cohort ORDER BY cohort
+      `);
+      const pct = (n: number, d: number) => (d ? round2((n / d) * 100) : null);
+      const cohorts = r.rows.map(c => ({
+        cohort: c.cohort, customers: c.customers,
+        first_order_revenue: round2(Number(c.first_revenue)), repeat_orders: c.repeat_orders, repeat_revenue: round2(Number(c.repeat_revenue)),
+        reorder_rate_30d_pct: pct(c.reordered_30, c.customers), reorder_rate_60d_pct: pct(c.reordered_60, c.customers),
+        reorder_rate_90d_pct: pct(c.reordered_90, c.customers), reorder_rate_to_date_pct: pct(c.reordered_ever, c.customers),
+        repeat_revenue_per_customer: c.customers ? round2(Number(c.repeat_revenue) / c.customers) : null,
+      }));
+      const n = cohorts.reduce((s, c) => s + c.customers, 0);
+      const ever = r.rows.reduce((s, c) => s + c.reordered_ever, 0);
+      return {
+        summary: `${n.toLocaleString("en-GB")} new customers across ${cohorts.length} cohorts; ${pct1(pct(ever, n))} have reordered so far.`,
+        note: "Recent cohorts have had less time to reorder.",
+        cohorts,
+      };
+    },
+  },
+  {
+    name: "get_production_summary",
+    title: "Production, capacity and staffing",
+    description: "Production by day or week for up to 92 days: calzone batches and mac & cheese packs planned, packs made and despatched, the daily batch capacity (DPT total), utilisation, paid production hours, headcount and the team efficiency score.",
+    input: {
+      from: DATE.describe("First day, YYYY-MM-DD"),
+      to: DATE.describe("Last day, YYYY-MM-DD (at most 92 days)"),
+      group_by: z.enum(["day", "week"]).optional().describe("day (default) or week"),
+    },
+    async run(a) {
+      const from = String(a["from"]); const to = String(a["to"]);
+      if (from > to || daysBetween(from, to) > 92) throw new ToolInputError("from must be on or before to, at most 92 days");
+      const week = a["group_by"] === "week";
+      const [planned, eff, ceilings] = await Promise.all([
+        db.execute<{ d: string; calzone: string; mac: string; other: string }>(sql`
+          SELECT p.plan_date::text AS d,
+                 COALESCE(sum(i.batches_target) FILTER (WHERE r.category ILIKE '%calzone%'), 0)::text AS calzone,
+                 COALESCE(sum(i.batches_target) FILTER (WHERE r.category = 'Macaroni Cheese'), 0)::text AS mac,
+                 COALESCE(sum(i.batches_target) FILTER (WHERE r.category IS NULL OR (r.category NOT ILIKE '%calzone%' AND r.category <> 'Macaroni Cheese')), 0)::text AS other
+            FROM production_plans p JOIN production_plan_items i ON i.plan_id = p.id JOIN recipes r ON r.id = i.recipe_id
+           WHERE p.plan_date BETWEEN ${from} AND ${to}
+           GROUP BY p.plan_date`),
+        db.execute<{ d: string; packs_by_line: Record<string, number> | null; packs_despatched: number; paid_hours: string; headcount: number; efficiency_pct: string | null; status: string }>(sql`
+          SELECT date::text AS d, packs_by_line, packs_despatched, paid_hours::text AS paid_hours, headcount, efficiency_pct::text AS efficiency_pct, status
+            FROM team_efficiency_days WHERE date BETWEEN ${from} AND ${to}`),
+        loadBatchCeilings(),
+      ]);
+      const cap = ceilings.withDoughPrep;
+      type Acc = { period: string; production_days: number; calzone_batches_planned: number; mac_packs_planned: number; other_batches_planned: number; packs_made: number; packs_despatched: number; paid_hours: number; headcount_max: number; eff: number[] };
+      const acc = new Map<string, Acc>();
+      const keyOf = (d: string) => {
+        if (!week) return d;
+        const dt = new Date(`${d}T12:00:00Z`); const dow = (dt.getUTCDay() + 6) % 7;
+        dt.setUTCDate(dt.getUTCDate() - dow); return dt.toISOString().slice(0, 10);
+      };
+      const get = (d: string) => {
+        const k = keyOf(d);
+        const x = acc.get(k) ?? { period: k, production_days: 0, calzone_batches_planned: 0, mac_packs_planned: 0, other_batches_planned: 0, packs_made: 0, packs_despatched: 0, paid_hours: 0, headcount_max: 0, eff: [] };
+        acc.set(k, x); return x;
+      };
+      for (const p of planned.rows) {
+        const x = get(p.d); x.production_days++;
+        x.calzone_batches_planned += Number(p.calzone); x.mac_packs_planned += Number(p.mac); x.other_batches_planned += Number(p.other);
+      }
+      for (const e of eff.rows) {
+        const x = get(e.d);
+        x.packs_made += Object.values(e.packs_by_line ?? {}).reduce((s, n) => s + (Number(n) || 0), 0);
+        x.packs_despatched += Number(e.packs_despatched) || 0;
+        x.paid_hours += Number(e.paid_hours) || 0;
+        x.headcount_max = Math.max(x.headcount_max, Number(e.headcount) || 0);
+        if (e.efficiency_pct != null && e.status === "ok") x.eff.push(Number(e.efficiency_pct));
+      }
+      const periods = [...acc.values()].sort((p, q) => p.period.localeCompare(q.period)).map(x => {
+        const capacity = cap * Math.max(1, x.production_days);
+        return {
+          [week ? "week_starting" : "date"]: x.period,
+          production_days: x.production_days,
+          calzone_batches_planned: x.calzone_batches_planned,
+          capacity_batches: x.production_days ? capacity : null,
+          utilisation_pct: x.production_days ? round2((x.calzone_batches_planned / capacity) * 100) : null,
+          mac_packs_planned: x.mac_packs_planned,
+          other_batches_planned: x.other_batches_planned,
+          packs_made: x.packs_made, packs_despatched: x.packs_despatched,
+          paid_hours: round2(x.paid_hours), headcount: x.headcount_max,
+          team_efficiency_pct: x.eff.length ? round2(x.eff.reduce((s, n) => s + n, 0) / x.eff.length) : null,
+        };
+      });
+      const batches = periods.reduce((s, p) => s + p.calzone_batches_planned, 0);
+      const hours = periods.reduce((s, p) => s + p.paid_hours, 0);
+      const days = periods.reduce((s, p) => s + p.production_days, 0);
+      return {
+        summary: `${from} to ${to}: ${batches.toLocaleString("en-GB")} calzone batches planned over ${days} production days (capacity ${cap}/day), ${Math.round(hours).toLocaleString("en-GB")} paid production hours.`,
+        daily_capacity_batches: cap,
+        periods,
+      };
+    },
+  },
+  {
+    name: "get_ad_summary",
+    title: "Ad spend and returns",
+    description: "Ad spend (Meta + Google Ads) by week or month for up to 12 months, with new-customer revenue and orders, new-customer ROAS (new-customer revenue ÷ spend) and cost per new customer (spend ÷ new customers). Same figures as the Planner's Numbers page.",
+    input: { ...monthRange(12), group_by: z.enum(["week", "month"]).optional().describe("month (default) or week") },
+    async run(a) {
+      const ms = months(String(a["from_month"]), String(a["to_month"]), 12);
+      const g: Granularity = a["group_by"] === "week" ? "week" : "month";
+      const from = monthStart(ms[0]!);
+      const to = [monthEnd(ms[ms.length - 1]!), londonDateString()].sort()[0]!;
+      const { series } = await trend(from, to, g);
+      const rows = series.buckets.filter(b => !b.future).map(b => ({
+        [g === "week" ? "week_starting" : "month"]: g === "week" ? b.key : b.key.slice(0, 7),
+        partial: b.partial,
+        ad_spend: b.adSpend == null ? null : round2(b.adSpend),
+        spend_days_recorded: b.spendDaysRecorded, days: b.spendDays,
+        new_customer_revenue: round2(b.newCustomerRevenue), new_customers: b.newCustomerPaidOrders,
+        new_customer_roas_pct: b.roasPercent,
+        cost_per_new_customer: b.adSpend != null && b.newCustomerPaidOrders > 0 ? round2(b.adSpend / b.newCustomerPaidOrders) : null,
+      }));
+      const t = series.totals;
+      const cac = t.adSpend != null && t.newCustomerPaidOrders > 0 ? t.adSpend / t.newCustomerPaidOrders : null;
+      return {
+        summary: `${ms[0]} to ${ms[ms.length - 1]}: ad spend ${t.adSpend == null ? "n/a" : gbp(t.adSpend)}, new-customer ROAS ${t.roasPercent == null ? "n/a" : `${t.roasPercent}%`}, cost per new customer ${cac == null ? "n/a" : `£${cac.toFixed(2)}`}.`,
+        periods: rows,
+        total: { ad_spend: t.adSpend == null ? null : round2(t.adSpend), new_customer_revenue: round2(t.newCustomerRevenue), new_customers: t.newCustomerPaidOrders, new_customer_roas_pct: t.roasPercent, cost_per_new_customer: cac == null ? null : round2(cac) },
+      };
+    },
+  },
+  {
+    name: "get_email_summary",
+    title: "Email revenue (Klaviyo)",
+    description: "Klaviyo-attributed email revenue by month for up to 12 months, split into campaigns and flows, with each flow's revenue and orders.",
+    input: monthRange(12),
+    async run(a) {
+      const ms = months(String(a["from_month"]), String(a["to_month"]), 12);
+      const out: Array<Record<string, unknown>> = [];
+      let total = 0;
+      for (const m of ms) {
+        const from = monthStart(m);
+        const to = [monthEnd(m), londonDateString()].sort()[0]!;
+        if (from > londonDateString()) break;
+        const r = await getEmailRevenue(from, to);
+        if (!r.connected) return { summary: "Klaviyo isn't connected in the Planner.", months: [] };
+        if (!r.ok) { out.push({ month: m, error: r.message }); continue; }
+        total += r.split.revenue;
+        out.push({
+          month: m, revenue: round2(r.split.revenue), orders: r.split.orders,
+          campaigns: { revenue: round2(r.split.campaigns.revenue), orders: r.split.campaigns.orders },
+          flows: { revenue: round2(r.split.flows.revenue), orders: r.split.flows.orders },
+          by_flow: r.split.byFlow.map(f => ({ name: f.name, revenue: round2(f.revenue), orders: f.orders })),
+        });
+      }
+      return { summary: `${ms[0]} to ${ms[ms.length - 1]}: ${gbp(total)} of email-attributed revenue.`, months: out };
+    },
+  },
+];
+
+/** Cash forecast days → weekly totals (Monday-starting). */
+function weekly(days: Array<{ date: string; ins: Array<{ amount: number }>; outs: Array<{ amount: number }>; closing: number }>) {
+  const out = new Map<string, { week_starting: string; money_in: number; money_out: number; closing: number }>();
+  for (const d of days) {
+    const dt = new Date(`${d.date}T12:00:00Z`); dt.setUTCDate(dt.getUTCDate() - ((dt.getUTCDay() + 6) % 7));
+    const k = dt.toISOString().slice(0, 10);
+    const w = out.get(k) ?? { week_starting: k, money_in: 0, money_out: 0, closing: 0 };
+    w.money_in += d.ins.reduce((s, l) => s + (Number(l.amount) || 0), 0);
+    w.money_out += d.outs.reduce((s, l) => s + (Number(l.amount) || 0), 0);
+    w.closing = d.closing;
+    out.set(k, w);
+  }
+  return [...out.values()].map(w => ({ ...w, money_in: round2(w.money_in), money_out: round2(w.money_out), closing: round2(w.closing) }));
+}

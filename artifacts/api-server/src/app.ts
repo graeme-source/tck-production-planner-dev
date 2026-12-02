@@ -6,6 +6,7 @@ import connectPgSimple from "connect-pg-simple";
 import rateLimit, { ipKeyGenerator } from "express-rate-limit";
 import path from "path";
 import router from "./routes";
+import { mountMcp } from "./mcp/index";
 import { BIG_BODY_JSON_ROUTES } from "./lib/big-body-routes";
 import { CSP_DIRECTIVES } from "./lib/csp";
 import publicSurveysRouter from "./routes/public-surveys";
@@ -156,6 +157,10 @@ app.use((req, _res, next) => {
   }
   next();
 });
+
+// The read-only MCP connector for Claude (2 Dec 2026; src/mcp): OAuth at the
+// root, the consent page, and /mcp. Needs the session (consent sign-in).
+mountMcp(app);
 
 app.use("/api", router);
 
