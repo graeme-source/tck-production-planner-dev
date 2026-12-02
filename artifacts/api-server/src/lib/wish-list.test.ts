@@ -5,6 +5,10 @@ import {
   commentRecipients,
   canEditItem,
   canManageWishList,
+  canOrderFromOrdersPage,
+  isOnOrdersPage,
+  keepsOrdersPageSend,
+  sendToOrdersProblem,
   canVoteToday,
   cleanProductUrl,
   findDuplicate,
@@ -248,5 +252,42 @@ describe("wish list comment notifications", () => {
   it("says whose item it is", () => {
     expect(commentNotificationMessage("Lorna Brown", "Spray bottles", true)).toBe("Lorna Brown commented on your wish list item: Spray bottles");
     expect(commentNotificationMessage("Graeme", "Spray bottles", false)).toBe("Graeme commented on a wish list item: Spray bottles");
+  });
+});
+
+describe("sent to the Orders page (Graeme, 2 Dec 2026)", () => {
+  const item = (over: Partial<{ status: string; sentToOrdersAt: Date | null; deletedAt: Date | null }> = {}) =>
+    ({ status: "approved", sentToOrdersAt: null, deletedAt: null, ...over });
+  const sent = new Date("2026-12-02T10:00:00Z");
+
+  it("only an approved item can be sent, and only once", () => {
+    expect(sendToOrdersProblem(item())).toBeNull();
+    expect(sendToOrdersProblem(item({ status: "requested" }))).toMatch(/Approve it first/);
+    expect(sendToOrdersProblem(item({ status: "declined" }))).toMatch(/Approve it first/);
+    expect(sendToOrdersProblem(item({ status: "ordered" }))).toMatch(/already been ordered/);
+    expect(sendToOrdersProblem(item({ sentToOrdersAt: sent }))).toMatch(/already on the Orders page/);
+    expect(sendToOrdersProblem(item({ deletedAt: sent }))).toMatch(/isn't on the list/);
+  });
+
+  it("shows on the Orders page until it's ordered, un-approved or removed", () => {
+    expect(isOnOrdersPage(item({ sentToOrdersAt: sent }))).toBe(true);
+    expect(isOnOrdersPage(item())).toBe(false);
+    expect(isOnOrdersPage(item({ sentToOrdersAt: sent, status: "ordered" }))).toBe(false);
+    expect(isOnOrdersPage(item({ sentToOrdersAt: sent, status: "declined" }))).toBe(false);
+    expect(isOnOrdersPage(item({ sentToOrdersAt: sent, deletedAt: sent }))).toBe(false);
+  });
+
+  it("un-approving takes it off for good; ordering and receiving keep the record", () => {
+    expect(keepsOrdersPageSend("requested")).toBe(false);
+    expect(keepsOrdersPageSend("declined")).toBe(false);
+    expect(keepsOrdersPageSend("approved")).toBe(true);
+    expect(keepsOrdersPageSend("ordered")).toBe(true);
+    expect(keepsOrdersPageSend("received")).toBe(true);
+  });
+
+  it("managers and admins can mark it bought from the Orders page; viewers can't", () => {
+    expect(canOrderFromOrdersPage({ email: "someone@example.test", role: "manager" })).toBe(true);
+    expect(canOrderFromOrdersPage({ email: "someone@example.test", role: "admin" })).toBe(true);
+    expect(canOrderFromOrdersPage({ email: "someone@example.test", role: "viewer" })).toBe(false);
   });
 });

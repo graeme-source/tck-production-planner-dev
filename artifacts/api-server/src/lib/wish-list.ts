@@ -29,6 +29,40 @@ export function canManageWishList(user: { email: string | null | undefined; role
   return isFounderEmail(user.email) || (!!user.role && WISH_LIST_MANAGER_ROLES.includes(user.role));
 }
 
+/** Who can mark a Wish List item bought from the Orders page: whoever does
+ *  the ordering there (managers and admins), and anyone who manages the list. */
+export function canOrderFromOrdersPage(user: { email: string | null | undefined; role: string | null | undefined }): boolean {
+  return canManageWishList(user) || user.role === "manager";
+}
+
+// ── Sent to the Orders page (Graeme, 2 Dec 2026) ───────────────────────────
+// "If I approve something to be purchased, I can also then click a button
+// and send it to the orders page with the link. It's an ad hoc order… gets
+// ordered by whoever does production plans next."
+
+interface SendableItem { status: string; sentToOrdersAt: Date | string | null; deletedAt?: Date | string | null }
+
+/** Why this item can't be sent to the Orders page (null = it can). Only
+ *  something approved is sent: nothing gets bought that hasn't been agreed. */
+export function sendToOrdersProblem(item: SendableItem): string | null {
+  if (item.deletedAt) return "That item isn't on the list any more";
+  if (item.status === "ordered" || item.status === "received") return "It has already been ordered";
+  if (item.status !== "approved") return "Approve it first, then send it to the Orders page";
+  if (item.sentToOrdersAt) return "It's already on the Orders page";
+  return null;
+}
+
+/** On the Orders page to be bought: sent, still approved, not yet ordered. */
+export function isOnOrdersPage(item: SendableItem): boolean {
+  return !item.deletedAt && item.status === "approved" && item.sentToOrdersAt != null;
+}
+
+/** A status change that un-approves an item takes it off the Orders page, so
+ *  approving it again later doesn't quietly put it back. */
+export function keepsOrdersPageSend(newStatus: WishListStatus): boolean {
+  return newStatus === "approved" || newStatus === "ordered" || newStatus === "received";
+}
+
 /** The requester may edit their own item while it's still "requested". */
 export function canEditItem(
   item: { createdByUserId: number | null; status: string },

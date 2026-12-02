@@ -25,6 +25,10 @@ export const wishListItemsTable = pgTable("wish_list_items", {
   orderedByUserId: integer("ordered_by_user_id").references(() => usersTable.id, { onDelete: "set null" }),
   orderedByName: text("ordered_by_name"),
   receivedAt: timestamp("received_at"),
+  // On the Orders page to be bought (migration 0419): set by the founder or
+  // an admin on an approved item; it shows there until marked ordered.
+  sentToOrdersAt: timestamp("sent_to_orders_at"),
+  sentToOrdersByName: text("sent_to_orders_by_name"),
   createdByUserId: integer("created_by_user_id").references(() => usersTable.id, { onDelete: "set null" }),
   createdByName: text("created_by_name"),
   createdAt: timestamp("created_at").notNull().defaultNow(),

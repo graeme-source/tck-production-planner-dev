@@ -13,6 +13,9 @@
  *   POST /:id/status       approve / ordered / received / declined (+ note)
  *                          — founder/admins
  *   DELETE /:id            soft delete — founder/admins
+ *   POST /:id/send-to-orders        put an approved item on the Orders page (or take it back) — founder/admins
+ *   GET  /for-orders                the items waiting on the Orders page
+ *   POST /:id/ordered-from-orders   "I've ordered it" from the Orders page — managers/admins
  *   GET  /:id/comments     the item's comments, oldest first (anyone signed in)
  *   POST /:id/comments     add one; tells the requester + earlier commenters
  *                          (migration 0343)
@@ -23,7 +26,7 @@
  */
 import { Router, type IRouter, type Request, type Response } from "express";
 import { z } from "zod";
-import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import {
   db,
   notificationsTable,
@@ -52,6 +55,10 @@ import {
   parsePriceToPence,
   readProductPage,
   storeNameFor,
+  canOrderFromOrdersPage,
+  isOnOrdersPage,
+  keepsOrdersPageSend,
+  sendToOrdersProblem,
   summariseVotes,
   titleFromUrl,
   unacknowledgedItems,
@@ -61,7 +68,7 @@ import {
 
 const router: IRouter = Router();
 
-interface Me { id: number; name: string | null; canManage: boolean }
+interface Me { id: number; name: string | null; canManage: boolean; canOrder: boolean }
 
 async function me(req: Request): Promise<Me | null> {
   const id = req.session.userId ?? null;
@@ -71,7 +78,7 @@ async function me(req: Request): Promise<Me | null> {
     .from(usersTable)
     .where(eq(usersTable.id, id));
   if (!u) return null;
-  return { id, name: u.name ?? null, canManage: canManageWishList({ email: u.email, role: u.role }) };
+  return { id, name: u.name ?? null, canManage: canManageWishList({ email: u.email, role: u.role }), canOrder: canOrderFromOrdersPage({ email: u.email, role: u.role }) };
 }
 
 function idParam(req: Request): number | null {
@@ -99,6 +106,8 @@ function toClient(item: WishListItem, votes: readonly VoteRow[], viewer: Me, tod
     orderedAt: item.orderedAt?.toISOString() ?? null,
     orderedByName: item.orderedByName,
     receivedAt: item.receivedAt?.toISOString() ?? null,
+    sentToOrdersAt: item.sentToOrdersAt?.toISOString() ?? null,
+    sentToOrdersByName: item.sentToOrdersByName,
     createdByName: item.createdByName,
     createdAt: item.createdAt.toISOString(),
     mine: item.createdByUserId === viewer.id,
@@ -508,6 +517,7 @@ router.post("/:id/status", validate(statusInput), async (req: Request, res: Resp
     };
     if (status === "ordered") { patch.orderedAt = now; patch.orderedByUserId = viewer.id; patch.orderedByName = viewer.name; }
     if (status === "received") patch.receivedAt = now;
+    if (!keepsOrdersPageSend(status)) { patch.sentToOrdersAt = null; patch.sentToOrdersByName = null; }
     const rows = await db.update(wishListItemsTable).set(patch)
       .where(and(eq(wishListItemsTable.id, id), isNull(wishListItemsTable.deletedAt)))
       .returning({ id: wishListItemsTable.id });
@@ -516,6 +526,86 @@ router.post("/:id/status", validate(statusInput), async (req: Request, res: Resp
   } catch (err) {
     console.error("[wish-list] status error:", err);
     res.status(500).json({ error: "Couldn't change the status" });
+  }
+});
+
+// ── Orders page: an approved item sent across to be bought (2 Dec 2026) ───
+// Graeme: "if I approve something to be purchased, I can also then click a
+// button and send it to the orders page with the link. It's an ad hoc
+// order… gets ordered by whoever does production plans next."
+
+const sendToOrdersInput = z.object({
+  /** false takes it back off the Orders page. */
+  send: z.boolean(),
+  /** Approve it in the same tap (only from "asked for"). */
+  approve: z.boolean().optional(),
+});
+
+router.post("/:id/send-to-orders", validate(sendToOrdersInput), async (req: Request, res: Response) => {
+  const id = idParam(req);
+  if (!id) { res.status(400).json({ error: "Invalid item" }); return; }
+  try {
+    const viewer = await me(req);
+    if (!viewer) { res.status(401).json({ error: "Not signed in" }); return; }
+    if (!viewer.canManage) { res.status(403).json({ error: "Only Graeme or an admin can send this to the Orders page" }); return; }
+    const { send, approve } = req.body as z.infer<typeof sendToOrdersInput>;
+    const [item] = await db.select().from(wishListItemsTable).where(and(eq(wishListItemsTable.id, id), isNull(wishListItemsTable.deletedAt)));
+    if (!item) { res.status(404).json({ error: "That item isn't on the list any more" }); return; }
+    const now = new Date();
+    if (!send) {
+      await db.update(wishListItemsTable).set({ sentToOrdersAt: null, sentToOrdersByName: null, updatedAt: now }).where(eq(wishListItemsTable.id, id));
+      res.json({ item: await oneItemForClient(id, viewer) });
+      return;
+    }
+    const approving = approve === true && item.status === "requested";
+    const problem = sendToOrdersProblem({ ...item, status: approving ? "approved" : item.status });
+    if (problem) { res.status(409).json({ error: problem }); return; }
+    await db.update(wishListItemsTable).set({
+      sentToOrdersAt: now, sentToOrdersByName: viewer.name, updatedAt: now,
+      ...(approving ? { status: "approved", statusChangedAt: now, statusChangedByName: viewer.name } : {}),
+    }).where(eq(wishListItemsTable.id, id));
+    res.json({ item: await oneItemForClient(id, viewer) });
+  } catch (err) {
+    console.error("[wish-list] send-to-orders error:", err);
+    res.status(500).json({ error: "Couldn't send it to the Orders page" });
+  }
+});
+
+/** What the Orders page shows: approved items sent across, oldest first. */
+router.get("/for-orders", async (req: Request, res: Response) => {
+  try {
+    const viewer = await me(req);
+    if (!viewer) { res.status(401).json({ error: "Not signed in" }); return; }
+    const today = londonDateString();
+    const items = (await liveItems()).filter(isOnOrdersPage)
+      .sort((a, b) => (a.sentToOrdersAt?.getTime() ?? 0) - (b.sentToOrdersAt?.getTime() ?? 0));
+    res.json({ canOrder: viewer.canOrder, items: items.map(i => toClient(i, [], viewer, today)) });
+  } catch (err) {
+    console.error("[wish-list] for-orders error:", err);
+    res.status(500).json({ error: "Couldn't load the Wish List items to buy" });
+  }
+});
+
+/** "I've ordered it", from the Orders page — whoever does the ordering. */
+router.post("/:id/ordered-from-orders", validate(z.object({})), async (req: Request, res: Response) => {
+  const id = idParam(req);
+  if (!id) { res.status(400).json({ error: "Invalid item" }); return; }
+  try {
+    const viewer = await me(req);
+    if (!viewer) { res.status(401).json({ error: "Not signed in" }); return; }
+    if (!viewer.canOrder) { res.status(403).json({ error: "Only a manager or admin can mark this ordered" }); return; }
+    const now = new Date();
+    // Only an item still waiting on the Orders page: two people tapping at
+    // once can't both order it.
+    const rows = await db.update(wishListItemsTable)
+      .set({ status: "ordered", statusChangedAt: now, statusChangedByName: viewer.name, orderedAt: now, orderedByUserId: viewer.id, orderedByName: viewer.name, updatedAt: now })
+      .where(and(eq(wishListItemsTable.id, id), isNull(wishListItemsTable.deletedAt), eq(wishListItemsTable.status, "approved"), isNotNull(wishListItemsTable.sentToOrdersAt)))
+      .returning({ id: wishListItemsTable.id });
+    if (rows.length === 0) { res.status(409).json({ error: "That one isn't waiting to be ordered any more" }); return; }
+    res.json({ item: await oneItemForClient(id, viewer) });
+  } catch (err) {
+    console.error("[wish-list] ordered-from-orders error:", err);
+    res.status(500).json({ error: "Couldn't mark it ordered" });
   }
 });
 
