@@ -67,7 +67,7 @@ import {
 import { parseISODate, resolveDeliveryDate } from "@/lib/order-delivery";
 import { kanbanWaitingLabel } from "@/lib/kanban-waiting";
 import { connectedInventoryLabel, type ConnectedInventoryInfo } from "@/lib/connected-inventory-label";
-import { kanbansToPutBack, openOrdersForSupplier, orderTargetFor, placedOrderEditState, showsPendingCard } from "@/lib/supplier-order-target";
+import { editingFirst, kanbansToPutBack, openOrdersForSupplier, orderTargetFor, placedOrderEditState, showsPendingCard } from "@/lib/supplier-order-target";
 import { cutoffStatus, sortByCutoff, type CutoffStatus, type SupplierCutoffInfo } from "@/lib/supplier-cutoff";
 import { SupplierCutoffBadge } from "@/components/supplier-cutoff-badge";
 import { SupplierSopBanner, SupplierSopAddButton } from "@/components/supplier-sop";
@@ -286,7 +286,7 @@ type Plan = {
 /** A placed order reopened into the To Order view for editing. Its delivery
  *  date is kept so the card starts at the order's own date, not today + lead
  *  time (fix-queue #194). */
-type ReopenedOrder = { id: number; expectedDeliveryDate: string | null };
+type ReopenedOrder = { id: number; expectedDeliveryDate: string | null; openedAt: number };
 
 type EditableLine = OrderLine & {
   checked: boolean;
@@ -388,6 +388,7 @@ function DroppableSupplierCard({
   return (
     <div
       ref={setNodeRef}
+      data-supplier-card={supplierId}
       className={cn(className, isOver && "ring-2 ring-primary border-primary/50 bg-primary/5")}
     >
       {children}
@@ -482,6 +483,9 @@ export default function Orders() {
   // they can edit + resubmit. Maps supplierId → existing PO id so the place
   // mutation can route to the resubmit endpoint instead of creating a new PO.
   const [reopenedPlacedOrders, setReopenedPlacedOrders] = useState<Record<number, ReopenedOrder>>({});
+  // The order just opened for editing: its card (now at the top of To Order)
+  // is scrolled into view once it's drawn.
+  const [scrollToSupplierId, setScrollToSupplierId] = useState<number | null>(null);
 
   // Suppliers whose placed order stays as it is while a SECOND, separate
   // order (own delivery date, own confirmation, own send) is built on the To
@@ -1066,8 +1070,9 @@ export default function Orders() {
 
     setReopenedPlacedOrders(prev => ({
       ...prev,
-      [supplierId]: { id: placedPO.id, expectedDeliveryDate: placedPO.expectedDeliveryDate ?? null },
+      [supplierId]: { id: placedPO.id, expectedDeliveryDate: placedPO.expectedDeliveryDate ?? null, openedAt: Date.now() },
     }));
+    setScrollToSupplierId(supplierId);
     // The card starts at the order's OWN delivery date (fix-queue #194). A
     // date moved earlier in this session belonged to a different order for
     // this supplier — drop it, or it would silently move this one.
@@ -1864,14 +1869,25 @@ export default function Orders() {
       orderDays: dir?.orderDays,
     };
   };
-  const pendingSuppliers = sortByCutoff(
+  // An order being edited goes above them all (Graeme, 2 Dec 2026), so
+  // it's in view and plainly being edited rather than seeming to vanish.
+  const pendingSuppliers = editingFirst(sortByCutoff(
     allPendingSuppliers.filter(s =>
       !dismissedSupplierIds.has(s.supplier.id) || reopenedSupplierIds.has(s.supplier.id)
     ),
     (s): CutoffStatus => reopenedSupplierIds.has(s.supplier.id)
       ? { kind: "none", reason: "no-cutoff", cutoffMinutes: null, orderDays: [] }
       : cutoffStatus(cutoffInfoFor(s.supplier.id, s.supplier), sortNow),
-  );
+  ), s => s.supplier.id, reopenedPlacedOrders);
+  // Bring the order just opened for editing into view (it's at the top of
+  // To Order). Waits until its card is drawn — the plan may be switching.
+  useEffect(() => {
+    if (scrollToSupplierId == null || viewFilter !== "pending") return;
+    const el = document.querySelector(`[data-supplier-card="${scrollToSupplierId}"]`);
+    if (!el) return;
+    el.scrollIntoView({ behavior: "smooth", block: "start" });
+    setScrollToSupplierId(null);
+  });
   const dismissedPendingSuppliers = allPendingSuppliers.filter(s =>
     dismissedSupplierIds.has(s.supplier.id) && !reopenedSupplierIds.has(s.supplier.id)
   );
@@ -2458,8 +2474,8 @@ export default function Orders() {
 
         return (
           <DroppableSupplierCard key={so.supplier.id} supplierId={so.supplier.id} className={cn(
-            "rounded-xl border bg-card overflow-hidden transition-colors",
-            isReopened ? "border-amber-500/40 ring-1 ring-amber-500/20" : "border-border"
+            "rounded-xl border bg-card overflow-hidden transition-colors scroll-mt-4",
+            isReopened ? "border-amber-500 ring-2 ring-amber-500/40" : "border-border"
           )}>
             <button
               onClick={() => toggleSupplier(so.supplier.id)}

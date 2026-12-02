@@ -5,6 +5,7 @@ import {
   placedOrderEditState,
   showsPendingCard,
   kanbansToPutBack,
+  editingFirst,
   type OpenOrderLike,
 } from "./supplier-order-target";
 
@@ -113,5 +114,18 @@ describe("kanbansToPutBack", () => {
       { ingredientId: 12, isKanban: false },
       { ingredientId: -1, isKanban: true },
     ])).toEqual([334]);
+  });
+});
+
+describe("editingFirst — an order being edited goes to the top (Graeme, 2 Dec 2026)", () => {
+  const ids = (xs: number[]) => xs;
+  it("moves the edited order's card to the top; the rest keep their order", () => {
+    expect(editingFirst(ids([1, 2, 3, 4]), x => x, { 3: { openedAt: 10 } })).toEqual([3, 1, 2, 4]);
+  });
+  it("two orders being edited: the one opened last comes first", () => {
+    expect(editingFirst(ids([1, 2, 3, 4]), x => x, { 2: { openedAt: 5 }, 4: { openedAt: 9 } })).toEqual([4, 2, 1, 3]);
+  });
+  it("nothing being edited leaves the list as it was", () => {
+    expect(editingFirst(ids([3, 1, 2]), x => x, {})).toEqual([3, 1, 2]);
   });
 });

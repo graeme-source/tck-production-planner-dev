@@ -114,3 +114,18 @@ export function placedOrderEditState(
 export function kanbansToPutBack(lines: ReadonlyArray<{ ingredientId: number; isKanban?: boolean }>): number[] {
   return [...new Set(lines.filter(l => l.isKanban && l.ingredientId > 0).map(l => l.ingredientId))];
 }
+
+/** Orders being edited go to the top of the To Order list, the one opened
+ *  last first (Graeme, 2 Dec 2026: re-opening an order sent its card to the
+ *  bottom, so it looked like it had disappeared). Everything else keeps its
+ *  order. `openedAt` maps supplier id → when its order was opened. */
+export function editingFirst<T>(
+  items: readonly T[],
+  supplierIdOf: (item: T) => number,
+  openedAt: Readonly<Record<number, { openedAt: number } | undefined>>,
+): T[] {
+  const editing = items
+    .filter(i => openedAt[supplierIdOf(i)] != null)
+    .sort((a, b) => openedAt[supplierIdOf(b)]!.openedAt - openedAt[supplierIdOf(a)]!.openedAt);
+  return [...editing, ...items.filter(i => openedAt[supplierIdOf(i)] == null)];
+}
