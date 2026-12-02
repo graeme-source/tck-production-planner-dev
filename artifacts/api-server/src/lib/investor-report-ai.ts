@@ -120,6 +120,7 @@ How the report must read:
 - Honest with bad news: say what happened, why, and what is being done. Never spin a loss as a win.
 - Figures: use ONLY the figures in THE NUMBERS, written the report's way — £119.5K, -£7.7K, 33.8%. Never invent, estimate or round to a different figure. Operating profit is before depreciation, interest and other costs, as on the P&L chart.
 - Events: mention nothing that happened (launches, hires, partners, problems) unless Graeme's notes say it. Where a page needs a detail only he can know, write it in [square brackets], e.g. [name the new wholesale partner] — he'll fill it in.
+- Reasons: say WHY a number moved only with a reason from Graeme's notes, in his notes' own terms. Don't add causes, intentions or judgements of your own ("that was planned", "helped by premium recipes", "the factory can handle anything"). If a big move has no reason in the notes, state the move and leave [why — add the reason] for him.
 - Length: each page is one A4 landscape page. Letter: 4-6 short paragraphs (about 230-300 words). A box of words above number tiles: 2-3 short paragraphs (under 110 words). Other text boxes: under 260 words for a page with one box, under 120 words each with two. Final note: 3-5 short paragraphs including the sign-off ("Thanks again," / "All the best," / "Graeme" as in July).
 - The letter opens after "Dear Investors," (already printed) and ends before "Kind regards," (already printed) — draft only the paragraphs in between.
 - Subheadings in a box are lines starting "## " in CAPITALS (as SHORT TERM / LONG TERM).
