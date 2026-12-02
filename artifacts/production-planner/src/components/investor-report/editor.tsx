@@ -185,6 +185,12 @@ export function ReportEditor({ id, onBack }: { id: number; onBack: () => void })
     change({ sections: next });
   };
 
+  /** Open a page and bring it into view (from the checks list). */
+  const openPage = (sid: string) => {
+    setOpen(sid);
+    requestAnimationFrame(() => document.getElementById(`ir-page-${sid}`)?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  };
+
   const move = (i: number, by: number) => {
     const next = [...sections];
     const [s] = next.splice(i, 1);
@@ -215,6 +221,10 @@ export function ReportEditor({ id, onBack }: { id: number; onBack: () => void })
           <span className={cn("rounded-full px-3 py-1 text-xs font-bold", STATUS[server.status].cls)}>{STATUS[server.status].label}</span>
           <div className="ml-auto flex flex-wrap items-center gap-2">
             {!locked ? <SaveChip state={save.state} error={save.error} onRetry={() => void save.flush()} /> : <span className="flex items-center gap-1 text-sm text-muted-foreground"><Lock className="h-4 w-4" /> Locked</span>}
+            {/* Below the two-column width the preview is at the foot of the page. */}
+            <Button variant="outline" className="xl:hidden" onClick={() => document.getElementById("ir-preview")?.scrollIntoView({ behavior: "smooth" })}>
+              <FileText className="mr-2 h-4 w-4" /> Preview
+            </Button>
             {!locked ? (
               <Button variant="outline" onClick={() => void act("refresh", "/refresh")} disabled={busy != null}>
                 {busy === "refresh" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />} Refresh numbers
@@ -236,7 +246,7 @@ export function ReportEditor({ id, onBack }: { id: number; onBack: () => void })
             onUseAll={applyAllToEmpty}
             sections={sections} />
 
-          <ChecksCard blocking={blocking} checks={checks} sections={sections} onOpen={sid => setOpen(sid)} />
+          <ChecksCard blocking={blocking} checks={checks} sections={sections} onOpen={openPage} />
 
           {/* Pages */}
           <div className="space-y-2">
@@ -258,7 +268,7 @@ export function ReportEditor({ id, onBack }: { id: number; onBack: () => void })
               const pageNo = sections.slice(0, i + 1).filter(x => x.include).length;
               const own = problems.filter(p => p.sectionId === s.id);
               return (
-                <Card key={s.id} className={cn("rounded-2xl transition-opacity", !s.include && "opacity-60")}>
+                <Card key={s.id} id={`ir-page-${s.id}`} className={cn("scroll-mt-4 rounded-2xl transition-opacity", !s.include && "opacity-60")}>
                   <div className="flex items-center gap-3 p-3">
                     <button type="button" onClick={() => setOpen(isOpen ? null : s.id)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
                       <span className={cn("flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-sm font-bold", s.include ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground")}>
@@ -322,7 +332,7 @@ export function ReportEditor({ id, onBack }: { id: number; onBack: () => void })
 
         {/* Right: the PDF as it will go out */}
         <div className="min-w-0">
-          <Card className="rounded-2xl xl:sticky xl:top-4">
+          <Card id="ir-preview" className="scroll-mt-4 rounded-2xl xl:sticky xl:top-4">
             <CardContent className="space-y-2 p-3">
               <div className="flex items-center gap-2">
                 <FileText className="h-4 w-4" />
@@ -331,7 +341,7 @@ export function ReportEditor({ id, onBack }: { id: number; onBack: () => void })
                 {pdfUrl ? <a href={pdfUrl} target="_blank" rel="noreferrer" className="ml-auto flex items-center gap-1 text-sm font-semibold underline">Open full size <ExternalLink className="h-3 w-3" /></a> : null}
               </div>
               {pdfUrl
-                ? <iframe src={`${pdfUrl}#view=FitH`} title="Investor report preview" className="h-[75dvh] w-full rounded-xl border bg-white" />
+                ? <iframe src={`${pdfUrl}#view=FitH&navpanes=0`} title="Investor report preview" className="h-[75dvh] w-full rounded-xl border bg-white" />
                 : <div className="flex h-[60dvh] items-center justify-center rounded-xl border bg-muted"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>}
             </CardContent>
           </Card>
