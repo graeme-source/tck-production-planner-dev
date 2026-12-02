@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  kpiBand, coreTileStatuses, CORE_TILE_ORDER, TILE_KPI_SOURCE,
+  kpiBand, coreTileStatuses, prepTileStatus, CORE_TILE_ORDER, TILE_KPI_SOURCE,
   MIN_ACTIVE_MINUTES, RUN_RATE_STANDARD, WRAPPING_STANDARD_PACKS_PER_HOUR,
 } from "./station-kpi-bands";
 
@@ -118,5 +118,17 @@ describe("stored production KPIs (Production KPIs page, 13 Nov 2026)", () => {
     const s = coreTileStatuses({ packing: at(52) }, { packing: { standard: 55, stretch: 60 } });
     expect(s.packing.band).toBe("amber");
     expect(coreTileStatuses({ packing: at(52) }).packing.band).toBe("green");
+  });
+});
+
+// Graeme, 2 Dec 2026: the Prepping For tile takes the prep team's score today.
+describe("prepTileStatus", () => {
+  it("takes the prep score's own band and says the score", () => {
+    expect(prepTileStatus({ score: 104, band: "green" })).toEqual({ band: "green", label: "On standard — prep 104% of a typical day" });
+    expect(prepTileStatus({ score: 86, band: "red", pending: true })).toMatchObject({ band: "red", label: expect.stringMatching(/86% .*\(estimate\)$/) });
+  });
+  it("stays neutral without a score, and says why", () => {
+    expect(prepTileStatus(null).band).toBe("neutral");
+    expect(prepTileStatus({ score: null, band: "neutral", noScoreReason: "mostly_help" })).toMatchObject({ band: "neutral", label: expect.stringMatching(/other stations/) });
   });
 });

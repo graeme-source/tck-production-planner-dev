@@ -23,7 +23,7 @@ import { usePrepProgress } from "@/hooks/use-prep-progress";
 import { FreshnessBadge } from "@/components/govee-freshness";
 import { useStationAssignment } from "@/hooks/use-station-assignment";
 import { addDayItems, dayKind, EMPTY_DAY_TOTALS, isItemBuilt, MAC_CHEESE_CATEGORY } from "@/lib/dashboard-day-totals";
-import { coreTileStatuses, CORE_TILE_ORDER, BAND_HEADER_CLASS, BAND_TEXT_CLASS, BAND_BAR_CLASS, BAND_ICON_CLASS, BAND_WORDS, type CoreTileKey, type TileKpiStatus } from "@/lib/station-kpi-bands";
+import { coreTileStatuses, prepTileStatus, CORE_TILE_ORDER, BAND_HEADER_CLASS, BAND_TEXT_CLASS, BAND_BAR_CLASS, BAND_ICON_CLASS, BAND_WORDS, type CoreTileKey, type TileKpiStatus } from "@/lib/station-kpi-bands";
 import { useRecipeColourLookup } from "@/components/recipe-swatch";
 
 interface AndonIssueSummary {
@@ -374,6 +374,20 @@ export default function Dashboard() {
     wrapping: wrappingSpeed ? { rate: wrappingSpeed.packsPerHour, activeMinutes: wrappingSpeed.activeMinutes } : null,
     packing: packingSpeed ? { rate: packingSpeed.ordersPerHour, activeMinutes: packingSpeed.activeMinutes ?? null } : null
   }, productionKpis);
+  // The Prepping For tile's colour follows the prep team's score today
+  // (Graeme, 2 Dec 2026) — the same query and key as the prep screens'
+  // PrepScoreLive, so they always agree.
+  const { data: prepToday } = useQuery<{ score: number | null; band: TileKpiStatus["band"]; pending?: boolean; noScoreReason?: "mostly_help" | "no_shift" | null } | null>({
+    queryKey: ["prep-kpi", "today"],
+    queryFn: async () => {
+      const res = await fetch(`${BASE}/api/prep-kpi/today`, { credentials: "include" });
+      if (!res.ok) throw new Error("Couldn't load the prep score");
+      return ((await res.json()) as { today: { score: number | null; band: TileKpiStatus["band"]; pending?: boolean; noScoreReason?: "mostly_help" | "no_shift" | null } | null }).today;
+    },
+    refetchInterval: 3 * 60_000,
+    staleTime: 60_000,
+  });
+  const prepStatus = prepTileStatus(prepToday);
   // The Packing tile's colour follows the packing & wrapping room's score,
   // not boxes/hr alone (Graeme, 20 Nov 2026); boxes/hr until it's known.
   const packingTileStatus: TileKpiStatus = roomToday?.score != null
@@ -543,7 +557,7 @@ export default function Dashboard() {
     ),
     prep: (
       <StatCard
-        kpi={coreStatus.prep}
+        kpi={prepStatus}
         title="Prepping For"
         value={prepPlanId == null ? "—" : (prepBatches?.calzoneBatches ?? "…").toString()}
         subtitle={prepTarget?.planDate
@@ -698,7 +712,8 @@ export default function Dashboard() {
 
       {/* Not-a-station row — the day's admin, above the stations and in its
           own colour so the green below means exactly one thing: the core
-          production line (Graeme, 2026-09-16). */}
+          production line (Graeme, 2026-09-16). Light yellow since
+          2 Dec 2026 (was slate-blue). */}
       <div>
         <p className="text-sm font-extrabold uppercase tracking-wider text-muted-foreground mb-2">Today's Admin</p>
         {/* Same grid as Core Production and Other Lines below, so the cards are
@@ -712,9 +727,10 @@ export default function Dashboard() {
           value="▶"
           subtitle="10-min Two Second Lean"
           icon={Sparkles}
-          color="text-slate-500"
-          bg="bg-slate-500/10"
-          headerClass="bg-slate-500"
+          color="text-yellow-700"
+          bg="bg-yellow-100"
+          headerClass={ADMIN_HEADER}
+          headerTextClass="text-stone-900"
           href="/meeting"
         />
         <StatCard
@@ -726,15 +742,16 @@ export default function Dashboard() {
           value={formatProgressValue(todayDeliveriesCount?.arrived ?? 0, todayDeliveriesCount?.total ?? 0)}
           subtitle="Deliveries · collections · visitor check-in"
           icon={PackageCheck}
-          color="text-slate-500"
-          bg="bg-slate-500/10"
-          headerClass="bg-slate-500"
+          color="text-yellow-700"
+          bg="bg-yellow-100"
+          headerClass={ADMIN_HEADER}
+          headerTextClass="text-stone-900"
           href="/deliveries"
           progress={(todayDeliveriesCount?.total ?? 0) > 0 ? {
             done: todayDeliveriesCount!.arrived,
             total: todayDeliveriesCount!.total,
             label: "arrived",
-            barClass: "bg-slate-500",
+            barClass: "bg-yellow-500",
             hideDetail: true,
           } : undefined}
         />
@@ -743,9 +760,10 @@ export default function Dashboard() {
           value="→"
           subtitle="Stock vs dispatch — today's pack"
           icon={ClipboardList}
-          color="text-slate-500"
-          bg="bg-slate-500/10"
-          headerClass="bg-slate-500"
+          color="text-yellow-700"
+          bg="bg-yellow-100"
+          headerClass={ADMIN_HEADER}
+          headerTextClass="text-stone-900"
           href="/pack-report"
         />
         {/* The morning meeting reviews yesterday's three KPIs; this reviews
@@ -756,9 +774,10 @@ export default function Dashboard() {
           value="▶"
           subtitle="Today's builder, packing, wonky and dog bin numbers"
           icon={MoonStar}
-          color="text-slate-500"
-          bg="bg-slate-500/10"
-          headerClass="bg-slate-500"
+          color="text-yellow-700"
+          bg="bg-yellow-100"
+          headerClass={ADMIN_HEADER}
+          headerTextClass="text-stone-900"
           href="/end-of-day"
         />
         </div>
@@ -1007,7 +1026,12 @@ function formatProgressValue(done: number, total: number): string {
 }
 
 
-function StatCard({ title, value, subtitle, icon: Icon, color, bg, href, onClick, progress, headerClass, kpi }: any & { progress?: StatProgress; kpi?: TileKpiStatus }) {
+/** Today's Admin headers: light yellow with dark words (Graeme, 2 Dec 2026,
+ *  was slate-blue) — paler than the station tiles' "just under standard"
+ *  yellow-400, so they never read as a warning. */
+const ADMIN_HEADER = "bg-yellow-200";
+
+function StatCard({ title, value, subtitle, icon: Icon, color, bg, href, onClick, progress, headerClass, headerTextClass, kpi }: any & { progress?: StatProgress; kpi?: TileKpiStatus; headerTextClass?: string }) {
   const status = kpi as TileKpiStatus | undefined;
   const pct = progress && progress.total > 0
     ? Math.min(100, Math.round((progress.done / progress.total) * 100))
@@ -1036,7 +1060,7 @@ function StatCard({ title, value, subtitle, icon: Icon, color, bg, href, onClick
           {/* Bigger and heavier so the right panel is found at a glance
               across a screen of them (Graeme, 13 Nov 2026); wraps rather
               than cutting a long name off. */}
-          <p className={cn("font-display font-extrabold text-xl xl:text-2xl leading-tight text-center break-words min-w-0", status ? BAND_TEXT_CLASS[status.band] : "text-white")}>
+          <p className={cn("font-display font-extrabold text-xl xl:text-2xl leading-tight text-center break-words min-w-0", status ? BAND_TEXT_CLASS[status.band] : (headerTextClass ?? "text-white"))}>
             {title}
             {status && <span className="sr-only">: {status.label}</span>}
           </p>

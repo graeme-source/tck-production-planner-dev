@@ -14,8 +14,8 @@
  *
  * Mixing, Sheeting, Building and Ovens are one production line — they all
  * come off building — so they all take the building run rate's colour.
- * Wrapping and Packing have their own KPIs; Dough Prep and Prepping For
- * have none yet.
+ * Wrapping and Packing have their own KPIs; Prepping For takes the prep
+ * team's score today (prepTileStatus, 2 Dec 2026); Dough Prep has none yet.
  */
 import { BUILDING_TARGET_BATCHES_PER_HOUR } from "@workspace/production-schedule";
 
@@ -216,3 +216,24 @@ export const BAND_LEGEND: { band: KpiBand; label: string; hint: string }[] = [
   { band: "red", label: "Red", hint: "over 10% under" },
   { band: "neutral", label: "No KPI yet", hint: "or too early to tell" },
 ];
+
+/** Today's prep score (GET /api/prep-kpi/today) — already banded 110 / 100 /
+ *  90 like the run rate — as the Prepping For tile's colour (Graeme, 2 Dec
+ *  2026: "if we now have the prep KPI in action, can we colour-code the prep
+ *  panel based on that"). Neutral until there's a score. */
+export interface PrepScoreReading {
+  score: number | null;
+  band: KpiBand;
+  pending?: boolean;
+  noScoreReason?: "mostly_help" | "no_shift" | null;
+}
+
+export function prepTileStatus(today: PrepScoreReading | null | undefined): TileKpiStatus {
+  if (!today) return { band: "neutral", label: "Prep score: nobody on a prep shift yet today" };
+  if (today.score == null) {
+    const why = today.noScoreReason === "mostly_help" ? "most of the prep was done by other stations"
+      : today.noScoreReason === "no_shift" ? "nobody on a prep shift" : "not enough prep yet";
+    return { band: "neutral", label: `Prep score: not scored — ${why}` };
+  }
+  return { band: today.band, label: `${BAND_WORDS[today.band]} — prep ${today.score}% of a typical day${today.pending ? " (estimate)" : ""}` };
+}
