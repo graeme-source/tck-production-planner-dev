@@ -2299,7 +2299,7 @@ function SortableProductionRow({ id, disabled, children }: {
  *                  where the fridge actually lands by close of play. */
 export type PackStockMode = "actual" | "predicted";
 
-export function ProductionPlanSlide({ data, slide, isPreviewing, stockMode = "actual", stickyTotals = false, compact = false, mainKitchenOnly = false, nextDayPager = false }: {
+export function ProductionPlanSlide({ data, slide, isPreviewing, stockMode = "actual", stickyTotals = false, compact = false, mainKitchenOnly = false }: {
   data: DashboardData;
   slide: MeetingSlide;
   isPreviewing: boolean;
@@ -2316,11 +2316,6 @@ export function ProductionPlanSlide({ data, slide, isPreviewing, stockMode = "ac
    *  rows, the stock totals and the oversell warning (Graeme, 2026-10-12 —
    *  its team doesn't attend). The Pack Report keeps every line. */
   mainKitchenOnly?: boolean;
-  /** Pack report (Graeme, 2 Dec 2026): arrows over the five stock and
-   *  production columns slide them to the next despatch day — stock left
-   *  tonight, that day's orders, the difference, its packs and batches —
-   *  so tomorrow's shortages show today. */
-  nextDayPager?: boolean;
 }) {
   // In a live meeting the pack is today's; in a preview of tomorrow's
   // meeting it's tomorrow's. Matches the old Short-on-pack behaviour.
@@ -2340,9 +2335,12 @@ export function ProductionPlanSlide({ data, slide, isPreviewing, stockMode = "ac
   // the rest of the afternoon (Graeme, 2026-08-13).
   const tomorrowMode = isPreviewing || showTomorrowPack;
   const effectivePlanDate = tomorrowMode ? data.tomorrow : data.today;
-  // The next-day page (pack report only, and only while the table shows
-  // today — after 3pm it already shows the next pack).
-  const pagerOn = nextDayPager && !tomorrowMode;
+  // The day arrows over the five stock + production columns — today, the
+  // next despatch day, the one after (Graeme, 2 Dec 2026). Part of the table
+  // itself, so the pack report and the morning meeting are the same report
+  // (one source of truth). Only while the table shows today: after 3pm, or
+  // previewing tomorrow's meeting, it already shows the next pack.
+  const pagerOn = !tomorrowMode;
   const [dayPage, setDayPage] = useState<0 | 1 | 2>(0);
   const lastPage: 1 | 2 = data.dayAfter ? 2 : 1;
   const effectivePlan = tomorrowMode ? (data.tomorrowPlan ?? { id: null, items: [] }) : data.todayPlan;
@@ -3021,11 +3019,11 @@ export function ProductionPlanSlide({ data, slide, isPreviewing, stockMode = "ac
         <div className="sticky bottom-0 z-10 mt-4">
           <div className="rounded-2xl border-2 border-border bg-card shadow-lg px-6 py-4 flex items-center justify-between gap-4">
             <div className="text-center flex-1">
-              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">In stock</p>
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{nextPage ? `In stock ${pageDay} morning` : "In stock"}</p>
               <p className="text-3xl font-display font-bold tabular-nums">{sumHave}</p>
             </div>
             <div className="text-center flex-1">
-              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Left to dispatch</p>
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{nextPage ? `Left to dispatch ${pageDay}` : "Left to dispatch"}</p>
               <p className="text-3xl font-display font-bold tabular-nums">{sumNeed}</p>
             </div>
             <div className="text-center flex-1">
@@ -3038,7 +3036,7 @@ export function ProductionPlanSlide({ data, slide, isPreviewing, stockMode = "ac
               </p>
             </div>
             <div className="text-center flex-1 border-l-2 border-border/60 pl-4">
-              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Today's production</p>
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{colDayCap} production</p>
               <p className="text-3xl font-display font-bold tabular-nums whitespace-nowrap">
                 {totalPacks}
                 <span className="text-sm font-medium text-muted-foreground ml-1">pk</span>
