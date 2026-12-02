@@ -132,3 +132,80 @@ export function assertNoSecrets(json: string, secrets: readonly string[]): void 
 
 /** Shared money/percent words for summaries. */
 export const words = { gbp, pct1 };
+
+// ── Sales / ads: daily buckets added up into months or weeks ───────────────
+
+/** The additive parts of a sales-trend bucket (lib/sales-trend.ts TrendFigures). */
+export interface DayFigures {
+  key: string; // London date the bucket starts, YYYY-MM-DD
+  partial?: boolean;
+  revenue: number; orders: number; paidOrders: number;
+  newCustomerRevenue: number; newCustomerPaidOrders: number; returningOrders: number;
+  subscriptionOrders: number; subscriptionRevenue: number;
+  adSpend: number | null; spendDaysRecorded: number; spendDays: number;
+}
+
+export interface PeriodFigures {
+  period: string; partial: boolean;
+  revenue: number; orders: number; paidOrders: number; aov: number | null;
+  newCustomerRevenue: number; newCustomerPaidOrders: number; returningOrders: number;
+  subscriptionOrders: number; subscriptionRevenue: number;
+  adSpend: number | null; spendDaysRecorded: number; spendDays: number;
+  /** New-customer revenue ÷ spend as a whole %, only when every day has a spend figure. */
+  roasPercent: number | null;
+}
+
+export const mondayOf = (d: string) => {
+  const dt = new Date(`${d}T12:00:00Z`);
+  dt.setUTCDate(dt.getUTCDate() - ((dt.getUTCDay() + 6) % 7));
+  return dt.toISOString().slice(0, 10);
+};
+
+/** Days → months ("YYYY-MM") or Monday-starting weeks, in order. Ratios are
+ *  worked out again from the sums, never averaged. */
+export function groupDays(days: readonly DayFigures[], by: "month" | "week"): PeriodFigures[] {
+  const out = new Map<string, PeriodFigures>();
+  for (const d of days) {
+    const period = by === "month" ? d.key.slice(0, 7) : mondayOf(d.key);
+    const p = out.get(period) ?? {
+      period, partial: false, revenue: 0, orders: 0, paidOrders: 0, aov: null, newCustomerRevenue: 0, newCustomerPaidOrders: 0,
+      returningOrders: 0, subscriptionOrders: 0, subscriptionRevenue: 0, adSpend: null, spendDaysRecorded: 0, spendDays: 0, roasPercent: null,
+    };
+    p.partial = p.partial || !!d.partial;
+    p.revenue += d.revenue; p.orders += d.orders; p.paidOrders += d.paidOrders;
+    p.newCustomerRevenue += d.newCustomerRevenue; p.newCustomerPaidOrders += d.newCustomerPaidOrders; p.returningOrders += d.returningOrders;
+    p.subscriptionOrders += d.subscriptionOrders; p.subscriptionRevenue += d.subscriptionRevenue;
+    if (d.adSpend != null) p.adSpend = (p.adSpend ?? 0) + d.adSpend;
+    p.spendDaysRecorded += d.spendDaysRecorded; p.spendDays += d.spendDays;
+    out.set(period, p);
+  }
+  return [...out.values()].sort((a, b) => a.period.localeCompare(b.period)).map(p => ({
+    ...p,
+    revenue: round2(p.revenue), newCustomerRevenue: round2(p.newCustomerRevenue), subscriptionRevenue: round2(p.subscriptionRevenue),
+    adSpend: p.adSpend == null ? null : round2(p.adSpend),
+    aov: p.paidOrders > 0 ? round2(p.revenue / p.paidOrders) : null,
+    roasPercent: p.adSpend != null && p.adSpend > 0 && p.spendDaysRecorded === p.spendDays ? Math.round((p.newCustomerRevenue / p.adSpend) * 100) : null,
+  }));
+}
+
+// ── Balance sheet headline (UK or US layout) ───────────────────────────────
+
+export function balanceHeadline(lines: readonly BalanceLine[]): Record<string, number | null> {
+  const top = lines.filter(l => l.depth === 0);
+  const find = (re: RegExp) => top.find(l => re.test(l.name.trim()))?.amount ?? null;
+  // The US layout nests Liabilities and Equity one level down.
+  const anyDepth = (re: RegExp) => lines.find(l => re.test(l.name.trim()))?.amount ?? null;
+  return {
+    fixed_assets: find(/^fixed assets?$/i),
+    cash_at_bank: find(/^cash at bank/i),
+    debtors: find(/^debtors$/i),
+    net_current_assets: find(/^net current assets \(liabilities\)$/i) ?? find(/^net current assets$/i),
+    creditors_within_one_year: find(/^creditors:? amounts falling due within one year$/i),
+    creditors_after_one_year: find(/^creditors:? amounts falling due after more than one year$/i),
+    total_net_assets: find(/^total net assets/i),
+    capital_and_reserves: find(/^capital and reserves$/i),
+    total_assets: find(/^(total )?assets$/i),
+    total_liabilities: anyDepth(/^(total )?liabilities$/i),
+    equity: anyDepth(/^(total )?equity$/i),
+  };
+}

@@ -84,7 +84,7 @@ describe("the tools: read-only, compact, totals only", () => {
       ] }, Summary: { ColData: [{ value: "Total Liabilities and Equity" }, { value: "250000" }] } },
     ] } });
     const out = await tool("get_balance_sheet").run({ as_of: "2026-11-30" }) as unknown as { totals: Record<string, number> };
-    expect(out.totals).toEqual({ assets: 250000, liabilities: 90000, equity: 160000 });
+    expect(out.totals).toEqual({ total_assets: 250000, total_liabilities: 90000, equity: 160000 });
     expect(m.report).toHaveBeenCalledWith("BalanceSheet", expect.objectContaining({ end_date: "2026-11-30", accounting_method: "Accrual" }));
     await expect(tool("get_balance_sheet").run({ as_of: "2999-01-01" })).rejects.toBeInstanceOf(ToolInputError);
   });

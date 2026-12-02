@@ -21,7 +21,7 @@ import { isCountableOrder } from "../lib/order-revenue";
 import { getEmailRevenue } from "../lib/klaviyo-email-revenue";
 import { loadBatchCeilings } from "../lib/batch-ceiling-settings";
 import { londonDateString } from "../lib/london-time";
-import { balanceSheetLines, monthEnd, monthStart, monthsBetween, pnlRows, round2, words, type BucketTotals, type ReportRow } from "./tool-shapes";
+import { balanceHeadline, balanceSheetLines, groupDays, monthEnd, monthStart, monthsBetween, pnlRows, round2, words, type BucketTotals, type DayFigures, type ReportRow } from "./tool-shapes";
 
 const MONTH = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "YYYY-MM");
 const DATE = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD");
@@ -44,9 +44,12 @@ const monthRange = (max: number) => ({
   to_month: MONTH.describe(`Last month, YYYY-MM (at most ${max} months in all)`),
 });
 
-// Sales series by month or week, cached briefly (the Numbers page's maths).
+// Sales by DAY (the Numbers page's maths), cached briefly; the tools add the
+// days up into months or weeks (tool-shapes groupDays). Asking the trend
+// builder for months directly falls back to days under 45 days, which came
+// back as one row per day labelled with the month (live check, 2 Dec 2026).
 const trendCache = new Map<string, { at: number; series: TrendSeries; discounts: Map<string, number> }>();
-async function trend(from: string, to: string, granularity: Granularity) {
+async function trend(from: string, to: string, granularity: Granularity = "day") {
   const key = `${from}|${to}|${granularity}`;
   const hit = trendCache.get(key);
   if (hit && Date.now() - hit.at < 5 * 60_000) return hit;
@@ -120,13 +123,15 @@ export const TOOLS: ToolDef[] = [
       if (asOf > londonDateString()) throw new ToolInputError("as_of can't be in the future");
       const report = await qboReport<{ Rows?: { Row?: ReportRow[] } }>("BalanceSheet", { start_date: asOf, end_date: asOf, accounting_method: "Accrual" });
       const lines = balanceSheetLines(report.Rows?.Row);
-      const find = (re: RegExp) => lines.find(l => re.test(l.name))?.amount ?? null;
-      const assets = find(/^(total )?assets$/i);
-      const liabilities = find(/^(total )?liabilities$/i);
-      const equity = find(/^(total )?equity$/i);
+      // UK layout (your QuickBooks) or US; whichever headings are there.
+      const h = balanceHeadline(lines);
+      const money = (n: number | null) => (n == null ? null : gbp(n));
+      const parts = h.total_net_assets != null
+        ? [`net assets ${money(h.total_net_assets)}`, h.net_current_assets != null && `net current assets ${money(h.net_current_assets)}`, h.cash_at_bank != null && `cash at bank ${money(h.cash_at_bank)}`, h.creditors_within_one_year != null && `creditors due within a year ${money(h.creditors_within_one_year)}`]
+        : [`assets ${money(h.total_assets) ?? "n/a"}`, `liabilities ${money(h.total_liabilities) ?? "n/a"}`, `equity ${money(h.equity) ?? "n/a"}`];
       return {
-        summary: `As at ${asOf}: assets ${assets == null ? "n/a" : gbp(assets)}, liabilities ${liabilities == null ? "n/a" : gbp(liabilities)}, equity ${equity == null ? "n/a" : gbp(equity)}.`,
-        as_of: asOf, totals: { assets, liabilities, equity }, lines,
+        summary: `As at ${asOf}: ${parts.filter(Boolean).join(", ")}.`,
+        as_of: asOf, totals: Object.fromEntries(Object.entries(h).filter(([, v]) => v != null)), lines,
       };
     },
   },
@@ -183,14 +188,14 @@ export const TOOLS: ToolDef[] = [
       const ms = months(String(a["from_month"]), String(a["to_month"]), 12);
       const from = monthStart(ms[0]!);
       const to = [monthEnd(ms[ms.length - 1]!), londonDateString()].sort()[0]!;
-      const { series, discounts } = await trend(from, to, "month");
-      const rows = series.buckets.filter(b => !b.future).map(b => ({
-        month: b.key.slice(0, 7), partial: b.partial,
-        revenue: round2(b.revenue), orders: b.orders, paid_orders: b.paidOrders, aov: b.aov == null ? null : round2(b.aov),
-        new_customer_orders: b.newCustomerPaidOrders, returning_orders: b.returningOrders,
-        new_customer_revenue: round2(b.newCustomerRevenue), returning_revenue: round2(b.revenue - b.newCustomerRevenue),
-        subscription_orders: b.subscriptionOrders, subscription_revenue: round2(b.subscriptionRevenue),
-        discounts: round2(discounts.get(b.key.slice(0, 7)) ?? 0),
+      const { series, discounts } = await trend(from, to);
+      const rows = groupDays(series.buckets.filter(b => !b.future) as unknown as DayFigures[], "month").map(p => ({
+        month: p.period, partial: p.partial || p.period === londonDateString().slice(0, 7),
+        revenue: p.revenue, orders: p.orders, paid_orders: p.paidOrders, aov: p.aov,
+        new_customer_orders: p.newCustomerPaidOrders, returning_orders: p.returningOrders,
+        new_customer_revenue: p.newCustomerRevenue, returning_revenue: round2(p.revenue - p.newCustomerRevenue),
+        subscription_orders: p.subscriptionOrders, subscription_revenue: p.subscriptionRevenue,
+        discounts: round2(discounts.get(p.period) ?? 0),
       }));
       const t = series.totals;
       return {
@@ -336,15 +341,15 @@ export const TOOLS: ToolDef[] = [
       const g: Granularity = a["group_by"] === "week" ? "week" : "month";
       const from = monthStart(ms[0]!);
       const to = [monthEnd(ms[ms.length - 1]!), londonDateString()].sort()[0]!;
-      const { series } = await trend(from, to, g);
-      const rows = series.buckets.filter(b => !b.future).map(b => ({
-        [g === "week" ? "week_starting" : "month"]: g === "week" ? b.key : b.key.slice(0, 7),
-        partial: b.partial,
-        ad_spend: b.adSpend == null ? null : round2(b.adSpend),
-        spend_days_recorded: b.spendDaysRecorded, days: b.spendDays,
-        new_customer_revenue: round2(b.newCustomerRevenue), new_customers: b.newCustomerPaidOrders,
-        new_customer_roas_pct: b.roasPercent,
-        cost_per_new_customer: b.adSpend != null && b.newCustomerPaidOrders > 0 ? round2(b.adSpend / b.newCustomerPaidOrders) : null,
+      const { series } = await trend(from, to);
+      const rows = groupDays(series.buckets.filter(b => !b.future) as unknown as DayFigures[], g === "week" ? "week" : "month").map(p => ({
+        [g === "week" ? "week_starting" : "month"]: p.period,
+        partial: p.partial,
+        ad_spend: p.adSpend,
+        spend_days_recorded: p.spendDaysRecorded, days: p.spendDays,
+        new_customer_revenue: p.newCustomerRevenue, new_customers: p.newCustomerPaidOrders,
+        new_customer_roas_pct: p.roasPercent,
+        cost_per_new_customer: p.adSpend != null && p.newCustomerPaidOrders > 0 ? round2(p.adSpend / p.newCustomerPaidOrders) : null,
       }));
       const t = series.totals;
       const cac = t.adSpend != null && t.newCustomerPaidOrders > 0 ? t.adSpend / t.newCustomerPaidOrders : null;

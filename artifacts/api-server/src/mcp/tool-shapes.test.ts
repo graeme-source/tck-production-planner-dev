@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assertNoSecrets, balanceSheetLines, monthEnd, monthsBetween, pnlRows, secretValues, type BucketTotals } from "./tool-shapes";
+import { assertNoSecrets, balanceHeadline, balanceSheetLines, groupDays, monthEnd, monthsBetween, pnlRows, secretValues, type BucketTotals, type DayFigures } from "./tool-shapes";
 import { consentCsp, isAllowedRedirect, hashSecret, newSecret, redirectWith } from "./oauth-rules";
 
 // Graeme, 2 Dec 2026: the read-only MCP connector for Claude.
@@ -82,5 +82,40 @@ describe("consent page policy", () => {
     expect(live).not.toContain("localhost");
     expect(live).toContain("frame-ancestors 'none'");
     expect(consentCsp({ production: false })).toContain("http://localhost:*");
+  });
+});
+
+// Regressions from the first live run (2 Dec 2026): November came back as 30
+// rows (one per day, each labelled 2026-11), and the UK balance sheet's
+// headline read "n/a".
+describe("days add up into months and weeks", () => {
+  const day = (key: string, revenue: number, paid: number, spend: number | null, nc = 0): DayFigures => ({
+    key, revenue, orders: paid, paidOrders: paid, newCustomerRevenue: nc, newCustomerPaidOrders: nc ? 1 : 0, returningOrders: nc ? paid - 1 : paid,
+    subscriptionOrders: 0, subscriptionRevenue: 0, adSpend: spend, spendDaysRecorded: spend == null ? 0 : 1, spendDays: 1,
+  });
+  const days = [day("2026-11-01", 100, 2, 10, 40), day("2026-11-02", 300, 4, 20, 50), day("2026-12-01", 50, 1, null)];
+  it("one row per month, ratios from the sums", () => {
+    const m = groupDays(days, "month");
+    expect(m.map(r => r.period)).toEqual(["2026-11", "2026-12"]);
+    expect(m[0]).toMatchObject({ revenue: 400, paidOrders: 6, aov: 66.67, adSpend: 30, roasPercent: 300 });
+    expect(m[1]).toMatchObject({ adSpend: null, roasPercent: null });
+  });
+  it("weeks start on Monday", () => {
+    expect(groupDays(days, "week").map(r => r.period)).toEqual(["2026-10-26", "2026-11-02", "2026-11-30"]); // Sun 1 Nov is the end of a week
+  });
+});
+
+describe("balance sheet headline in the UK layout", () => {
+  it("reads net assets, net current assets, cash and creditors", () => {
+    const h = balanceHeadline([
+      { name: "Fixed Asset", depth: 0, amount: 252783.41 },
+      { name: "Cash at bank and in hand", depth: 0, amount: -67317.01 },
+      { name: "Net current assets", depth: 0, amount: 51806.58 },
+      { name: "Creditors: amounts falling due within one year", depth: 0, amount: 87853.54 },
+      { name: "Net current assets (liabilities)", depth: 0, amount: -36046.96 },
+      { name: "Total net assets (liabilities)", depth: 0, amount: 186788.45 },
+      { name: "Capital and Reserves", depth: 0, amount: 186788.45 },
+    ]);
+    expect(h).toMatchObject({ fixed_assets: 252783.41, cash_at_bank: -67317.01, net_current_assets: -36046.96, creditors_within_one_year: 87853.54, total_net_assets: 186788.45, capital_and_reserves: 186788.45 });
   });
 });
