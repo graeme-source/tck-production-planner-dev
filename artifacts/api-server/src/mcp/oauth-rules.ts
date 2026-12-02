@@ -50,3 +50,27 @@ export function redirectWith(redirectUri: string, params: Record<string, string 
 /** Seconds from now → a Date; and whether a stored expiry has passed. */
 export const inSeconds = (s: number, now = Date.now()) => new Date(now + s * 1000);
 export const expired = (at: Date | string, now = Date.now()) => new Date(at).getTime() <= now;
+
+/**
+ * The consent page's own Content-Security-Policy (Graeme, 2 Dec 2026). The
+ * Planner's policy has form-action 'self', and browsers apply it to the
+ * redirect that follows a form post — so pressing Allow created the code but
+ * the browser refused to send it back to claude.ai ("This link has expired"
+ * on the retry). Here form-action also allows Claude's own addresses (and a
+ * local Inspector on a test server); everything else stays as strict.
+ */
+export function consentCsp(opts: { production: boolean }): string {
+  const formAction = ["'self'", "https://claude.ai", "https://claude.com", "https://www.claude.ai", "https://www.claude.com"];
+  if (!opts.production) formAction.push("http://localhost:*", "http://127.0.0.1:*");
+  return [
+    "default-src 'self'",
+    "script-src 'self' 'unsafe-inline'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data:",
+    "connect-src 'self'",
+    `form-action ${formAction.join(" ")}`,
+    "frame-ancestors 'none'",
+    "base-uri 'self'",
+    "object-src 'none'",
+  ].join("; ");
+}

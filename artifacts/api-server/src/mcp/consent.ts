@@ -9,9 +9,16 @@ import { Router, type IRouter, type Request, type Response } from "express";
 import { randomBytes, timingSafeEqual } from "crypto";
 import { createCode, decideRequest, getClient, getOpenRequest } from "./oauth-store";
 import { isConnectorUser } from "./oauth-provider";
-import { redirectWith } from "./oauth-rules";
+import { consentCsp, redirectWith } from "./oauth-rules";
 
 const router: IRouter = Router();
+
+// Replaces the Planner-wide policy for these pages only: Allow must be able
+// to send the browser back to Claude (see consentCsp).
+router.use((_req, res, next) => {
+  res.setHeader("Content-Security-Policy", consentCsp({ production: process.env["NODE_ENV"] === "production" }));
+  next();
+});
 
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { assertNoSecrets, balanceSheetLines, monthEnd, monthsBetween, pnlRows, secretValues, type BucketTotals } from "./tool-shapes";
-import { isAllowedRedirect, hashSecret, newSecret, redirectWith } from "./oauth-rules";
+import { consentCsp, isAllowedRedirect, hashSecret, newSecret, redirectWith } from "./oauth-rules";
 
 // Graeme, 2 Dec 2026: the read-only MCP connector for Claude.
 describe("month ranges", () => {
@@ -70,5 +70,17 @@ describe("OAuth rules", () => {
     expect(hashSecret(a)).toMatch(/^[0-9a-f]{64}$/);
     expect(redirectWith("https://claude.ai/api/mcp/auth_callback", { code: "c1", state: "s1", error: undefined }))
       .toBe("https://claude.ai/api/mcp/auth_callback?code=c1&state=s1");
+  });
+});
+
+// Regression (2 Dec 2026): Allow created the code but the Planner's
+// form-action 'self' stopped the browser going back to claude.ai.
+describe("consent page policy", () => {
+  it("lets the Allow form hand back to Claude, and nowhere else on live", () => {
+    const live = consentCsp({ production: true });
+    expect(live).toMatch(/form-action 'self' https:\/\/claude\.ai https:\/\/claude\.com/);
+    expect(live).not.toContain("localhost");
+    expect(live).toContain("frame-ancestors 'none'");
+    expect(consentCsp({ production: false })).toContain("http://localhost:*");
   });
 });
