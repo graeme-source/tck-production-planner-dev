@@ -26,7 +26,8 @@ export async function combineInvoicePages(pages: readonly InvoicePage[]): Promis
     <Document title="Invoice" creator="TCK Planner — goods-in">
       {pages.map((p, i) => (
         <Page key={i} size="A4" style={{ padding: 12, backgroundColor: "#FFFFFF" }}>
-          <Image src={{ data: p.bytes, format: p.mime === "image/png" ? "png" : "jpg" }} style={{ width: "100%", height: "100%", objectFit: "contain" }} />
+          {/* A4 less the padding, exactly — a box any taller won't fit the page. */}
+          <Image src={{ data: p.bytes, format: p.mime === "image/png" ? "png" : "jpg" }} style={{ width: 571, height: 817, objectFit: "contain" }} />
         </Page>
       ))}
     </Document>,
