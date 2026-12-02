@@ -44,9 +44,15 @@ export const DEFAULT_BONUS_SCHEME: BonusScheme = {
  * Where the curve tops out (Graeme, 29 Nov 2026): the stretch target, or the
  * best-ever month when that's lower — "the bonus structure the same up to the
  * best-ever month, as if we set the stretch target to the best-ever month",
- * so a big stretch target never makes a record month pay little. Above it,
- * the usual extra per step up to the most it pays. A best month at or under
- * the minimum changes nothing.
+ * so a big stretch target never makes a record month pay little. A best
+ * month at or under the minimum changes nothing.
+ *
+ * Past a record that topped the curve, the SAME curve carries on (Graeme,
+ * 2 Dec 2026: "when it goes past the record month, it still gets steeper
+ * towards a higher ceiling") up to the most it pays — it used to switch to
+ * the flat extra-per-step there, so the climb went shallow exactly when the
+ * record was beaten. `curvePastTop` on revenueBonus/bonusFor. Past the real
+ * stretch target it's still the extra per step.
  */
 export function curveTop(minimum: number, stretch: number, bestMonth: number | null | undefined): number {
   if (bestMonth == null || !Number.isFinite(bestMonth)) return stretch;
@@ -54,8 +60,13 @@ export function curveTop(minimum: number, stretch: number, bestMonth: number | n
 }
 
 /** The bonus the revenue earns, before the profit check (whole pounds). */
-export function revenueBonus(revenue: number, minimum: number, stretch: number, s: BonusScheme): number {
+export function revenueBonus(revenue: number, minimum: number, stretch: number, s: BonusScheme, curvePastTop = false): number {
   if (!(revenue >= minimum) || !(minimum > 0)) return 0;
+  if (curvePastTop && stretch > minimum && revenue >= stretch) {
+    const beyond = (revenue - minimum) / (stretch - minimum);
+    const climbed = s.atMinimum + (s.atStretch - s.atMinimum) * Math.pow(beyond, Math.max(0.1, s.curve));
+    return Math.round(Math.min(Math.max(s.maxBonus, s.atStretch), Math.max(s.atStretch, climbed)));
+  }
   if (stretch <= minimum || revenue >= stretch) {
     const top = Math.max(stretch, minimum);
     const steps = s.step > 0 ? Math.floor((revenue - top) / s.step) : 0;
@@ -80,9 +91,13 @@ export interface BonusResult {
   reason: "below-minimum" | "full" | "cut-by-profit" | "no-profit-room";
 }
 
-export function bonusFor(input: { revenue: number; profit: number; minimum: number; stretch: number }, s: BonusScheme): BonusResult {
+export function bonusFor(input: {
+  revenue: number; profit: number; minimum: number; stretch: number;
+  /** `stretch` here is a record month that topped the curve: carry the curve on past it. */
+  curvePastTop?: boolean;
+}, s: BonusScheme): BonusResult {
   const { revenue, profit, minimum, stretch } = input;
-  const earned = revenueBonus(revenue, minimum, stretch, s);
+  const earned = revenueBonus(revenue, minimum, stretch, s, input.curvePastTop);
   const progress = revenue < minimum ? 0 : stretch <= minimum ? 1 : Math.min(1, (revenue - minimum) / (stretch - minimum));
   const profitFloor = Math.round(Math.max(0, revenue) * s.profitFloorPct) / 100;
   const room = Math.max(0, Math.floor(profit - profitFloor));
@@ -126,17 +141,17 @@ export function bonusRevenue(worked: number | null | undefined, typed: number | 
 
 /** Revenue points for the "what it pays" table: the minimum, quarters to
  *  stretch, then each step above stretch until the cap. */
-export function bonusLadder(minimum: number, stretch: number, s: BonusScheme): Array<{ revenue: number; bonus: number; profitNeeded: number }> {
+export function bonusLadder(minimum: number, stretch: number, s: BonusScheme, curvePastTop = false): Array<{ revenue: number; bonus: number; profitNeeded: number }> {
   const points: number[] = [];
   if (stretch > minimum) for (const f of [0, 0.25, 0.5, 0.75, 1]) points.push(Math.round(minimum + (stretch - minimum) * f));
   else points.push(minimum);
   const top = Math.max(stretch, minimum);
   for (let r = top + s.step; s.step > 0 && points.length < 14; r += s.step) {
     points.push(r);
-    if (revenueBonus(r, minimum, stretch, s) >= Math.max(s.maxBonus, s.atStretch)) break;
+    if (revenueBonus(r, minimum, stretch, s, curvePastTop) >= Math.max(s.maxBonus, s.atStretch)) break;
   }
   return points.map(revenue => {
-    const bonus = revenueBonus(revenue, minimum, stretch, s);
+    const bonus = revenueBonus(revenue, minimum, stretch, s, curvePastTop);
     return { revenue, bonus, profitNeeded: Math.ceil(revenue * s.profitFloorPct / 100 + bonus) };
   });
 }
@@ -156,6 +171,9 @@ export interface BonusLockFigures {
   stretch: number;
   curveTop: number;
   bestMonth: { month: string; revenue: number } | null;
+  /** "curve": locked under the 2 Dec 2026 rule — the curve carries on past
+   *  the record. Absent on earlier locks, which keep the extra per step. */
+  pastRecord?: "curve";
   scheme: BonusScheme;
   revenueBonus: number;
   paid: number;
@@ -176,11 +194,13 @@ export function lockFigures(input: {
   minimum: number; stretch: number; bestMonth: { month: string; revenue: number } | null;
 }, scheme: BonusScheme): BonusLockFigures {
   const top = curveTop(input.minimum, input.stretch, input.bestMonth?.revenue);
-  const r = bonusFor({ revenue: input.revenue, profit: input.profit, minimum: input.minimum, stretch: top }, scheme);
+  const record = top !== input.stretch;
+  const r = bonusFor({ revenue: input.revenue, profit: input.profit, minimum: input.minimum, stretch: top, curvePastTop: record }, scheme);
   return {
     revenue: input.revenue, profit: input.profit, profitSource: input.profitSource,
     minimum: input.minimum, stretch: input.stretch, curveTop: top,
-    bestMonth: top !== input.stretch ? input.bestMonth : null,
+    bestMonth: record ? input.bestMonth : null,
+    ...(record ? { pastRecord: "curve" as const } : {}),
     scheme: schemeNumbers(scheme), revenueBonus: r.revenueBonus, paid: r.paid, cost: r.cost,
   };
 }
@@ -194,7 +214,7 @@ export function lockFigures(input: {
 export function lockedVsNow(lock: BonusLockFigures, now: { revenue: number | null; profit: number | null }) {
   const revenueNow = now.revenue ?? lock.revenue;
   const profitNow = now.profit ?? lock.profit;
-  const wouldPay = bonusFor({ revenue: revenueNow, profit: profitNow, minimum: lock.minimum, stretch: lock.curveTop }, lock.scheme).paid;
+  const wouldPay = bonusFor({ revenue: revenueNow, profit: profitNow, minimum: lock.minimum, stretch: lock.curveTop, curvePastTop: lock.pastRecord === "curve" }, lock.scheme).paid;
   return {
     revenueNow,
     profitNow,

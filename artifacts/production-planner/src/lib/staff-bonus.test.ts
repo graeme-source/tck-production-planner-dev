@@ -81,11 +81,50 @@ describe("curve tops out at the best-ever month (Graeme, 29 Nov 2026)", () => {
     expect(bonusFor({ revenue: 136849, profit: 10000, minimum: 120000, stretch: top }, DEFAULT_BONUS_SCHEME).paid).toBe(213);
     expect(bonusFor({ revenue: 136849, profit: 10000, minimum: 120000, stretch: 180000 }, DEFAULT_BONUS_SCHEME).paid).toBe(85);
   });
-  it("beating the record keeps adding £50 per £5k above it", () => {
-    const top = curveTop(120000, 180000, 148021);
-    expect(revenueBonus(148021, 120000, top, DEFAULT_BONUS_SCHEME)).toBe(500);
-    expect(revenueBonus(158021, 120000, top, DEFAULT_BONUS_SCHEME)).toBe(600);
-    expect(revenueBonus(180000, 120000, top, DEFAULT_BONUS_SCHEME)).toBe(750);
+  it("past the real stretch target it still adds £50 per £5k", () => {
+    expect(revenueBonus(180000, 120000, 180000, DEFAULT_BONUS_SCHEME)).toBe(500);
+    expect(revenueBonus(190000, 120000, 180000, DEFAULT_BONUS_SCHEME)).toBe(600);
+    expect(revenueBonus(250000, 120000, 180000, DEFAULT_BONUS_SCHEME)).toBe(750);
+  });
+});
+
+describe("past the record the curve keeps getting steeper (Graeme, 2 Dec 2026)", () => {
+  const gentle = { ...DEFAULT_BONUS_SCHEME, curve: 1.5 };
+  const top = curveTop(120000, 180000, 148021);
+  const at = (revenue: number, s = gentle) => revenueBonus(revenue, 120000, top, s, true);
+
+  it("is the same figure at and below the record", () => {
+    expect(at(148021)).toBe(500);
+    expect(at(136849)).toBe(revenueBonus(136849, 120000, top, gentle));
+  });
+  it("carries the same curve on above it, where it used to go flat at £50 per £5k", () => {
+    // £5k past the record: progress 1.178, ^1.5 = 1.279 → 50 + 450 × 1.279.
+    expect(at(153021)).toBe(626);
+    expect(revenueBonus(153021, 120000, top, gentle)).toBe(550); // the old steps
+  });
+  it("each £2k past the record adds more than the last", () => {
+    const gains = [150021, 152021, 154021, 156021].map(r => at(r) - at(r - 2000));
+    for (let i = 1; i < gains.length; i++) expect(gains[i]).toBeGreaterThanOrEqual(gains[i - 1]);
+    expect(gains[0]).toBeGreaterThan(at(148021) - at(146021) - 1);
+  });
+  it("stops at the most it pays", () => {
+    expect(at(160000)).toBe(750);
+    expect(at(400000)).toBe(750);
+    expect(at(400000, { ...gentle, maxBonus: 1500 })).toBe(1500);
+  });
+  it("the ladder and bonusFor use it too", () => {
+    expect(bonusFor({ revenue: 153021, profit: 20000, minimum: 120000, stretch: top, curvePastTop: true }, gentle).paid).toBe(626);
+    const ladder = bonusLadder(120000, top, gentle, true);
+    expect(ladder[ladder.length - 1].bonus).toBe(750);
+  });
+  it("a month locked before the change keeps the extra per step; a new lock keeps the curve", () => {
+    const input = { revenue: 153021, profit: 20000, profitSource: "typed" as const, minimum: 120000, stretch: 180000, bestMonth: { month: "2026-09", revenue: 148021 } };
+    const fresh = lockFigures(input, gentle);
+    expect(fresh.pastRecord).toBe("curve");
+    expect(fresh.paid).toBe(626);
+    expect(lockedVsNow(fresh, { revenue: null, profit: null }).difference).toBe(0);
+    const { pastRecord: _dropped, ...old } = { ...fresh, revenueBonus: 550, paid: 550 };
+    expect(lockedVsNow(old, { revenue: null, profit: null }).wouldPay).toBe(550);
   });
 });
 

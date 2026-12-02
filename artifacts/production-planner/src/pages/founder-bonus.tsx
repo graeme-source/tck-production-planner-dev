@@ -134,7 +134,7 @@ function Loaded({ data }: { data: SchemeResponse }) {
   const best = data.bestMonths?.[month] ?? null;
   const top = curveTop(min, str, best?.revenue);
   const bestTop = best != null && top !== str ? best : null;
-  const ladder = useMemo(() => (min > 0 ? bonusLadder(min, top, scheme) : []), [min, top, scheme]);
+  const ladder = useMemo(() => (min > 0 ? bonusLadder(min, top, scheme, bestTop != null) : []), [min, top, scheme, bestTop != null]);
 
   // ── Autosave the scheme ──────────────────────────────────────────────
   const save = useMutation({
@@ -195,7 +195,7 @@ function Loaded({ data }: { data: SchemeResponse }) {
               </div>
               {bestTop && (
                 <p className="text-sm rounded-xl bg-primary/10 px-3 py-2">
-                  <strong>Best month so far: {monthLabel(bestTop.month)}, {gbp(bestTop.revenue)}.</strong> That's under the stretch, so the bonus reaches {gbp(scheme.atStretch)} there, then adds {gbp(scheme.perStep)} for every {gbp(scheme.step)} above it, up to {gbp(Math.max(scheme.maxBonus, scheme.atStretch))}.
+                  <strong>Best month so far: {monthLabel(bestTop.month)}, {gbp(bestTop.revenue)}.</strong> That's under the stretch, so the bonus reaches {gbp(scheme.atStretch)} there, and past it the same climb carries on, getting steeper, up to {gbp(Math.max(scheme.maxBonus, scheme.atStretch))}.
                 </p>
               )}
               {targetsChanged && (
@@ -277,7 +277,7 @@ function Loaded({ data }: { data: SchemeResponse }) {
           </div>
         </div>
         <p className="text-sm text-muted-foreground">
-          Revenue is that month's sales after refunds. Profit leaves out capital spending and one-offs you choose to leave out. Under the minimum there's no bonus; it climbs from the minimum bonus to the stretch bonus, then adds the extra for every step above stretch up to the most it pays. When the stretch is above our best month so far, the climb tops out at the best month instead, and the extra builds from there. It's never paid from profit below the share we always keep.
+          Revenue is that month's sales after refunds. Profit leaves out capital spending and one-offs you choose to leave out. Under the minimum there's no bonus; it climbs from the minimum bonus to the stretch bonus, then adds the extra for every step above stretch up to the most it pays. When the stretch is above our best month so far, the climb reaches the stretch bonus at the best month instead, and past that record it keeps climbing on the same curve, steeper as it goes, up to the most it pays. It's never paid from profit below the share we always keep.
         </p>
       </section>
     </div>
@@ -375,7 +375,7 @@ function MonthLoaded({ data, isFuture, min, str, best, top, bestTop, scheme, tar
       : data.qboError ? `${data.qboError}. Type the figure instead.`
         : data.revenue?.complete ? "QuickBooks has no figure yet. Type it instead."
           : "QuickBooks fills this once the month has finished, or type a figure.";
-  const result = rev != null && pro != null ? bonusFor({ revenue: rev, profit: pro, minimum: min, stretch: top }, scheme) : null;
+  const result = rev != null && pro != null ? bonusFor({ revenue: rev, profit: pro, minimum: min, stretch: top, curvePastTop: bestTop != null }, scheme) : null;
 
   // ── Projected (a month still running) ──
   // The Numbers forecast: finished days plus today (at its hourly pace, or
@@ -391,7 +391,7 @@ function MonthLoaded({ data, isFuture, min, str, best, top, bestTop, scheme, tar
     todayEnd: dayForecast(running.todaySoFar, shareOfDayDone(dayPace?.sales, londonHoursGone(new Date()))),
   }).estimatedMonthlyRevenue : null;
   const projected = projectedRevenue != null
-    ? bonusFor({ revenue: projectedRevenue, profit: pro ?? Number.POSITIVE_INFINITY, minimum: min, stretch: top }, scheme)
+    ? bonusFor({ revenue: projectedRevenue, profit: pro ?? Number.POSITIVE_INFINITY, minimum: min, stretch: top, curvePastTop: bestTop != null }, scheme)
     : null;
 
   // ── Lock it in (finished months only) ──
