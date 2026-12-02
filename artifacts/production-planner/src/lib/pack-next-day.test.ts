@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { nextDayStock } from "./pack-next-day";
+import { dayProduction, nextDayStock } from "./pack-next-day";
 
 // Graeme, 2 Dec 2026: slide the pack report's last columns to tomorrow.
 describe("pack report — the next despatch day", () => {
@@ -18,5 +18,19 @@ describe("pack report — the next despatch day", () => {
 
   it("within 10 spare is amber, like today's", () => {
     expect(nextDayStock({ stockNow: 40, stillToWrapToday: 0, leftToDispatchToday: 0, nextDispatch: 32, nextPlannedPacks: 0 }).tone).toBe("warn");
+  });
+});
+
+describe("a later day's production: the plan, else a DPT forecast", () => {
+  const packsOf = (b: number, bags: number) => b * 5 - bags * 4;
+  it("uses the plan when that day has one (nothing for a recipe it leaves out)", () => {
+    expect(dayProduction({ exists: true, item: { batchesTarget: 10, eightPackBagCount: 2 }, packsOf }, { suggestedBatches: 14, packsPerBatch: 5 }))
+      .toEqual({ packs: 42, target: 10, bags: 2, forecast: false });
+    expect(dayProduction({ exists: true, item: null, packsOf }, { suggestedBatches: 14, packsPerBatch: 5 })).toBeNull();
+  });
+  it("no plan yet: Create Plan's suggested batches, marked forecast", () => {
+    expect(dayProduction({ exists: false, item: null, packsOf }, { suggestedBatches: 12, packsPerBatch: 5 }))
+      .toEqual({ packs: 60, target: 12, bags: 0, forecast: true });
+    expect(dayProduction({ exists: false, item: null, packsOf }, { suggestedBatches: 0, packsPerBatch: 5 })).toBeNull();
   });
 });

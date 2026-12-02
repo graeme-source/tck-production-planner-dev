@@ -429,6 +429,9 @@ router.get("/dashboard", async (_req: Request, res: Response) => {
     // Friday afternoon. Same walk as `yesterday`: Mon–Fri minus non-dispatch
     // dates, so bank-holiday Mondays are skipped too.
     const tomorrow = await getNextDispatchDayAsync(today);
+    // The despatch day after that — the pack report's third page (Graeme,
+    // 2 Dec 2026: "go to a third day as well").
+    const dayAfter = await getNextDispatchDayAsync(tomorrow);
 
     // ── Today's special ─────────────────────────────────────────────
     const [special] = await db
@@ -576,6 +579,35 @@ router.get("/dashboard", async (_req: Request, res: Response) => {
           eq(recipesTable.isCoreMenu, false),
         ))
         .orderBy(productionPlanItemsTable.orderPosition));
+    }
+
+    // The plan for the despatch day after tomorrow, same shape and order —
+    // the pack report's third page.
+    const [dayAfterPlan] = await db
+      .select({ id: productionPlansTable.id })
+      .from(productionPlansTable)
+      .where(eq(productionPlansTable.planDate, dayAfter))
+      .limit(1);
+    let dayAfterPlanItems: typeof todayPlanItems = [];
+    if (dayAfterPlan) {
+      dayAfterPlanItems = await db
+        .select({
+          itemId: productionPlanItemsTable.id,
+          recipeId: productionPlanItemsTable.recipeId,
+          recipeName: recipesTable.name,
+          recipeColor: recipesTable.color,
+          batchesTarget: productionPlanItemsTable.batchesTarget,
+          recipeCategory: recipesTable.category,
+          eightPackBagCount: productionPlanItemsTable.eightPackBagCount,
+          status: productionPlanItemsTable.status,
+        })
+        .from(productionPlanItemsTable)
+        .innerJoin(recipesTable, eq(productionPlanItemsTable.recipeId, recipesTable.id))
+        .where(eq(productionPlanItemsTable.planId, dayAfterPlan.id))
+        .orderBy(
+          sql`CASE WHEN ${recipesTable.category} = 'Macaroni Cheese' THEN 0 ELSE 1 END`,
+          productionPlanItemsTable.orderPosition,
+        );
     }
 
     // ── Today's deliveries ─────────────────────────────────────────
@@ -752,6 +784,11 @@ router.get("/dashboard", async (_req: Request, res: Response) => {
       tomorrowPlan: {
         id: tomorrowPlan?.id ?? null,
         items: tomorrowPlanItems,
+      },
+      dayAfter,
+      dayAfterPlan: {
+        id: dayAfterPlan?.id ?? null,
+        items: dayAfterPlanItems,
       },
       yesterdayKpis: {
         wonkyCount,

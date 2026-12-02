@@ -35,7 +35,7 @@ import { SortableContext, useSortable, verticalListSortingStrategy, arrayMove } 
 import { CSS } from "@dnd-kit/utilities";
 import { cn } from "@/lib/utils";
 import { plannedPacksNetOfBags } from "@/lib/short-on-pack";
-import { nextDayStock } from "@/lib/pack-next-day";
+import { dayProduction, nextDayStock } from "@/lib/pack-next-day";
 import { mergeDefaultOrder } from "@/lib/production-order-default";
 import { packDayName, packDayNameCap } from "@/lib/pack-day";
 import { resetScrollWithin } from "@/lib/scroll";
@@ -126,6 +126,12 @@ export interface DashboardData {
    *  production columns to this after 3pm, when the dispatch flips too.
    *  Optional so a cached older server payload doesn't crash the slide. */
   tomorrowPlan?: {
+    id: number | null;
+    items: Array<PlanSlideItem>;
+  };
+  /** The despatch day after `tomorrow`, and its plan (pack report's third page). */
+  dayAfter?: string;
+  dayAfterPlan?: {
     id: number | null;
     items: Array<PlanSlideItem>;
   };
@@ -2224,6 +2230,8 @@ type ProductionPlanRow = {
   // difference" without doing times-tables in your head.
   packs: number | null;
   bags: number;                  // 8-pack bags allocated out of those batches
+  /** A later day with no plan yet: production is Create Plan's suggestion (pack report pager). */
+  forecast?: boolean;
   unit: "batches" | "packs";
   stock: {
     have: number; need: number; surplus: number; tone: "ok" | "warn" | "bad";
@@ -2335,7 +2343,8 @@ export function ProductionPlanSlide({ data, slide, isPreviewing, stockMode = "ac
   // The next-day page (pack report only, and only while the table shows
   // today — after 3pm it already shows the next pack).
   const pagerOn = nextDayPager && !tomorrowMode;
-  const [dayPage, setDayPage] = useState<0 | 1>(0);
+  const [dayPage, setDayPage] = useState<0 | 1 | 2>(0);
+  const lastPage: 1 | 2 = data.dayAfter ? 2 : 1;
   const effectivePlan = tomorrowMode ? (data.tomorrowPlan ?? { id: null, items: [] }) : data.todayPlan;
 
   // ── Drag-to-reorder (Graeme, 2026-09-11): the meeting reviews this table,
@@ -2448,7 +2457,7 @@ export function ProductionPlanSlide({ data, slide, isPreviewing, stockMode = "ac
   // The next despatch day's orders (same endpoint and cache key the 3pm flip uses).
   const { data: nextCalc, isLoading: nextLoading } = useQuery<{ recipes: CalcRecipeRow[]; dispatchDates: string[]; deliveryDates: string[] }>({
     queryKey: ["production-plan-calc", data.tomorrow],
-    enabled: pagerOn && dayPage === 1,
+    enabled: pagerOn && dayPage >= 1,
     queryFn: async () => {
       const res = await fetch(`${BASE}/api/production-plans/calculate?planDate=${data.tomorrow}`, { credentials: "include" });
       if (!res.ok) throw new Error("Failed");
@@ -2456,7 +2465,23 @@ export function ProductionPlanSlide({ data, slide, isPreviewing, stockMode = "ac
     },
     staleTime: 60_000,
   });
-  const nextPage = pagerOn && dayPage === 1 && !!nextCalc;
+  // The third page: the despatch day after that.
+  const { data: thirdCalc, isLoading: thirdLoading } = useQuery<{ recipes: CalcRecipeRow[]; dispatchDates: string[]; deliveryDates: string[] }>({
+    queryKey: ["production-plan-calc", data.dayAfter],
+    enabled: pagerOn && dayPage === 2 && !!data.dayAfter,
+    queryFn: async () => {
+      const res = await fetch(`${BASE}/api/production-plans/calculate?planDate=${data.dayAfter}`, { credentials: "include" });
+      if (!res.ok) throw new Error("Failed");
+      return res.json();
+    },
+    staleTime: 60_000,
+  });
+  // The page actually showing (stays on today's until its figures arrive).
+  const shownPage: 0 | 1 | 2 = !pagerOn ? 0
+    : dayPage === 1 && nextCalc ? 1
+    : dayPage === 2 && nextCalc && thirdCalc ? 2 : 0;
+  const nextPage = shownPage > 0;
+  const pageLoading = pagerOn && dayPage > 0 && shownPage !== dayPage && (nextLoading || thirdLoading);
 
   // Predicted build-start time per recipe from the day-schedule engine (the
   // same numbers the mixing station shows). Mac cheese runs on its own station
@@ -2604,48 +2629,79 @@ export function ProductionPlanSlide({ data, slide, isPreviewing, stockMode = "ac
 
   const todayRows = [...plannedRows, ...notPlanned];
 
-  // The next-day page: the same rows (today's production order), the five
-  // columns a day on (lib/pack-next-day.ts), plus anything on the next day's
-  // plan that isn't already listed.
+  // The later-day pages: the same rows (today's production order), the five
+  // columns a day (or two) on — lib/pack-next-day.ts — plus anything on that
+  // day's plan (or forecast) that isn't already listed. A day with no plan
+  // yet shows what Create Plan would suggest, marked forecast.
   const rows: ProductionPlanRow[] = (() => {
-    if (!nextPage || !nextCalc) return todayRows;
-    const nextItems = planSlideScope(data.tomorrowPlan?.items ?? [], [], mainKitchenOnly).items;
-    const nextCalcById = new Map(planSlideScope([], nextCalc.recipes, mainKitchenOnly).calcRecipes.map(r => [r.recipeId, r]));
-    const nextItemByRecipe = new Map(nextItems.map(it => [it.recipeId, it]));
-    const nextPacks = (it: (typeof nextItems)[number]): number => {
-      const cr = nextCalcById.get(it.recipeId) ?? calcRowById.get(it.recipeId);
-      const isMac = it.recipeCategory === "Macaroni Cheese";
+    if (shownPage === 0 || !nextCalc) return todayRows;
+    const scope = (recipes: CalcRecipeRow[]) => new Map(planSlideScope([], recipes, mainKitchenOnly).calcRecipes.map(r => [r.recipeId, r]));
+    const day2Calc = scope(nextCalc.recipes);
+    const day3Calc = thirdCalc ? scope(thirdCalc.recipes) : null;
+    const day2Items = planSlideScope(data.tomorrowPlan?.items ?? [], [], mainKitchenOnly).items;
+    const day3Items = planSlideScope(data.dayAfterPlan?.items ?? [], [], mainKitchenOnly).items;
+    const day2Planned = data.tomorrowPlan?.id != null;
+    const day3Planned = data.dayAfterPlan?.id != null;
+    const productionOn = (recipeId: number, items: typeof day2Items, planned: boolean, calcMap: Map<number, CalcRecipeRow>) => {
+      const cr = calcMap.get(recipeId) ?? calcRowById.get(recipeId);
+      const item = items.find(it => it.recipeId === recipeId) ?? null;
+      const isMac = (item?.recipeCategory ?? cr?.recipeCategory) === "Macaroni Cheese";
       const ppb = cr?.packsPerBatch ?? (isMac ? 1 : null);
-      return ppb == null ? 0 : plannedPacksNetOfBags(it.batchesTarget, ppb, cr?.packSize, it.eightPackBagCount);
+      return dayProduction(
+        { exists: planned, item, packsOf: (b, bags) => (ppb == null ? 0 : plannedPacksNetOfBags(b, ppb, cr?.packSize, bags)) },
+        cr && ppb != null ? { suggestedBatches: cr.suggestedBatches, packsPerBatch: ppb } : null,
+      );
     };
+    const needOf = (c: CalcRecipeRow | undefined) => (c ? (c.dispatch2RemainingQty ?? c.dispatch2Qty) : 0);
     const shift = (r: ProductionPlanRow): ProductionPlanRow => {
       const today = calcRowById.get(r.recipeId);
-      const next = nextCalcById.get(r.recipeId);
-      const it = nextItemByRecipe.get(r.recipeId);
-      const isMac = (it?.recipeCategory ?? r.category) === "Macaroni Cheese";
-      const stock = today ? nextDayStock({
+      const prod2 = productionOn(r.recipeId, day2Items, day2Planned, day2Calc);
+      const day2 = today ? nextDayStock({
         stockNow: today.shopifyStock ?? today.fridgeStock,
         stillToWrapToday: today.remainingWrappingPacksToday ?? 0,
         leftToDispatchToday: today.dispatch2RemainingQty ?? today.dispatch2Qty,
-        nextDispatch: next ? (next.dispatch2RemainingQty ?? next.dispatch2Qty) : 0,
-        nextPlannedPacks: it ? nextPacks(it) : 0,
+        nextDispatch: needOf(day2Calc.get(r.recipeId)),
+        nextPlannedPacks: prod2?.packs ?? 0,
       }) : null;
+      let stock = day2;
+      let prod = prod2;
+      if (shownPage === 2 && day3Calc) {
+        // Day three starts where day two ends: its stock + its make − its orders.
+        prod = productionOn(r.recipeId, day3Items, day3Planned, day3Calc);
+        stock = day2 ? nextDayStock({
+          stockNow: day2.cover, stillToWrapToday: 0, leftToDispatchToday: 0,
+          nextDispatch: needOf(day3Calc.get(r.recipeId)),
+          nextPlannedPacks: prod?.packs ?? 0,
+        }) : null;
+      }
+      const isMac = (r.category ?? calcRowById.get(r.recipeId)?.recipeCategory) === "Macaroni Cheese";
       return {
         ...r,
-        target: it ? it.batchesTarget : null,
-        packs: it ? nextPacks(it) : null,
-        bags: it?.eightPackBagCount ?? 0,
+        target: prod ? prod.target : null,
+        packs: prod ? prod.packs : null,
+        bags: prod?.bags ?? 0,
+        forecast: prod?.forecast ?? false,
         unit: isMac ? "packs" : "batches",
         stock,
       };
     };
     const listed = new Set(todayRows.map(r => r.recipeId));
-    const extra: ProductionPlanRow[] = nextItems
-      .filter(it => !listed.has(it.recipeId))
-      .map(it => shift({
-        recipeId: it.recipeId, recipeName: it.recipeName, color: it.recipeColor, category: it.recipeCategory,
-        itemId: null, locked: false, seq: null, target: null, packs: null, bags: 0, unit: "batches", stock: null,
-      }));
+    const pageItems = shownPage === 2 ? day3Items : day2Items;
+    const pagePlanned = shownPage === 2 ? day3Planned : day2Planned;
+    const pageCalc = shownPage === 2 && day3Calc ? day3Calc : day2Calc;
+    const extraIds = pagePlanned
+      ? pageItems.map(it => it.recipeId)
+      : [...pageCalc.values()].filter(c => (c.suggestedBatches ?? 0) > 0).map(c => c.recipeId);
+    const extra: ProductionPlanRow[] = [...new Set(extraIds)]
+      .filter(id => !listed.has(id) && calcRowById.has(id))
+      .map(id => {
+        const it = pageItems.find(x => x.recipeId === id);
+        const c = pageCalc.get(id) ?? calcRowById.get(id)!;
+        return shift({
+          recipeId: id, recipeName: it?.recipeName ?? c.recipeName, color: it?.recipeColor ?? c.color, category: it?.recipeCategory ?? c.recipeCategory ?? null,
+          itemId: null, locked: false, seq: null, target: null, packs: null, bags: 0, unit: "batches", stock: null,
+        });
+      });
     return [...todayRows.map(shift), ...extra];
   })();
 
@@ -2675,12 +2731,17 @@ export function ProductionPlanSlide({ data, slide, isPreviewing, stockMode = "ac
   // 2026-08-21: "left to dispatch tomorrow · 0" on a Friday afternoon read
   // like a real, empty Saturday dispatch).
   const nextPackDay = packDayName(data.today, data.tomorrow);
-  const packDayLabel = tomorrowMode || nextPage ? `${nextPackDay}'s` : "today's";
+  const packDayLabel = tomorrowMode ? `${nextPackDay}'s` : nextPage ? `${packDayName(data.today, shownPage === 2 && data.dayAfter ? data.dayAfter : data.tomorrow)}'s` : "today's";
   const dayCap = tomorrowMode ? `${packDayNameCap(data.today, data.tomorrow)}'s` : "Today's";
-  // The five right-hand columns' day: the next despatch day on the next-day page.
-  const colDayCap = nextPage ? `${packDayNameCap(data.today, data.tomorrow)}'s` : dayCap;
-  const nextDispatchLabel = fmtDay(nextCalc?.dispatchDates?.[1]);
-  const nextDeliveryLabel = fmtDay(nextCalc?.deliveryDates?.[1]);
+  // The five right-hand columns' day on the later-day pages.
+  const pageDate = shownPage === 2 && data.dayAfter ? data.dayAfter : data.tomorrow;
+  const pageDay = packDayName(data.today, pageDate);
+  const pageDayCap = packDayNameCap(data.today, pageDate);
+  const colDayCap = nextPage ? `${pageDayCap}'s` : dayCap;
+  const pageCalcForLabels = shownPage === 2 ? thirdCalc : nextCalc;
+  const nextDispatchLabel = fmtDay(pageCalcForLabels?.dispatchDates?.[1]);
+  const nextDeliveryLabel = fmtDay(pageCalcForLabels?.deliveryDates?.[1]);
+  const anyForecast = nextPage && rows.some(r => r.forecast);
   // minmax on the recipe column: without it the 1fr track collapses to zero
   // on an iPad in portrait and the names vanish before anything truncates.
   // Compact (meeting) keeps a wider # column: the sequence number and the
@@ -2741,30 +2802,30 @@ export function ProductionPlanSlide({ data, slide, isPreviewing, stockMode = "ac
               <span className="col-span-3" />
               <div className="col-span-5 flex items-center justify-center gap-2">
                 <button
-                  type="button" onClick={() => setDayPage(0)} disabled={dayPage === 0}
-                  aria-label="Back to today"
+                  type="button" onClick={() => setDayPage(p => (p === 2 ? 1 : 0))} disabled={dayPage === 0}
+                  aria-label="Back a day"
                   className="p-1.5 rounded-lg border border-border hover:bg-secondary disabled:opacity-30"
                 >
                   <ChevronLeft className="w-5 h-5" />
                 </button>
                 <div className="flex items-center gap-1 rounded-lg bg-secondary/50 p-0.5" role="group" aria-label="Which day">
-                  {([0, 1] as const).map(p => (
+                  {(lastPage === 2 ? [0, 1, 2] as const : [0, 1] as const).map(p => (
                     <button
                       key={p} type="button" onClick={() => setDayPage(p)} aria-pressed={dayPage === p}
                       className={cn("px-3 py-1 rounded-md text-sm font-semibold", dayPage === p ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground")}
                     >
-                      {p === 0 ? "Today" : packDayNameCap(data.today, data.tomorrow)}
+                      {p === 0 ? "Today" : packDayNameCap(data.today, p === 2 && data.dayAfter ? data.dayAfter : data.tomorrow)}
                     </button>
                   ))}
                 </div>
                 <button
-                  type="button" onClick={() => setDayPage(1)} disabled={dayPage === 1}
-                  aria-label={`On to ${nextPackDay}`}
+                  type="button" onClick={() => setDayPage(p => (p === 0 ? 1 : lastPage))} disabled={dayPage === lastPage}
+                  aria-label="On a day"
                   className="p-1.5 rounded-lg border border-border hover:bg-secondary disabled:opacity-30"
                 >
                   <ChevronRight className="w-5 h-5" />
                 </button>
-                {dayPage === 1 && nextLoading && <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />}
+                {pageLoading && <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />}
               </div>
             </div>
           )}
@@ -2775,8 +2836,10 @@ export function ProductionPlanSlide({ data, slide, isPreviewing, stockMode = "ac
             <span>Recipe</span>
             {nextPage ? (
               <span className="text-center">
-                In stock {nextPackDay} morning
-                <HeaderInfo>What will be in the fridge when {nextPackDay}'s despatch starts: the fridge now + what wrapping still has to push in today − everything left to dispatch today. A negative is today's shortfall carried over — those orders still have to go.</HeaderInfo>
+                In stock {pageDay} morning
+                <HeaderInfo>{shownPage === 2
+                  ? `What will be in the fridge when ${pageDay}'s despatch starts: the day before's stock + its make − its orders so far (more will come in for it, so this is the best case).`
+                  : `What will be in the fridge when ${pageDay}'s despatch starts: the fridge now + what wrapping still has to push in today − everything left to dispatch today. A negative is today's shortfall carried over — those orders still have to go.`}</HeaderInfo>
               </span>
             ) : (
             <span className="text-center">
@@ -2790,8 +2853,8 @@ export function ProductionPlanSlide({ data, slide, isPreviewing, stockMode = "ac
             )}
             {nextPage ? (
               <span className="text-center">
-                Left to dispatch {nextPackDay}
-                <HeaderInfo>{nextPackDay}'s orders so far: dispatch {nextDispatchLabel} · delivery {nextDeliveryLabel}. More will come in before its cut-off.</HeaderInfo>
+                Left to dispatch {pageDay}
+                <HeaderInfo>{pageDayCap}'s orders so far: dispatch {nextDispatchLabel} · delivery {nextDeliveryLabel}. More will come in before its cut-off.</HeaderInfo>
               </span>
             ) : (
             <span className="text-center">
@@ -2888,6 +2951,9 @@ export function ProductionPlanSlide({ data, slide, isPreviewing, stockMode = "ac
                     {r.bags > 0 && (
                       <span className="text-[10px] font-medium text-muted-foreground leading-tight whitespace-nowrap">after {r.bags} × 8-pk bags</span>
                     )}
+                    {r.forecast && r.packs !== null && (
+                      <span className="text-[10px] font-semibold uppercase tracking-wide text-orange-600 dark:text-orange-400 leading-tight">forecast</span>
+                    )}
                   </span>
                   <span className={cn("self-stretch py-1 flex items-center justify-center bg-secondary/20 font-bold tabular-nums whitespace-nowrap", negMy, numTxt)}>
                     {r.unit === "batches" && r.target !== null ? (
@@ -2941,6 +3007,9 @@ export function ProductionPlanSlide({ data, slide, isPreviewing, stockMode = "ac
           <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-full bg-emerald-500 inline-block" /> Enough</span>
           <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-full bg-amber-500 inline-block" /> Tight</span>
           <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-full bg-red-500 inline-block" /> Short</span>
+          {anyForecast && (
+            <span><span className="font-semibold uppercase text-orange-600 dark:text-orange-400">Forecast</span> = no plan for that day yet: what Create Plan would suggest from the DPT settings</span>
+          )}
         </div>
       )}
 
@@ -3080,6 +3149,8 @@ interface CalcRecipeRow {
   // plans therefore store packs directly in batchesTarget).
   packsPerBatch: number;
   packSize: number;
+  /** Create Plan's suggestion for this date (DPT split) — the forecast when the day has no plan yet. */
+  suggestedBatches?: number | null;
   // 8-pack bags allocated to this plan — made from the same batches, so
   // each bag removes (8 / packSize) 2-packs from what the day yields.
   eightPackBagCount: number;
