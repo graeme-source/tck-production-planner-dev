@@ -46,10 +46,14 @@ export interface Report {
 export interface ReportListItem { id: number; period: Period; label: string; status: Report["status"]; updatedAt: string; sentAt: string | null; pdfMadeAt: string | null }
 export interface ReportList {
   reports: ReportListItem[];
-  next: {
-    lastThree: Period & { label: string };
-    sinceLast: (Period & { label: string }) | null;
-    alreadyCovered: boolean;
+  /** The month after the last report that went out, for three full months. */
+  next: Period & {
+    label: string;
+    /** Every month of it has ended, so it can be made. */
+    finished: boolean;
+    /** A draft for exactly these months, if one's started. */
+    draftId: number | null;
+    lastReported: { to: string; label: string };
   };
 }
 

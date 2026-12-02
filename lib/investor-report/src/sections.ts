@@ -159,6 +159,9 @@ export function nextReportSections(last: readonly Section[]): Section[] {
       case "stats": return { ...s, body: "", carriedOver: false };
       case "pnl": return { ...s, sideBody: "", carriedOver: false };
       case "text": return { ...s, carriedOver: s.panels.some(p => p.body.trim() !== "") };
+      // A new cover photo every report (Graeme, 2 Dec 2026: "I just upload
+      // one every time"): last quarter's isn't reused by mistake.
+      case "cover": return { ...s, photoId: null, carriedOver: false };
       default: return { ...s, carriedOver: false };
     }
   });

@@ -30,6 +30,8 @@ describe("investor report PDF", () => {
     const r = await renderInvestorReport({ period, sections: written(false), numbers, photos: new Map(), draft: true });
     expect(r.overflow).toEqual([]);
     expect(r.pages).toBe(written(false).length);
+    // Each page starts where the one before ended, in report order.
+    expect(r.starts.map(x => x.page)).toEqual(r.starts.map((_, i) => i + 1));
     expect(r.pdf.subarray(0, 5).toString()).toBe("%PDF-");
   }, 30_000);
 

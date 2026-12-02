@@ -74,7 +74,7 @@ function BackgroundPick({ value, onChange, disabled }: { value: Background; onCh
   );
 }
 
-function PhotoPick({ value, onChange, disabled }: { value: number | null; onChange: (id: number | null) => void; disabled: boolean }) {
+export function PhotoPick({ value, onChange, disabled, label = "Photo" }: { value: number | null; onChange: (id: number | null) => void; disabled: boolean; label?: string }) {
   const photos = usePhotos();
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
@@ -95,7 +95,7 @@ function PhotoPick({ value, onChange, disabled }: { value: number | null; onChan
   };
   const tile = (selected: boolean) => cn("relative h-20 w-28 overflow-hidden rounded-lg border-2 bg-muted", selected ? "border-primary" : "border-transparent hover:border-muted-foreground/40");
   return (
-    <Field label="Photo">
+    <Field label={label}>
       <div className="flex flex-wrap gap-2">
         <button type="button" disabled={disabled} onClick={() => onChange(null)} className={tile(value == null)}>
           <span className="absolute inset-0 flex items-center justify-center text-xs font-semibold text-muted-foreground">Usual photo</span>

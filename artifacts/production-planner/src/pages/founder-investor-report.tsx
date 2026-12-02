@@ -92,18 +92,17 @@ function monthOptions(): string[] {
   return Array.from({ length: 30 }, (_, i) => addMonths(now, -(i + 1)));
 }
 
+/** "Create the next report" first and chosen (Graeme, 2 Dec 2026: "default
+ *  from the month after the last month reported and for 3 full calendar
+ *  months"); "Pick the months" for anything else. */
 function StartCard({ next, hasReports, onOpen }: { next: ReportList["next"]; hasReports: boolean; onOpen: (id: number) => void }) {
   const qc = useQueryClient();
   const { toast } = useToast();
-  const choices = [
-    { key: "three", from: next.lastThree.from, to: next.lastThree.to, label: "The last three months" },
-    ...(next.sinceLast && next.sinceLast.from !== next.lastThree.from ? [{ key: "since", from: next.sinceLast.from, to: next.sinceLast.to, label: "Everything since the last report" }] : []),
-  ];
-  const [pick, setPick] = useState<string>(choices[0]!.key);
-  const [from, setFrom] = useState(next.lastThree.from);
-  const [to, setTo] = useState(next.lastThree.to);
+  const [pick, setPick] = useState<"next" | "custom">("next");
+  const [from, setFrom] = useState(next.from);
+  const [to, setTo] = useState(next.to);
   const [busy, setBusy] = useState(false);
-  const chosen = pick === "custom" ? { from, to } : choices.find(c => c.key === pick)!;
+  const chosen = pick === "custom" ? { from, to } : next;
   const start = async () => {
     setBusy(true);
     try {
@@ -118,24 +117,34 @@ function StartCard({ next, hasReports, onOpen }: { next: ReportList["next"]; has
     }
   };
   const months = monthOptions();
+  const lastLabel = `${monthName(next.lastReported.to)} ${next.lastReported.to.slice(0, 4)}`;
+  const readyFrom = `1 ${monthName(addMonths(next.to, 1))} ${addMonths(next.to, 1).slice(0, 4)}`;
+  const openDraft = pick === "next" && next.draftId != null;
+  const thisMonth = new Date().toISOString().slice(0, 7);
+  const cantMake = chosen.from > chosen.to || chosen.to >= thisMonth;
+  const option = (key: "next" | "custom", label: string, sub: string, period: string) => (
+    <button key={key} type="button" onClick={() => setPick(key)}
+      className={cn("flex w-full items-center justify-between gap-3 rounded-xl border p-3 text-left", pick === key ? "border-primary ring-2 ring-primary" : "hover:bg-secondary")}>
+      <span className="min-w-0">
+        <span className="block font-semibold">{label}</span>
+        <span className="block text-xs text-muted-foreground">{sub}</span>
+      </span>
+      <span className="shrink-0 text-sm text-muted-foreground">{period}</span>
+    </button>
+  );
   return (
     <Card className="rounded-2xl">
       <CardContent className="space-y-4 p-5">
         <div className="flex items-center gap-3">
           <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary text-primary-foreground"><CalendarRange className="h-5 w-5" /></span>
           <div>
-            <h3 className="text-lg font-bold">Start the next report</h3>
-            <p className="text-sm text-muted-foreground">{next.alreadyCovered ? "Last month is already in a report." : `Due now: ${next.lastThree.label}.`}</p>
+            <h3 className="text-lg font-bold">Create the next report</h3>
+            <p className="text-sm text-muted-foreground">Last reported up to {lastLabel}, in {next.lastReported.label}.</p>
           </div>
         </div>
         <div className="space-y-2">
-          {[...choices, { key: "custom", label: "Pick the months", from, to }].map(c => (
-            <button key={c.key} type="button" onClick={() => setPick(c.key)}
-              className={cn("flex w-full items-center justify-between gap-3 rounded-xl border p-3 text-left", pick === c.key ? "border-primary ring-2 ring-primary" : "hover:bg-secondary")}>
-              <span className="font-semibold">{c.label}</span>
-              <span className="text-sm text-muted-foreground">{periodLabel(c.from, c.to)}</span>
-            </button>
-          ))}
+          {option("next", "The next report", next.finished ? "The three months after the last report" : `Ready from ${readyFrom}`, next.label)}
+          {option("custom", "Pick the months", "Any finished months, up to 12", periodLabel(from, to))}
         </div>
         {pick === "custom" ? (
           <div className="grid grid-cols-2 gap-3">
@@ -149,12 +158,19 @@ function StartCard({ next, hasReports, onOpen }: { next: ReportList["next"]; has
             ))}
           </div>
         ) : null}
-        <Button size="lg" className="w-full" onClick={() => void start()} disabled={busy || chosen.from > chosen.to}>
-          {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Plus className="mr-2 h-4 w-4" />}
-          {busy ? "Reading the numbers…" : `Start ${periodLabel(chosen.from, chosen.to)}`}
-        </Button>
+        {openDraft ? (
+          <Button size="lg" className="w-full" onClick={() => onOpen(next.draftId!)}>
+            <ChevronRight className="mr-2 h-4 w-4" /> Open the {next.label} draft
+          </Button>
+        ) : (
+          <Button size="lg" className="w-full" onClick={() => void start()} disabled={busy || cantMake}>
+            {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Plus className="mr-2 h-4 w-4" />}
+            {busy ? "Reading the numbers…" : pick === "next" ? `Create the next report: ${next.label}` : `Create ${periodLabel(chosen.from, chosen.to)}`}
+          </Button>
+        )}
+        {pick === "next" && !next.finished ? <p className="text-sm text-muted-foreground">{next.label} isn't over yet, so it can be made from {readyFrom}. Pick the months to make a different one now.</p> : null}
         <p className="text-xs text-muted-foreground">
-          {hasReports ? "Pages, colours and photos carry over from the last report; the letter and notes start fresh." : "Laid out like the July 2026 report: cover, letter, P&L, what's changed, summary & what next, final note."}
+          {hasReports ? "Pages and colours carry over from the last report; the letter, notes and cover photo start fresh." : "Laid out like the July 2026 report: cover, letter, P&L, what's changed, summary & what next, final note."}
         </p>
       </CardContent>
     </Card>

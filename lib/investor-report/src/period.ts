@@ -48,6 +48,22 @@ export function lastFinishedMonths(today: string, length = 3): Period {
   return { from: addMonths(to, -(length - 1)), to };
 }
 
+/** The last month the reports made before the planner covered: the July
+ *  2026 report (made in InDesign) ran January–May 2026. Only used until a
+ *  report made here has been finalised. */
+export const LAST_MONTH_REPORTED_BEFORE_PLANNER = "2026-05";
+
+/** The next report (Graeme, 2 Dec 2026: "default from the month after the
+ *  last month reported and for 3 full calendar months"). `lastReportedTo` is
+ *  the last month of the latest report made final or sent. */
+export function nextReportPeriod(lastReportedTo: string | null, length = 3): Period {
+  const from = addMonths(lastReportedTo ?? LAST_MONTH_REPORTED_BEFORE_PLANNER, 1);
+  return { from, to: addMonths(from, length - 1) };
+}
+
+/** True once every month of the period has ended. */
+export const periodFinished = (p: Period, today: string) => p.to < today.slice(0, 7);
+
 export const periodLength = (p: Period) => monthsBetween(p.from, p.to).length;
 
 /** The same number of months straight before. */

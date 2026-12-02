@@ -108,6 +108,7 @@
     "@workspace/units": "workspace:*",
     "html5-qrcode": "^2.3.8",
     "jspdf": "^4.2.1",
-    "papaparse": "^5.5.3"
+    "papaparse": "^5.5.3",
+    "pdfjs-dist": "4.10.38"
   }
 }

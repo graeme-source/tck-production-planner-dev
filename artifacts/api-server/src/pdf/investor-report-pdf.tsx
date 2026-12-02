@@ -84,6 +84,9 @@ export interface ReportPdfResult {
   pages: number;
   /** Pages whose content ran onto more than one page */
   overflow: Array<{ sectionId: string; pages: number }>;
+  /** The page each section starts on (1-based), in order — lets the
+   *  preview jump to the section being edited. */
+  starts: Array<{ sectionId: string; page: number }>;
 }
 
 function photo(input: ReportPdfInput, id: number | null, fallback: string): PhotoSource {
@@ -410,7 +413,8 @@ export async function renderInvestorReport(input: ReportPdfInput): Promise<Repor
   const pdf = await renderToBuffer(<ReportDocument input={input} seen={seen} />);
   const overflow = [...seen.entries()].filter(([, set]) => set.size > 1).map(([sectionId, set]) => ({ sectionId, pages: set.size }));
   const pages = [...seen.values()].reduce((n, set) => n + set.size, 0);
-  return { pdf, pages, overflow };
+  const starts = [...seen.entries()].map(([sectionId, set]) => ({ sectionId, page: Math.min(...set) })).sort((a, b) => a.page - b.page);
+  return { pdf, pages, overflow, starts };
 }
 
 /** "Investor Report November 26.pdf" — the name investors download. */

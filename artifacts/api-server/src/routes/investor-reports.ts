@@ -31,8 +31,8 @@ import { z } from "zod";
 import { db } from "@workspace/db";
 import { sql } from "drizzle-orm";
 import {
-  BACKGROUNDS, STAT_KEYS, highlights, isMonthKey, lastFinishedMonths, monthsBetween, nextReportSections, firstReportSections,
-  periodLabel, reportNumbers, reportProblems, sectionText, sectionTitle, suggestedTiles, addMonths,
+  BACKGROUNDS, STAT_KEYS, highlights, isMonthKey, monthsBetween, nextReportPeriod, periodFinished, LAST_MONTH_REPORTED_BEFORE_PLANNER, nextReportSections, firstReportSections,
+  periodLabel, reportNumbers, reportProblems, sectionText, sectionTitle, suggestedTiles,
   type Period, type ReportFacts, type Section,
 } from "@workspace/investor-report";
 import { requireFounder } from "../middleware/founder-access";
@@ -179,18 +179,24 @@ router.get("/", async (_req: Request, res: Response) => {
   const r = await db.execute<{ id: number; period_from: string; period_to: string; status: string; updated_at: string; sent_at: string | null; pdf_made_at: string | null }>(sql`
     SELECT id, period_from, period_to, status, updated_at, sent_at, pdf_made_at FROM investor_reports ORDER BY period_to DESC, id DESC`);
   const today = londonDateString();
-  const last = r.rows[0];
-  const lastThree = lastFinishedMonths(today, 3);
-  // Since the last report: the month after it ends, up to last month.
-  const since = last ? { from: addMonths(last.period_to, 1), to: lastThree.to } : null;
+  // The next report runs from the month after the last one that went out —
+  // made final or sent; a draft doesn't count — for three full months.
+  const done = r.rows.find(x => x.status !== "draft");
+  const lastTo = done?.period_to ?? null;
+  const next = nextReportPeriod(lastTo);
+  const draft = r.rows.find(x => x.status === "draft" && x.period_from === next.from && x.period_to === next.to);
   res.json({
     reports: r.rows.map(x => ({ id: x.id, period: { from: x.period_from, to: x.period_to }, label: periodLabel(x.period_from, x.period_to), status: x.status, updatedAt: x.updated_at, sentAt: x.sent_at, pdfMadeAt: x.pdf_made_at })),
     next: {
-      lastThree: { ...lastThree, label: periodLabel(lastThree.from, lastThree.to) },
-      // The InDesign reports: July 2026 covered to the end of May.
-      sinceLast: since && since.from <= since.to ? { ...since, label: periodLabel(since.from, since.to) }
-        : !last ? { from: "2026-06", to: lastThree.to, label: periodLabel("2026-06", lastThree.to) } : null,
-      alreadyCovered: r.rows.some(x => x.period_to >= lastThree.to),
+      ...next,
+      label: periodLabel(next.from, next.to),
+      finished: periodFinished(next, today),
+      draftId: draft?.id ?? null,
+      lastReported: {
+        to: lastTo ?? LAST_MONTH_REPORTED_BEFORE_PLANNER,
+        // Reports made before the planner: the July 2026 one, made in InDesign.
+        label: done ? periodLabel(done.period_from, done.period_to) : "the July 2026 report (made in InDesign)",
+      },
     },
   });
 });
@@ -308,7 +314,7 @@ router.post("/:id/preview", async (req: Request, res: Response) => {
     period: p, sections: r.sections, numbers: r.facts ? reportNumbers(r.facts, p) : null,
     photos: await photosFor(r.sections), draft: r.status === "draft",
   });
-  res.json({ pdf: out.pdf.toString("base64"), pages: out.pages, overflow: out.overflow, report: present(r, out.overflow) });
+  res.json({ pdf: out.pdf.toString("base64"), pages: out.pages, starts: out.starts, overflow: out.overflow, report: present(r, out.overflow) });
 });
 
 router.post("/:id/suggest", validate(SuggestBody), async (req: Request, res: Response) => {

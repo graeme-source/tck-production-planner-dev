@@ -25,7 +25,8 @@ import { useAutosave } from "@/hooks/use-autosave";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { ApiError, API, call, useReport, type Report, type Suggestions } from "./api";
-import { SectionForm } from "./section-form";
+import { PhotoPick, SectionForm } from "./section-form";
+import { PdfPager } from "./pdf-pager";
 
 const when = (iso: string) => new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/London" });
 
@@ -70,6 +71,9 @@ export function ReportEditor({ id, onBack }: { id: number; onBack: () => void })
 
   // ── Preview ────────────────────────────────────────────────────────────
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
+  const [pdfBytes, setPdfBytes] = useState<Uint8Array | null>(null);
+  const [starts, setStarts] = useState<Array<{ sectionId: string; page: number }>>([]);
+  const [page, setPage] = useState(1);
   const [previewing, setPreviewing] = useState(false);
   const [previewProblems, setPreviewProblems] = useState<Report["problems"] | null>(null);
   const previewSeq = useRef(0);
@@ -78,11 +82,13 @@ export function ReportEditor({ id, onBack }: { id: number; onBack: () => void })
     const seq = ++previewSeq.current;
     setPreviewing(true);
     try {
-      const out = await call<{ pdf: string; report: Report }>(`/${id}/preview`, { method: "POST" });
+      const out = await call<{ pdf: string; starts?: Array<{ sectionId: string; page: number }>; report: Report }>(`/${id}/preview`, { method: "POST" });
       if (seq !== previewSeq.current) return;
       const bytes = Uint8Array.from(atob(out.pdf), c => c.charCodeAt(0));
       const url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
       setPdfUrl(old => { if (old) URL.revokeObjectURL(old); return url; });
+      setPdfBytes(bytes);
+      setStarts(out.starts ?? []);
       setPreviewProblems(out.report.problems);
     } catch (e) {
       if (seq === previewSeq.current) toast({ title: "Preview didn't update", description: e instanceof Error ? e.message : String(e), variant: "destructive" });
@@ -140,6 +146,27 @@ export function ReportEditor({ id, onBack }: { id: number; onBack: () => void })
       setBusy(null);
     }
   };
+
+  // The preview follows the page being edited: opening a page on the left
+  // turns the preview to it (Back / Next still flick through freely).
+  const pageLabels = useMemo(
+    () => starts.flatMap(st => { const sec = sections.find(x => x.id === st.sectionId); return sec ? [{ page: st.page, label: sectionTitle(sec) }] : []; }),
+    [starts, sections],
+  );
+  const startsRef = useRef(starts);
+  startsRef.current = starts;
+  useEffect(() => {
+    const at = open ? startsRef.current.find(x => x.sectionId === open)?.page : undefined;
+    if (at) setPage(at);
+  }, [open]);
+  const firstStarts = useRef(true);
+  useEffect(() => {
+    // When the first preview arrives, show the page that's open.
+    if (!firstStarts.current || !starts.length) return;
+    firstStarts.current = false;
+    const at = open ? starts.find(x => x.sectionId === open)?.page : undefined;
+    if (at) setPage(at);
+  }, [starts]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (q.isError) return <Card><CardContent className="p-6 text-destructive">{(q.error as Error).message}</CardContent></Card>;
   if (!server) return <div className="flex justify-center py-16"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>;
@@ -238,6 +265,21 @@ export function ReportEditor({ id, onBack }: { id: number; onBack: () => void })
         {/* Left: everything to work on */}
         <div className="min-w-0 space-y-4">
           <NumbersCard report={server} />
+          {(() => {
+            // The cover photo is new every report (Graeme, 2 Dec 2026: "I just
+            // upload one every time"), so it sits up here, not inside the cover page.
+            const cover = sections.find(x => x.kind === "cover" && x.include);
+            if (!cover || cover.kind !== "cover") return null;
+            return (
+              <Card className="rounded-2xl">
+                <CardContent className="space-y-2 p-4">
+                  <PhotoPick label="Cover photo for this report" value={cover.photoId} disabled={locked}
+                    onChange={photoId => { change({ sections: sections.map(x => (x.id === cover.id ? { ...x, photoId } as Section : x)) }); setPage(1); }} />
+                  <p className="text-xs text-muted-foreground">Add photo to upload a new one. It fills the lower part of the front cover, under the title, so a wide landscape photo works best.</p>
+                </CardContent>
+              </Card>
+            );
+          })()}
           <StoryCard report={server} notes={notes} locked={locked} busy={busy}
             dismissed={dismissed}
             onDismiss={hid => change({ dismissed: dismissed.includes(hid) ? dismissed.filter(x => x !== hid) : [...dismissed, hid] })}
@@ -337,12 +379,9 @@ export function ReportEditor({ id, onBack }: { id: number; onBack: () => void })
               <div className="flex items-center gap-2">
                 <FileText className="h-4 w-4" />
                 <span className="font-semibold">Preview</span>
-                {previewing ? <span className="flex items-center gap-1 text-xs text-muted-foreground"><Loader2 className="h-3 w-3 animate-spin" /> Updating…</span> : null}
                 {pdfUrl ? <a href={pdfUrl} target="_blank" rel="noreferrer" className="ml-auto flex items-center gap-1 text-sm font-semibold underline">Open full size <ExternalLink className="h-3 w-3" /></a> : null}
               </div>
-              {pdfUrl
-                ? <iframe src={`${pdfUrl}#view=FitH&navpanes=0`} title="Investor report preview" className="h-[75dvh] w-full rounded-xl border bg-white" />
-                : <div className="flex h-[60dvh] items-center justify-center rounded-xl border bg-muted"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>}
+              <PdfPager bytes={pdfBytes} page={page} onPage={setPage} labels={pageLabels} updating={previewing} />
             </CardContent>
           </Card>
         </div>
