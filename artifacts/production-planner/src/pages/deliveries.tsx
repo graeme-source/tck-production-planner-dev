@@ -347,6 +347,8 @@ function ReceivingDialog({
   // when this save reports a new issue (Graeme, 2026-10-16).
   const [issuePhotos, setIssuePhotos] = useState<IssuePhoto[]>([]);
   const [photosConfirmed, setPhotosConfirmed] = useState(false);
+  // Lines filled in from the invoice: saving asks for the physical check.
+  const [invoiceAccepted, setInvoiceAccepted] = useState(false);
   useRevokeOnUnmount(issuePhotos);
 
   // Suppress the global pull-to-refresh gesture while this dialog is open —
@@ -364,7 +366,7 @@ function ReceivingDialog({
 
   // Reset the dirty flag whenever the dialog (re)opens, so we don't carry
   // a stale "yes you have changes" state from a previous order.
-  useEffect(() => { if (open) setDirty(false); }, [open]);
+  useEffect(() => { if (open) { setDirty(false); setInvoiceAccepted(false); } }, [open]);
 
   // User-driven setters — flag dirty so the close-confirm guard can fire.
   const editLines: typeof setLines = (v) => { setDirty(true); setLines(v); };
@@ -830,6 +832,7 @@ function ReceivingDialog({
           <InvoiceCapture orderId={order.id} onAccept={(rows) => {
             const r = acceptInvoiceNumbers(lines, rows.map((x) => ({ lineId: x.lineId, name: x.name, suggestReceived: x.suggestReceived, matches: x.status === "matches", ordered: x.ordered })));
             editLines(r.lines);
+            setInvoiceAccepted(true);
             return r;
           }} />
 
@@ -1111,6 +1114,7 @@ function ReceivingDialog({
             saving={receiveMutation.isPending}
             onClose={() => setStockConfirmOpen(false)}
             onConfirm={afterStockConfirmed}
+            fromInvoice={invoiceAccepted}
           />
         )}
         {shopifyConfirmOpen && shopifyUploads.length > 0 && (

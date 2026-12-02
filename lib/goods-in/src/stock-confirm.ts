@@ -9,6 +9,9 @@
 import { formatReportQty } from "./index";
 
 export const STOCK_CONFIRM_TITLE = "Check what's going into stock";
+/** After "Accept changes" on the invoice (Graeme, 2 Dec 2026: "make sure you
+ *  have checked the physical order matches what's now been recorded"). */
+export const STOCK_CONFIRM_FROM_INVOICE = "Filled in from the invoice. Confirm the goods in front of you match what's recorded here.";
 export const STOCK_CONFIRM_WARNING = "Saving adds these quantities to stock. Check each one really arrived — if something is missing or short, go back and change it.";
 export const STOCK_CONFIRM_BUTTON = "Yes, these all arrived — add to stock";
 

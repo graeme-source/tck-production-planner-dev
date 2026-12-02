@@ -9,11 +9,13 @@
 import { AlertTriangle, ArrowLeft, Check, Loader2, PackageCheck, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
-  STOCK_CONFIRM_BUTTON, STOCK_CONFIRM_TITLE, STOCK_CONFIRM_WARNING, type StockConfirmLine,
+  STOCK_CONFIRM_BUTTON, STOCK_CONFIRM_TITLE, STOCK_CONFIRM_WARNING, STOCK_CONFIRM_FROM_INVOICE, type StockConfirmLine,
 } from "@workspace/goods-in";
 
-export function StockAddConfirm({ lines, saving, onConfirm, onClose }: {
+export function StockAddConfirm({ lines, saving, onConfirm, onClose, fromInvoice = false }: {
   lines: StockConfirmLine[];
+  /** The lines were filled in from the invoice: ask for the physical check (2 Dec 2026). */
+  fromInvoice?: boolean;
   saving: boolean;
   onConfirm: () => void;
   onClose: () => void;
@@ -36,7 +38,7 @@ export function StockAddConfirm({ lines, saving, onConfirm, onClose }: {
         </div>
 
         <div className="flex-1 overflow-y-auto px-4 sm:px-5 py-4 space-y-3">
-          <p className="text-base font-semibold bg-secondary/50 border border-border rounded-xl px-4 py-3">{STOCK_CONFIRM_WARNING}</p>
+          <p className="text-base font-semibold bg-secondary/50 border border-border rounded-xl px-4 py-3">{fromInvoice ? STOCK_CONFIRM_FROM_INVOICE : STOCK_CONFIRM_WARNING}</p>
           <ul className="space-y-2">
             {lines.map(l => (
               <li key={l.lineId} className={cn(

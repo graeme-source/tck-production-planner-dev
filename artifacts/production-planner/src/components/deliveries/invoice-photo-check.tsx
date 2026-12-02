@@ -14,6 +14,10 @@
  * was on the invoice … if something was missing from the invoice … mark it
  * as not received". On the receive screen, one button applies the check to
  * the lines (lib/goods-in acceptInvoiceNumbers); use-by dates stay manual.
+ * Lines stay editable afterwards; the physical check is asked for when
+ * goods-in is saved ("Check what's going into stock", fromInvoice).
+ * Few words (Graeme, 2 Dec 2026: "just make it intuitive based on the
+ * options that are available").
  *
  * Until 2 Dec this was "Test invoice capture", which read and compared but
  * saved nothing — three invoices photographed that morning were lost to it.
@@ -115,7 +119,7 @@ function PageTaker({ taker, busy, goLabel, onGo }: { taker: ReturnType<typeof us
         </div>
       )}
       {busy ? (
-        <p className="flex items-center gap-2 text-base font-semibold"><Loader2 className="w-5 h-5 animate-spin text-primary" /> Saving and reading {pages.length > 1 ? `all ${pages.length} pages` : "the invoice"}… about half a minute</p>
+        <p className="flex items-center gap-2 text-base font-semibold"><Loader2 className="w-5 h-5 animate-spin text-primary" /> Scanning…</p>
       ) : pages.length === 0 ? (
         <button type="button" onClick={pick} disabled={adding} className="min-h-12 px-5 rounded-xl bg-primary text-primary-foreground font-semibold inline-flex items-center gap-2">
           {adding ? <Loader2 className="w-5 h-5 animate-spin" /> : <Camera className="w-5 h-5" />} Photo the invoice
@@ -131,9 +135,6 @@ function PageTaker({ taker, busy, goLabel, onGo }: { taker: ReturnType<typeof us
             <ScanText className="w-5 h-5" /> {goLabel(pages.length)}
           </button>
         </div>
-      )}
-      {pages.length === 1 && !busy && !taker.hasPdf && (
-        <p className="text-xs text-muted-foreground">More than one page? Add each page first — they're saved and read together as one invoice.</p>
       )}
     </div>
   );
@@ -185,7 +186,6 @@ function CheckTable({ check }: { check: InvoiceCheck }) {
           </tbody>
         </table>
       </div>
-      <p className="text-xs text-muted-foreground">The invoice says what they sent — still count and check the goods themselves. Anything "Not on invoice" probably didn't come: mark it missing.</p>
     </div>
   );
 }
@@ -257,9 +257,7 @@ export function InvoiceCapture({ orderId, onAccept }: { orderId: number; onAccep
               <span>{[inv.supplierName, inv.invoiceNumber ? `no. ${inv.invoiceNumber}` : null, `photographed ${time(inv.createdAt)}`].filter(Boolean).join(" · ")}</span>
               <a href={`${BASE}/api/deliveries/${orderId}/invoice-photo/${inv.id}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 underline">Open <ExternalLink className="w-3 h-3" /></a>
             </p>
-          ) : (
-            <p className="text-sm text-muted-foreground">Photo every page. It's saved to Finance with this delivery and checked against the order.</p>
-          )}
+          ) : null}
         </div>
         {taking && !save.isPending && (
           <button type="button" onClick={() => { taker.clear(); setTaking(false); save.reset(); }} aria-label="Cancel the photo" className="p-2 -m-1 text-muted-foreground hover:text-foreground"><X className="w-5 h-5" /></button>
@@ -268,41 +266,39 @@ export function InvoiceCapture({ orderId, onAccept }: { orderId: number; onAccep
 
       {inv && !taking && (
         <>
-          {inv.linesStatus === "pending" && <p className="flex items-center gap-2 text-sm font-semibold"><Loader2 className="w-4 h-4 animate-spin text-primary" /> Reading its lines…</p>}
-          {inv.linesStatus === "failed" && <p className="text-sm text-amber-700 dark:text-amber-300">Saved, but its lines couldn't be read — check the goods against the paper invoice.</p>}
+          {inv.linesStatus === "pending" && <p className="flex items-center gap-2 text-sm font-semibold"><Loader2 className="w-4 h-4 animate-spin text-primary" /> Scanning…</p>}
+          {inv.linesStatus === "failed" && <p className="text-sm text-amber-700 dark:text-amber-300">Couldn't read it — check against the paper invoice.</p>}
           {check && (
             <>
               <button type="button" onClick={() => setShowCheck(!checkOpen)} className="text-sm font-semibold inline-flex items-center gap-1">
                 {checkOpen ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
-                {differences === 0 ? "Invoice against the order — everything matches" : `Invoice against the order — ${differences} to look at`}
+                {differences === 0 ? "Matches the order" : `${differences} difference${differences === 1 ? "" : "s"} from the order`}
               </button>
               {checkOpen && <CheckTable check={check} />}
               {onAccept && (
                 accepted ? (
-                  <div className="rounded-xl bg-green-50 dark:bg-green-950/30 border border-green-300/70 dark:border-green-800 p-3 text-sm space-y-1">
-                    <p className="font-semibold flex items-center gap-1.5 text-green-800 dark:text-green-300"><CheckCheck className="w-4 h-4" /> Filled in from the invoice</p>
-                    {accepted.received.length > 0 && <p>{accepted.received.length} received as invoiced.</p>}
-                    {accepted.missing.length > 0 && <p className="font-semibold text-red-700 dark:text-red-300">Marked missing: {accepted.missing.join(", ")}.</p>}
-                    {accepted.leftToDecide.length > 0 && <p className="font-semibold text-amber-700 dark:text-amber-300">Still yours to decide: {accepted.leftToDecide.join(", ")}.</p>}
-                    {check.extras.length > 0 && <p>On the invoice but not ordered: {check.extras.map((x) => x.description).join(", ")} — add them if they came.</p>}
-                    <p className="text-muted-foreground">Now add the use-by dates and temperatures, then complete goods-in. Change any line below if the goods don't match.</p>
-                  </div>
+                  <p className="text-sm font-semibold flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <span className="inline-flex items-center gap-1.5 text-green-800 dark:text-green-300"><CheckCheck className="w-4 h-4" /> Accepted</span>
+                    {accepted.received.length > 0 && <span>{accepted.received.length} received</span>}
+                    {accepted.missing.length > 0 && <span className="text-red-700 dark:text-red-300">Missing: {accepted.missing.join(", ")}</span>}
+                    {accepted.leftToDecide.length > 0 && <span className="text-amber-700 dark:text-amber-300">To check: {accepted.leftToDecide.join(", ")}</span>}
+                  </p>
                 ) : (
                   <button type="button" onClick={accept} className="min-h-12 px-5 rounded-xl bg-primary text-primary-foreground font-semibold inline-flex items-center gap-2">
-                    <CheckCheck className="w-5 h-5" /> Accept — the invoice is right
+                    <CheckCheck className="w-5 h-5" /> Accept changes
                   </button>
                 )
               )}
             </>
           )}
           <button type="button" onClick={() => setTaking(true)} className="min-h-10 px-3 rounded-lg border border-border text-sm font-semibold inline-flex items-center gap-1.5 hover:bg-secondary">
-            <Plus className="w-4 h-4" /> Another invoice for this delivery
+            <Plus className="w-4 h-4" /> Another invoice
           </button>
         </>
       )}
 
       {taking && (
-        <PageTaker taker={taker} busy={save.isPending} goLabel={(n) => (n > 1 ? `Save all ${n} pages` : "That's all — save it")} onGo={() => save.mutate()} />
+        <PageTaker taker={taker} busy={save.isPending} goLabel={(n) => (n > 1 ? `Scan ${n} pages` : "Scan invoice")} onGo={() => save.mutate()} />
       )}
       {save.isError && <p className="text-sm text-destructive">{(save.error as Error).message}</p>}
     </div>
