@@ -18,6 +18,7 @@ import { useListSubRecipes } from "@workspace/api-client-react";
 import type { SubRecipe } from "@workspace/api-client-react";
 import { FlaskConical, Loader2, X } from "lucide-react";
 import type { PrepSessionStation } from "@/hooks/use-prep-session-capture";
+import { RecordCook } from "@/components/cook-chill/cook-chill-card";
 
 const SubRecipeMakeFlow = React.lazy(() =>
   import("./prep-bases-station").then(m => ({ default: m.SubRecipeMakeFlow })),
@@ -83,7 +84,9 @@ export function SubRecipeReplenishModal({ target, onClose, timing }: {
           </button>
         </div>
 
-        <div className="flex-1 min-h-0 overflow-y-auto p-5 pt-4">
+        <div className="flex-1 min-h-0 overflow-y-auto p-5 pt-4 space-y-4">
+          {/* Making a cooked-and-chilled sub-recipe: record its cook here too (2 Dec 2026). */}
+          <RecordCook subRecipeId={target.subRecipeId} name={target.name} planId={timing?.planId} />
           {allSubRecipes.length === 0 ? spinner : (
             <Suspense fallback={spinner}>
               <SubRecipeMakeFlow

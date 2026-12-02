@@ -28,7 +28,7 @@ import { ForceStockCheckModal } from "../shared/force-stock-check-modal";
 import { pendingForcedStockChecks } from "../shared/forced-stock-check";
 import { prepTargetOf } from "../shared/stock-check-alarm";
 import { DeferredPrepBanner } from "../shared/deferred-prep-banner";
-import { CookChillCard } from "@/components/cook-chill/cook-chill-card";
+import { CookChillCard, RecordCook } from "@/components/cook-chill/cook-chill-card";
 import { usePrepPresence, alsoViewingNames, othersViewing } from "../shared/prep-presence";
 import { PrepSectionTabs, PrepStockCheckTabBody, usePrepStockTabOpen } from "../shared/prep-section-tabs";
 import { SubRecipeReplenishModal, type ReplenishTarget } from "./sub-recipe-replenish-modal";
@@ -832,8 +832,9 @@ export function MainPrepStation({ plan, isOnBreak = false }: { plan: ProductionP
           the next 5s poll (clearing the "deferred" badge from the tile). */}
       <DeferredPrepBanner onResolved={refetch} />
 
-      {/* Cook and chill (issue #244): cook-out core temp + into the blast
-          chiller for sub-recipes ticked "Cook and chill". Hidden when none. */}
+      {/* Cook and chill (issue #244): cooks under way — into the blast
+          chiller, chilling finished. Hidden when none. Recording a cook is
+          in the item's own panel below (2 Dec 2026). */}
       <CookChillCard station="prep" planId={targetPlanId} />
 
       {activeStockCheckModalIng && (
@@ -1121,6 +1122,11 @@ export function MainPrepStation({ plan, isOnBreak = false }: { plan: ProductionP
                             }
                           </p>
                           <MixExtraNote qty={ing.mixExtraQty} unit={ing.unit} className="mt-0.5" />
+                          {/* Cooked and chilled sub-recipes (e.g. nacho cheese):
+                              record the cook from the item itself (2 Dec 2026). */}
+                          {ing.isSubRecipe && (
+                            <div className="mt-2"><RecordCook subRecipeId={ing.ingredientId} name={ing.ingredientName} planId={targetPlanId} /></div>
+                          )}
                           {isShared && (
                             <p className="text-sm text-amber-600 dark:text-amber-400 mt-1">
                               <span className="font-medium">Shared —</span>

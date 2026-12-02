@@ -10,8 +10,12 @@
  *
  * Cooling is the same start/finish shape as the calzone chill timer, so both
  * land in one cooling log in Analytics -> HACCP. Server: /api/cook-chill.
- * Hidden on Wrapping when nothing is chilling, and on Prep when no
- * sub-recipe is ticked for cook and chill.
+ * The card shows cooks under way (into the chiller / chilling finished) and
+ * is hidden when there are none. Recording a cook is NOT on the card: it's
+ * `RecordCook`, inside the item's own panel on the prep screen and in its
+ * Replenish pop-up, for sub-recipes ticked "Cook and chill" (Graeme, 2 Dec
+ * 2026: "only appear from the prep item itself", not on every page whether
+ * or not it's being made).
  */
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -47,32 +51,9 @@ export function CookChillCard({ station, planId }: { station: "prep" | "wrapping
     queryFn: () => api<{ records: CookChillRecordView[]; chillTargetTempC: number }>("/board"),
     refetchInterval: 15_000,
   });
-  const subRecipes = useQuery({
-    queryKey: COOK_CHILL_SUB_RECIPES_KEY,
-    queryFn: () => api<{ subRecipes: Array<{ id: number; name: string }> }>("/sub-recipes"),
-    enabled: station === "prep",
-    staleTime: 60_000,
-  });
-
-  const [cooking, setCooking] = useState<{ id: number; name: string } | null>(null);
-  const [entry, setEntry] = useState<{ tempC: number; holdSeconds: number } | undefined>(undefined);
-
   const refresh = () => void qc.invalidateQueries({ queryKey: COOK_CHILL_BOARD_KEY });
   const onError = (err: unknown) => toast({ title: "Not saved", description: err instanceof Error ? err.message : String(err), variant: "destructive" });
 
-  const recordCook = useMutation({
-    mutationFn: (v: { subRecipeId: number; tempC: number; holdSeconds: number }) => api("/records", {
-      method: "POST",
-      body: JSON.stringify({ subRecipeId: v.subRecipeId, planId, cookTempC: v.tempC, heldForSeconds: Math.max(1, Math.round(v.holdSeconds)) }),
-    }),
-    onSuccess: () => {
-      toast({ title: "Cook temperature recorded", description: `${cooking?.name ?? "Sub-recipe"} — now tap "Into blast chiller" when it goes in.` });
-      setCooking(null);
-      setEntry(undefined);
-      refresh();
-    },
-    onError,
-  });
   const chillStart = useMutation({
     mutationFn: (id: number) => api(`/records/${id}/chill-start`, { method: "POST", body: "{}" }),
     onSuccess: refresh,
@@ -88,11 +69,9 @@ export function CookChillCard({ station, planId }: { station: "prep" | "wrapping
   });
 
   const records = recordsForStation(board.data?.records ?? [], station);
-  const flagged = subRecipes.data?.subRecipes ?? [];
   const target = board.data?.chillTargetTempC ?? 4;
 
-  if (station === "wrapping" && records.length === 0) return null;
-  if (station === "prep" && flagged.length === 0 && records.length === 0) return null;
+  if (records.length === 0) return null;
 
   const busyId = (m: { isPending: boolean; variables?: number }) => (m.isPending ? m.variables : undefined);
 
@@ -104,59 +83,12 @@ export function CookChillCard({ station, planId }: { station: "prep" | "wrapping
         </h3>
         <span className="text-sm text-muted-foreground">
           {station === "prep"
-            ? `Record the core temp at cook-out, then when it goes in the blast chiller (chill to ${target}°C).`
+            ? `Tap when it goes in the blast chiller (chill to ${target}°C).`
             : `Tick "Chilling finished" when it comes out of the blast chiller (chilled to ${target}°C).`}
         </span>
       </div>
 
       {board.isError && <p className="text-sm text-destructive">Couldn't load — {(board.error as Error).message}</p>}
-
-      {station === "prep" && !cooking && flagged.length > 0 && (
-        <div className="flex flex-wrap gap-2">
-          {flagged.map(sr => (
-            <button
-              key={sr.id}
-              type="button"
-              onClick={() => { setCooking(sr); setEntry(undefined); }}
-              className="inline-flex items-center gap-2 px-4 py-3 rounded-xl border-2 border-red-300 bg-red-50 dark:bg-red-950/20 text-base font-semibold hover:bg-red-100 dark:hover:bg-red-950/40"
-            >
-              <Flame className="w-5 h-5 text-red-500" /> Record a cook — {sr.name}
-            </button>
-          ))}
-        </div>
-      )}
-
-      {station === "prep" && cooking && (
-        <div className="rounded-xl border border-border p-3 space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <p className="text-base font-bold">{cooking.name} — core temperature at cook-out</p>
-            <button
-              type="button"
-              onClick={() => { setCooking(null); setEntry(undefined); }}
-              className="p-2 rounded-lg hover:bg-secondary"
-              aria-label="Cancel"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          </div>
-          <TempHoldCheckRow
-            label="Probe the thickest part"
-            recordType="cook_chill"
-            records={[]}
-            entry={entry}
-            onEntryChange={setEntry}
-            onRecord={() => {
-              const e = entry ?? { tempC: 70, holdSeconds: 120 };
-              if (defaultHoldSeconds(e.tempC) == null) {
-                toast({ title: "Below 60°C", description: "That's under the safe-cook table — keep cooking before recording.", variant: "destructive" });
-                return;
-              }
-              recordCook.mutate({ subRecipeId: cooking.id, tempC: e.tempC, holdSeconds: e.holdSeconds });
-            }}
-            saving={recordCook.isPending}
-          />
-        </div>
-      )}
 
       {records.length > 0 && (
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
@@ -175,6 +107,78 @@ export function CookChillCard({ station, planId }: { station: "prep" | "wrapping
         </div>
       )}
     </section>
+  );
+}
+
+/** Sub-recipes ticked "Cook and chill" (Sub-Recipes → Edit). */
+export function useCookChillSubRecipeIds(): Set<number> {
+  const q = useQuery({
+    queryKey: COOK_CHILL_SUB_RECIPES_KEY,
+    queryFn: () => api<{ subRecipes: Array<{ id: number; name: string }> }>("/sub-recipes"),
+    staleTime: 60_000,
+  });
+  return new Set((q.data?.subRecipes ?? []).map(s => s.id));
+}
+
+/** "Record a cook" for one cook-and-chill sub-recipe: the core temperature
+ *  at cook-out (FSA time/temperature, never a fixed 75°C). Lives with the
+ *  item itself — its prep panel and its Replenish pop-up. Renders nothing
+ *  for a sub-recipe that isn't ticked for cook and chill. */
+export function RecordCook({ subRecipeId, name, planId }: { subRecipeId: number; name: string; planId: number | null | undefined }) {
+  const qc = useQueryClient();
+  const flagged = useCookChillSubRecipeIds();
+  const [open, setOpen] = useState(false);
+  const [entry, setEntry] = useState<{ tempC: number; holdSeconds: number } | undefined>(undefined);
+  const recordCook = useMutation({
+    mutationFn: (v: { tempC: number; holdSeconds: number }) => api("/records", {
+      method: "POST",
+      body: JSON.stringify({ subRecipeId, planId: planId ?? null, cookTempC: v.tempC, heldForSeconds: Math.max(1, Math.round(v.holdSeconds)) }),
+    }),
+    onSuccess: () => {
+      toast({ title: "Cook temperature recorded", description: `${name} — tap "Into blast chiller" when it goes in.` });
+      setOpen(false);
+      setEntry(undefined);
+      void qc.invalidateQueries({ queryKey: COOK_CHILL_BOARD_KEY });
+    },
+    onError: (err: unknown) => toast({ title: "Not saved", description: err instanceof Error ? err.message : String(err), variant: "destructive" }),
+  });
+  if (!flagged.has(subRecipeId)) return null;
+  if (!open) {
+    return (
+      <button
+        type="button"
+        onClick={() => { setOpen(true); setEntry(undefined); }}
+        className="inline-flex items-center gap-2 px-4 py-3 rounded-xl border-2 border-red-300 bg-red-50 dark:bg-red-950/20 text-base font-semibold hover:bg-red-100 dark:hover:bg-red-950/40"
+      >
+        <Flame className="w-5 h-5 text-red-500" /> Record a cook
+      </button>
+    );
+  }
+  return (
+    <div className="rounded-xl border-2 border-red-200 dark:border-red-900 p-3 space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-base font-bold flex items-center gap-2"><ThermometerSnowflake className="w-5 h-5 text-cyan-600" /> Core temperature at cook-out</p>
+        <button type="button" onClick={() => { setOpen(false); setEntry(undefined); }} className="p-2 rounded-lg hover:bg-secondary" aria-label="Cancel">
+          <X className="w-5 h-5" />
+        </button>
+      </div>
+      <TempHoldCheckRow
+        label="Probe the thickest part"
+        recordType="cook_chill"
+        records={[]}
+        entry={entry}
+        onEntryChange={setEntry}
+        onRecord={() => {
+          const e = entry ?? { tempC: 70, holdSeconds: 120 };
+          if (defaultHoldSeconds(e.tempC) == null) {
+            toast({ title: "Below 60°C", description: "That's under the safe-cook table — keep cooking before recording.", variant: "destructive" });
+            return;
+          }
+          recordCook.mutate({ tempC: e.tempC, holdSeconds: e.holdSeconds });
+        }}
+        saving={recordCook.isPending}
+      />
+    </div>
   );
 }
 
