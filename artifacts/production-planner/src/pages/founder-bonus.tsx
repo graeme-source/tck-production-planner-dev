@@ -28,7 +28,7 @@ import { PageHeader } from "@/components/page-header";
 import { SaveChip } from "@/components/save-chip";
 import { cn } from "@/lib/utils";
 import {
-  DEFAULT_BONUS_SCHEME, bonusFor, curveTop, bonusLadder, bonusRevenue, lockFigures, lockedVsNow, monthsAwaitingProfit,
+  DEFAULT_BONUS_SCHEME, bestMonthInPlay, bonusFor, curveTop, bonusLadder, bonusRevenue, lockFigures, lockedVsNow, monthsAwaitingProfit,
   type BonusLock, type BonusMonthEntry, type BonusScheme,
 } from "@/lib/staff-bonus";
 
@@ -131,7 +131,10 @@ function Loaded({ data }: { data: SchemeResponse }) {
   const str = Number(stretch) || min;
   // The curve tops out at the best-ever month when that's below the stretch
   // (Graeme, 29 Nov 2026) — lib/staff-bonus.ts curveTop.
-  const best = data.bestMonths?.[month] ?? null;
+  // His on/off switch for it (2 Dec 2026): off = the stretch target alone.
+  const recordMonth = data.bestMonths?.[month] ?? null;
+  const best = bestMonthInPlay(scheme, recordMonth);
+  const bestOn = scheme.useBestMonth !== false;
   const top = curveTop(min, str, best?.revenue);
   const bestTop = best != null && top !== str ? best : null;
   const ladder = useMemo(() => (min > 0 ? bonusLadder(min, top, scheme, bestTop != null) : []), [min, top, scheme, bestTop != null]);
@@ -251,9 +254,26 @@ function Loaded({ data }: { data: SchemeResponse }) {
               : save.isSuccess ? <><Check className="w-4 h-4 text-emerald-600" /> Saved</>
               : <span className="text-muted-foreground">Changes save as you type</span>}
           </span>
-          <button type="button" onClick={() => setScheme(DEFAULT_BONUS_SCHEME)} className="min-h-11 px-4 rounded-xl border-2 border-border text-sm font-semibold hover:bg-secondary/60 inline-flex items-center gap-1.5">
-            <RotateCcw className="w-4 h-4" /> Back to the agreed scheme
-          </button>
+        </div>
+        <div className="rounded-xl border-2 border-border p-3 flex items-center gap-3 flex-wrap">
+          <div className="flex-1 min-w-[16rem]">
+            <span id="best-month-switch" className="block text-base font-semibold">Top out at our best month so far</span>
+            <span className="block text-sm text-muted-foreground">
+              {bestOn
+                ? "On: when the stretch target is above our best month, the bonus reaches the stretch bonus at the best month and keeps climbing past it."
+                : "Off: the bonus climbs to the stretch target only. The best month is ignored."}
+              {recordMonth ? ` Best month before ${monthLabel(month)}: ${monthLabel(recordMonth.month)}, ${gbp(recordMonth.revenue)}.` : ""}
+            </span>
+          </div>
+          <div className="flex gap-2" role="group" aria-labelledby="best-month-switch">
+            {[{ v: true, l: "On" }, { v: false, l: "Off" }].map(o => (
+              <button key={o.l} type="button" aria-pressed={bestOn === o.v} onClick={() => setScheme(s => ({ ...s, useBestMonth: o.v }))}
+                className={cn("min-h-11 min-w-16 px-4 rounded-xl border-2 text-sm font-semibold",
+                  bestOn === o.v ? "border-primary bg-primary text-primary-foreground" : "border-border bg-background hover:bg-secondary/60")}>
+                {o.l}
+              </button>
+            ))}
+          </div>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <SchemeField label="Bonus at the minimum" prefix="£" value={scheme.atMinimum} onChange={setNum("atMinimum")} />
@@ -277,7 +297,7 @@ function Loaded({ data }: { data: SchemeResponse }) {
           </div>
         </div>
         <p className="text-sm text-muted-foreground">
-          Revenue is that month's sales after refunds. Profit leaves out capital spending and one-offs you choose to leave out. Under the minimum there's no bonus; it climbs from the minimum bonus to the stretch bonus, then adds the extra for every step above stretch up to the most it pays. When the stretch is above our best month so far, the climb reaches the stretch bonus at the best month instead, and past that record it keeps climbing on the same curve, steeper as it goes, up to the most it pays. It's never paid from profit below the share we always keep.
+          Revenue is that month's sales after refunds. Profit leaves out capital spending and one-offs you choose to leave out. Under the minimum there's no bonus; it climbs from the minimum bonus to the stretch bonus, then adds the extra for every step above stretch up to the most it pays. {bestOn ? "" : "(Switched off at the moment: "}When the stretch is above our best month so far, the climb reaches the stretch bonus at the best month instead, and past that record it keeps climbing on the same curve, steeper as it goes, up to the most it pays.{bestOn ? "" : ")"} It's never paid from profit below the share we always keep.
         </p>
       </section>
     </div>

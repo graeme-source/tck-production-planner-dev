@@ -27,6 +27,14 @@ export interface BonusScheme {
   profitFloorPct: number;
   /** Employer NI on top of the bonus, for the cost line. */
   employerNiPct: number;
+  /** The curve tops out at the best month so far when that's under the
+   *  stretch (curveTop). Graeme's on/off switch, 2 Dec 2026; absent = on. */
+  useBestMonth?: boolean;
+}
+
+/** The best month the curve may top out at: none when the switch is off. */
+export function bestMonthInPlay<T>(s: Pick<BonusScheme, "useBestMonth">, best: T | null | undefined): T | null {
+  return s.useBestMonth === false ? null : best ?? null;
 }
 
 export const DEFAULT_BONUS_SCHEME: BonusScheme = {

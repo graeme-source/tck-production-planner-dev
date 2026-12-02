@@ -12,6 +12,8 @@ export const SchemeBody = z.object({
   maxBonus: z.number().min(0).max(100_000),
   profitFloorPct: z.number().min(0).max(100),
   employerNiPct: z.number().min(0).max(100),
+  /** Top the curve out at the best month so far (absent = on). */
+  useBestMonth: z.boolean().optional(),
 }).strict();
 
 /**

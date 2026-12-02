@@ -160,3 +160,25 @@ describe("locking in a month's bonus (Graeme, 29 Nov 2026)", () => {
     expect(lockedVsNow(lock, { revenue: null, profit: null })).toMatchObject({ wouldPay: 213, difference: 0, profitChange: 0 });
   });
 });
+
+import { bestMonthInPlay } from "./staff-bonus";
+
+describe("the best-month switch (Graeme, 2 Dec 2026)", () => {
+  const best = { month: "2026-09", revenue: 148021 };
+  it("is on unless switched off", () => {
+    expect(bestMonthInPlay({}, best)).toBe(best);
+    expect(bestMonthInPlay({ useBestMonth: true }, best)).toBe(best);
+    expect(bestMonthInPlay({}, undefined)).toBeNull();
+  });
+  it("off: the stretch target alone tops the curve, and a lock records no best month", () => {
+    const off = { ...DEFAULT_BONUS_SCHEME, useBestMonth: false };
+    const inPlay = bestMonthInPlay(off, best);
+    expect(inPlay).toBeNull();
+    expect(curveTop(120000, 180000, inPlay?.revenue)).toBe(180000);
+    const lock = lockFigures({ revenue: 136849, profit: 10000, profitSource: "typed", minimum: 120000, stretch: 180000, bestMonth: inPlay }, off);
+    expect(lock.paid).toBe(85);
+    expect(lock.bestMonth).toBeNull();
+    expect(lock.pastRecord).toBeUndefined();
+    expect("useBestMonth" in lock.scheme).toBe(false);
+  });
+});
