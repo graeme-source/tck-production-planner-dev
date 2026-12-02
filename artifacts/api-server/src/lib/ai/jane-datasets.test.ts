@@ -88,4 +88,11 @@ describe("JANE_DATASETS", () => {
       }
     }
   });
+
+  // Graeme, 2 Dec 2026: Jane couldn't say what time a delivery came in.
+  it("deliveries carry the UK time goods-in was done", () => {
+    const d = datasetByName("deliveries")!;
+    expect(d.columns.map((c) => c.name)).toContain("time");
+    expect(d.sql).toMatch(/to_char\(d\.received_at AT TIME ZONE 'UTC' AT TIME ZONE 'Europe\/London', 'HH24:MI'\) AS time/);
+  });
 });

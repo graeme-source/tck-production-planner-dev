@@ -225,12 +225,14 @@ export const JANE_DATASETS: JaneDataset[] = [
   },
   {
     name: "deliveries",
-    about: "Deliveries received: supplier, day and goods-in temperatures.",
+    about: "Deliveries received: supplier, day, the time goods-in was done (UK time) and goods-in temperatures.",
     pageKey: "/deliveries",
-    sql: `SELECT ${londonDay("d.received_at")} AS day, s.name AS supplier, d.chilled_temp_c::float8 AS chilled_temp_c, d.frozen_temp_c::float8 AS frozen_temp_c,
+    // The time is when the team pressed Receive (Graeme, 2 Dec 2026: "when did
+    // the Express Food Service order get delivered today?").
+    sql: `SELECT ${londonDay("d.received_at")} AS day, ${londonTime("d.received_at")} AS time, s.name AS supplier, d.chilled_temp_c::float8 AS chilled_temp_c, d.frozen_temp_c::float8 AS frozen_temp_c,
                  d.all_put_away, d.invoice_filed
           FROM delivery_records d LEFT JOIN suppliers s ON s.id = d.supplier_id`,
-    columns: [date("day"), text("supplier"), num("chilled_temp_c"), num("frozen_temp_c"), yes("all_put_away"), yes("invoice_filed")],
+    columns: [date("day"), text("time", "UK time goods-in was done"), text("supplier"), num("chilled_temp_c"), num("frozen_temp_c"), yes("all_put_away"), yes("invoice_filed")],
   },
   {
     name: "kanbans",
