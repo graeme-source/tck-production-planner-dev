@@ -1,6 +1,7 @@
 import { Fragment, useState, useEffect, useCallback, useRef, type ReactNode } from "react";
 import { clearIngredientMark, OUTSTANDING_KEY } from "@/components/queued-production/api";
 import { QueuedOrdersReminder } from "@/components/queued-production/orders-reminder";
+import { DespatchPackagingBanner } from "@/components/despatch-packaging/banner";
 import { NewerPlanBanner } from "@/components/newer-plan-banner";
 import { orderingPlan, rememberedPlanId, staleOrderingPlan } from "@/lib/newer-plan";
 import { StandingOrderChip } from "@/components/standing-order-chip";
@@ -2238,6 +2239,8 @@ export default function Orders() {
           onChanged={() => queryClient.invalidateQueries({ queryKey: ["order-calculate", selectedPlanId] })}
         />
       )}
+
+      <DespatchPackagingBanner canManage={canManageOrders} />
 
       <QueuedOrdersReminder />
 

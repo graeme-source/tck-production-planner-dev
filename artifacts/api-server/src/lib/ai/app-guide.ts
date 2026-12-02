@@ -394,6 +394,7 @@ export const APP_GUIDE: AppGuideEntry[] = [
       "Add supplier order for a one-off, or Add to an existing order or Start a separate order",
       "Confirm Order Placement, and see what is Already on order",
       "Scanning a kanban card queues that item for today's order",
+      "Packaging check (managers and admins): warns when the orders booked to go out in the next 7 days would run out boxes, insulation or ice packs before the kanban gets more in, and says what to order and by when; Change chooses which supplies are used on every order",
     ],
     keywords: ["order", "orders", "ordering", "purchase order", "po", "supplier order", "what to order", "shopping list", "reorder", "order list", "buy ingredients"],
   },
