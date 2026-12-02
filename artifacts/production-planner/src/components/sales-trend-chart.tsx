@@ -128,11 +128,14 @@ export function makeDot(showAll: boolean) {
   };
 }
 
-export function SalesTrendChart({ points, format, seriesName, compareName, reference, perBasket, orderSplit }: Props) {
-  const showAllDots = points.length <= 31;
+export function SalesTrendChart({ points, format, seriesName, compareName, reference, perBasket, orderSplit, compact }: Props & {
+  /** Small, inside a tile (Today's Sales, Graeme 2 Dec 2026): shorter, no legend. */
+  compact?: boolean;
+}) {
+  const showAllDots = !compact && points.length <= 31;
   const hasBridge = points.some((p) => p.bridge != null);
   return (
-    <div className="h-64 sm:h-72 w-full" role="img" aria-label={`${seriesName} over time`}>
+    <div className={compact ? "h-36 w-full" : "h-64 sm:h-72 w-full"} role="img" aria-label={`${seriesName} over time`}>
       <ResponsiveContainer width="100%" height="100%">
         <LineChart data={points} margin={{ top: 12, right: 12, bottom: 4, left: 0 }}>
           <CartesianGrid vertical={false} stroke="hsl(var(--border))" strokeOpacity={0.6} />
@@ -141,7 +144,7 @@ export function SalesTrendChart({ points, format, seriesName, compareName, refer
             axisLine={false} tickLine={false} minTickGap={16} interval="preserveStartEnd"
           />
           <YAxis
-            tickFormatter={(v: number) => formatAxis(format, v)} width={56} allowDecimals={format !== "count"}
+            tickFormatter={(v: number) => formatAxis(format, v)} width={compact ? 44 : 56} allowDecimals={format !== "count"}
             tick={{ fontSize: 12, fill: "hsl(var(--muted-foreground))" }} axisLine={false} tickLine={false}
           />
           {reference && (
@@ -154,7 +157,7 @@ export function SalesTrendChart({ points, format, seriesName, compareName, refer
             content={<TipBox format={format} seriesName={seriesName} compareName={compareName} perBasket={perBasket} orderSplit={orderSplit} />}
             cursor={{ stroke: "hsl(var(--muted-foreground))", strokeOpacity: 0.4 }}
           />
-          {compareName && (
+          {compareName && !compact && (
             <Legend verticalAlign="top" align="right" height={28} iconType="plainline" wrapperStyle={{ fontSize: 12, color: "hsl(var(--muted-foreground))" }} />
           )}
           {compareName && (

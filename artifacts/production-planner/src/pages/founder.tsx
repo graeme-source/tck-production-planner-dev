@@ -42,6 +42,7 @@ import {
 import { revenueForTags } from "@/lib/order-type-totals";
 import { describePeriod, openingPeriod, PeriodPicker } from "@/components/period-picker";
 import { SalesTrendPanel, TrendChip } from "@/components/sales-trend-panel";
+import { TodaySalesLine } from "@/components/today-sales-line";
 import { DispatchOrdersPanel } from "@/components/dispatch-orders-panel";
 import type { TrendMetricId } from "@/lib/sales-trend-view";
 import { TargetsProgress } from "@/components/revenue-targets/targets-progress";
@@ -1128,10 +1129,10 @@ function FounderDashboard() {
           </h2>
           <EditTargetsButton />
         </div>
-        {/* Eight columns' worth of tiles (Month to Date and Forecast are
-            two wide): four columns on a wide screen, two on the iPad, so
-            every row is full. */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 grid-flow-row-dense">
+        {/* Six tiles in three equal columns (Graeme, 2 Dec 2026 — Month to
+            Date and Forecast were two wide): two rows of three on a wide
+            screen, three rows of two on the iPad. */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 grid-flow-row-dense">
           <KpiCard
             title="Today's Sales"
             value={monthSummary ? formatGBP(monthSummary.todayRevenue) : "—"}
@@ -1141,6 +1142,8 @@ function FounderDashboard() {
             trend={glanceToggle("todaySales")}
             change={vsPrev(todayTrend?.totals.revenue, prevToday.figures?.revenue, formatGBP, prevToday.caption)}
             grade={<KpiGradeStrip kpi="sales" value={monthSummary?.todayRevenue} days={benchmarkDays(todayWindow, dayShare("sales"))} forecast={dayForecast(monthSummary?.todayRevenue, dayShare("sales"))} />}
+            // Today's line by the hour, in the tile (Graeme, 2 Dec 2026).
+            extra={<TodaySalesLine today={todayStr} lastWeek={lastWeekStr} />}
           />
           {glanceTrend === "todaySales" && (
             <div className="col-span-full">
@@ -1201,9 +1204,8 @@ function FounderDashboard() {
             trend={glanceToggle("monthToDate")}
             change={vsPrev(monthTrend?.totals.revenue, prevMonth.figures?.revenue, formatGBP, prevMonth.caption)}
             grade={<KpiGradeStrip kpi="monthlySales" value={forecastMonth} forecast={forecastMonth} />}
-            // Two columns wide: sales so far against the minimum and this
-            // month's stretch, and the projected month-end against each.
-            className="sm:col-span-2"
+            // Sales so far against the minimum and this month's stretch,
+            // and the projected month-end against each.
             extra={monthSummary ? (
               <TargetsProgress
                 compact
@@ -1265,7 +1267,6 @@ function FounderDashboard() {
           />
           <KpiCard
             title="Forecast"
-            className="sm:col-span-2"
             qualifier="Estimated monthly"
             value={forecastMonth != null ? formatGBP(forecastMonth) : "—"}
             sub={monthEnd
