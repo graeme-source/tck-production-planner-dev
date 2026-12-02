@@ -57,6 +57,10 @@ export interface StatsSection extends Base {
   tiles: StatKey[];
   compareTo: "previous" | "last_year";
   background: Background;
+  /** A photo filling the page behind the box and tiles, instead of the
+   *  colour (Graeme, 2 Dec 2026: "a big background picture and then a text
+   *  box"). Absent on pages made before it existed. */
+  bgPhotoId?: number | null;
 }
 
 export interface TextPanel { heading: string; body: string }
@@ -69,6 +73,8 @@ export interface TextSection extends Base {
   background: Background;
   /** One or two boxes on the page */
   panels: TextPanel[];
+  /** A photo behind the boxes instead of the colour (as on key-number pages). */
+  bgPhotoId?: number | null;
 }
 
 export interface FinalNoteSection extends Base { kind: "final_note"; heading: string; body: string; photoId: number | null }

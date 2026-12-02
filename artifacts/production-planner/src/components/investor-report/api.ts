@@ -4,7 +4,7 @@
  * two tabs can't overwrite each other. Objective I.
  */
 import { useQuery } from "@tanstack/react-query";
-import type { Highlight, Period, Problem, ReportNumbers, Section, StatKey } from "@workspace/investor-report";
+import { addMonths, type Highlight, type Period, type Problem, type ReportNumbers, type Section, type StatKey } from "@workspace/investor-report";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 export const API = `${BASE}/api/investor-reports`;
@@ -112,4 +112,10 @@ export async function uploadPhoto(file: File): Promise<number> {
   } finally {
     URL.revokeObjectURL(url);
   }
+}
+
+/** The finished months a report can cover, newest first (the last 30). */
+export function finishedMonths(): string[] {
+  const now = new Date().toISOString().slice(0, 7);
+  return Array.from({ length: 30 }, (_, i) => addMonths(now, -(i + 1)));
 }

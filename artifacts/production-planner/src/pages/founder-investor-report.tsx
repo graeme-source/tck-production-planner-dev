@@ -18,7 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
-import { call, useReportList, type Report, type ReportList } from "@/components/investor-report/api";
+import { call, finishedMonths, useReportList, type Report, type ReportList } from "@/components/investor-report/api";
 import { ReportEditor } from "@/components/investor-report/editor";
 
 export default function FounderInvestorReport() {
@@ -87,11 +87,6 @@ function ReportRow({ r, onOpen }: { r: ReportList["reports"][number]; onOpen: (i
   );
 }
 
-function monthOptions(): string[] {
-  const now = new Date().toISOString().slice(0, 7);
-  return Array.from({ length: 30 }, (_, i) => addMonths(now, -(i + 1)));
-}
-
 /** "Create the next report" first and chosen (Graeme, 2 Dec 2026: "default
  *  from the month after the last month reported and for 3 full calendar
  *  months"); "Pick the months" for anything else. */
@@ -116,7 +111,7 @@ function StartCard({ next, hasReports, onOpen }: { next: ReportList["next"]; has
       setBusy(false);
     }
   };
-  const months = monthOptions();
+  const months = finishedMonths();
   const lastLabel = `${monthName(next.lastReported.to)} ${next.lastReported.to.slice(0, 4)}`;
   const readyFrom = `1 ${monthName(addMonths(next.to, 1))} ${addMonths(next.to, 1).slice(0, 4)}`;
   const openDraft = pick === "next" && next.draftId != null;

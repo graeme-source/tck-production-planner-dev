@@ -74,7 +74,7 @@ function BackgroundPick({ value, onChange, disabled }: { value: Background; onCh
   );
 }
 
-export function PhotoPick({ value, onChange, disabled, label = "Photo" }: { value: number | null; onChange: (id: number | null) => void; disabled: boolean; label?: string }) {
+export function PhotoPick({ value, onChange, disabled, label = "Photo", none = "Usual photo" }: { value: number | null; onChange: (id: number | null) => void; disabled: boolean; label?: string; none?: string }) {
   const photos = usePhotos();
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
@@ -98,7 +98,7 @@ export function PhotoPick({ value, onChange, disabled, label = "Photo" }: { valu
     <Field label={label}>
       <div className="flex flex-wrap gap-2">
         <button type="button" disabled={disabled} onClick={() => onChange(null)} className={tile(value == null)}>
-          <span className="absolute inset-0 flex items-center justify-center text-xs font-semibold text-muted-foreground">Usual photo</span>
+          <span className="absolute inset-0 flex items-center justify-center px-1 text-center text-xs font-semibold text-muted-foreground">{none}</span>
         </button>
         {(photos.data?.photos ?? []).map(p => (
           <button key={p.id} type="button" disabled={disabled} onClick={() => onChange(p.id)} className={tile(value === p.id)} title={p.name}>
@@ -184,7 +184,9 @@ export function SectionForm({ section, onChange, disabled, suggestedTiles }: {
           </Field>
           <Choice label="Compare with" value={section.compareTo} disabled={disabled} onChange={v => set({ compareTo: v })}
             options={[{ value: "previous", label: "The months before" }, { value: "last_year", label: "Same months last year" }]} />
-          <BackgroundPick value={section.background} onChange={v => set({ background: v })} disabled={disabled} />
+          <PhotoPick label="Background photo (optional — fills the page behind the box and tiles)" none="No photo, use the colour"
+            value={section.bgPhotoId ?? null} onChange={id => set({ bgPhotoId: id })} disabled={disabled} />
+          {section.bgPhotoId == null ? <BackgroundPick value={section.background} onChange={v => set({ background: v })} disabled={disabled} /> : null}
         </div>
       );
     case "text": {
@@ -212,7 +214,9 @@ export function SectionForm({ section, onChange, disabled, suggestedTiles }: {
           ) : null}
           <Choice label="Heading" value={section.layout} disabled={disabled} onChange={v => set({ layout: v })}
             options={[{ value: "panel", label: "Inside the box" }, { value: "tab", label: "In its own box above (Summary style)" }]} />
-          <BackgroundPick value={section.background} onChange={v => set({ background: v })} disabled={disabled} />
+          <PhotoPick label="Background photo (optional — fills the page behind the boxes)" none="No photo, use the colour"
+            value={section.bgPhotoId ?? null} onChange={id => set({ bgPhotoId: id })} disabled={disabled} />
+          {section.bgPhotoId == null ? <BackgroundPick value={section.background} onChange={v => set({ background: v })} disabled={disabled} /> : null}
         </div>
       );
     }

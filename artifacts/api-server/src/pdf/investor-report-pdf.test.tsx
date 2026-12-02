@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { firstReportSections, reportNumbers, type MonthFacts, type ReportFacts, type Section } from "@workspace/investor-report";
-import { renderInvestorReport, reportFileName } from "./investor-report-pdf";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { profitStrip, renderInvestorReport, reportFileName } from "./investor-report-pdf";
 import { investorEmailHtml, INVESTOR_EMAIL } from "../lib/investor-report-email";
 
 // Graeme, 2 Dec 2026: the investor report PDF, in the InDesign design. The
@@ -47,8 +49,35 @@ describe("investor report PDF", () => {
     expect(r.pages).toBe(sections.length - 1);
   }, 30_000);
 
+  it("a key-number or text page can have a photo behind it", async () => {
+    const jpg = readFileSync(path.resolve(import.meta.dirname, "../../assets/investor-report/cover.jpg"));
+    const sections = written(false).map(s => (s.kind === "stats" || s.kind === "text" ? { ...s, bgPhotoId: 9 } : s));
+    const r = await renderInvestorReport({ period, sections, numbers, photos: new Map([[9, { data: jpg, format: "jpg" as const }]]), draft: true });
+    expect(r.overflow).toEqual([]);
+    expect(r.pages).toBe(sections.length);
+    // The photo makes the file bigger than the same report without it.
+    const plain = await renderInvestorReport({ period, sections: written(false), numbers, photos: new Map(), draft: true });
+    expect(r.pdf.length).toBeGreaterThan(plain.pdf.length);
+  }, 30_000);
+
   it("names the file like the old reports", () => {
     expect(reportFileName(period)).toBe("Investor Report November 26.pdf");
+  });
+});
+
+describe("P&L chart: profit to the same scale as revenue (Graeme, 2 Dec 2026)", () => {
+  const scale = 190 / 150_000; // the biggest month's revenue fills 190pt
+  it("a profit three times bigger is three times taller", () => {
+    expect(profitStrip(15_000, scale, 10.5).height / profitStrip(5_000, scale, 10.5).height).toBeCloseTo(3, 5);
+  });
+  it("a loss is as deep as a profit of that size is tall", () => {
+    expect(profitStrip(-12_900, scale, 10.5).height).toBeCloseTo(profitStrip(12_900, scale, 10.5).height, 5);
+  });
+  it("the figure goes outside a strip too thin to hold it", () => {
+    expect(profitStrip(5_000, scale, 10.5).labelInside).toBe(false);
+    expect(profitStrip(36_000, scale, 10.5).labelInside).toBe(true);
+    expect(profitStrip(0, scale, 10.5).height).toBe(0);
+    expect(profitStrip(50, scale, 10.5).height).toBe(1.5);
   });
 });
 
