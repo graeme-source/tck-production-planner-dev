@@ -187,11 +187,27 @@ function Legend() {
 interface Bar { label: string; revenue: number; profit: number }
 
 /** One column: label on top, revenue bar standing on the baseline with the
- *  profit inside its foot, or the loss hanging below. */
+ *  profit inside its foot, or the loss hanging below.
+ *
+ *  Profit and loss are drawn to the SAME scale as revenue (Graeme, 2 Dec
+ *  2026: "make it to scale"), so a £15K month stands three times taller than
+ *  a £5K one and a loss drops as far as a profit of that size rises. A strip
+ *  too thin to hold its figure has the figure beside it — just above a
+ *  profit, inside the revenue bar; just under a loss. */
+export function profitStrip(profit: number, scale: number, fontSize: number): { height: number; labelInside: boolean } {
+  // Never quite zero, so a small profit or loss still shows as a line.
+  const height = profit === 0 ? 0 : Math.max(1.5, Math.abs(profit) * scale);
+  return { height, labelInside: height >= fontSize + 8 };
+}
+
 function Column({ bar, x, width, baseline, scale, labelTop, small }: { bar: Bar; x: number; width: number; baseline: number; scale: number; labelTop: number; small: boolean }) {
   const h = Math.max(30, bar.revenue * scale);
-  const seg = Math.max(18, Math.abs(bar.profit) * scale);
   const fs = small ? 8.5 : 10.5;
+  const { height: seg, labelInside } = profitStrip(bar.profit, scale, fs);
+  const lineH = fs + 6;
+  const figure = (colour: string, top: number) => (
+    <Text style={{ position: "absolute", left: x - 6, top, width: width + 12, textAlign: "center", fontFamily: "Filson", fontSize: fs, color: colour }}>{kMoney(bar.profit)}</Text>
+  );
   return (
     <>
       <Text style={{ position: "absolute", left: x - 10, top: labelTop, width: width + 20, textAlign: "center", fontFamily: "Filson", fontSize: small ? 10 : 12, color: C.white }}>{bar.label}</Text>
@@ -199,13 +215,19 @@ function Column({ bar, x, width, baseline, scale, labelTop, small }: { bar: Bar;
         <Text style={{ marginTop: 8, textAlign: "center", fontFamily: "Filson", fontSize: fs, color: C.white }}>{kMoney(bar.revenue)}</Text>
       </View>
       {bar.profit >= 0 ? (
-        <View style={{ position: "absolute", left: x, top: baseline - seg, width, height: seg, backgroundColor: C.yellow, justifyContent: "center" }}>
-          <Text style={{ textAlign: "center", fontFamily: "Filson", fontSize: fs, color: C.ink }}>{kMoney(bar.profit)}</Text>
-        </View>
+        <>
+          {seg > 0 ? <View style={{ position: "absolute", left: x, top: baseline - seg, width, height: seg, backgroundColor: C.yellow }} /> : null}
+          {labelInside
+            ? figure(C.ink, baseline - seg / 2 - fs * 0.62)
+            : figure(C.ink, baseline - seg - lineH + 1)}
+        </>
       ) : (
-        <View style={{ position: "absolute", left: x, top: baseline, width, height: seg, backgroundColor: C.pink, justifyContent: "center" }}>
-          <Text style={{ textAlign: "center", fontFamily: "Filson", fontSize: fs, color: C.white }}>{kMoney(bar.profit)}</Text>
-        </View>
+        <>
+          <View style={{ position: "absolute", left: x, top: baseline, width, height: seg, backgroundColor: C.pink }} />
+          {labelInside
+            ? figure(C.white, baseline + seg / 2 - fs * 0.62)
+            : figure(C.white, baseline + seg + 4)}
+        </>
       )}
     </>
   );
@@ -300,7 +322,7 @@ function Stats({ input, sec }: { input: ReportPdfInput; sec: Extract<Section, { 
   const hasWords = sec.body.trim() !== "" || sec.heading.trim() !== "";
   const size = hasWords ? 136 : 180;
   return (
-    <View style={{ flexGrow: 1, backgroundColor: BG[sec.background], paddingHorizontal: 110, paddingTop: hasWords ? 34 : 120 }}>
+    <View style={{ flexGrow: 1, backgroundColor: sec.bgPhotoId != null ? "transparent" : BG[sec.background], paddingHorizontal: 110, paddingTop: hasWords ? 34 : 120 }}>
       {hasWords ? (
         <View style={[s.panel, { marginBottom: 24 }]}>
           {sec.heading ? <Text style={s.h2}>{sec.heading}</Text> : null}
@@ -317,7 +339,7 @@ function Stats({ input, sec }: { input: ReportPdfInput; sec: Extract<Section, { 
 // ── Text pages ──────────────────────────────────────────────────────────────
 
 function TextPage({ sec }: { sec: Extract<Section, { kind: "text" }> }) {
-  const bg = BG[sec.background];
+  const bg = sec.bgPhotoId != null ? "transparent" : BG[sec.background];
   if (sec.layout === "tab") {
     const [first, ...rest] = sec.panels;
     return (
@@ -386,12 +408,16 @@ function ReportDocument({ input, seen }: { input: ReportPdfInput; seen: Map<stri
   return (
     <Document title={`The Calzone Kitchen — Investor Report, ${label}`} author="The Calzone Kitchen" creator="TCK Planner">
       {input.sections.filter(x => x.include).map(sec => {
-        const pageBg = sec.kind === "letter" ? C.white
+        // A key-number or text page can have a photo behind it instead of its colour.
+        const bgPhoto = (sec.kind === "stats" || sec.kind === "text") && sec.bgPhotoId != null ? input.photos.get(sec.bgPhotoId) ?? null : null;
+        const pageBg = bgPhoto ? C.dark
+          : sec.kind === "letter" ? C.white
           : sec.kind === "stats" || sec.kind === "text" ? BG[sec.background]
           : sec.kind === "contact" ? C.dark : C.black;
         return (
           <Page key={sec.id} size="A4" orientation="landscape" style={[s.page, { backgroundColor: pageBg, flexDirection: "column" }]}>
             <Marker id={sec.id} seen={seen} />
+            {bgPhoto ? <Image fixed src={bgPhoto} style={{ position: "absolute", left: 0, top: 0, width: W, height: H, objectFit: "cover" }} /> : null}
             {sec.kind === "cover" ? <Cover input={input} sec={sec} /> : null}
             {sec.kind === "letter" ? <Letter sec={sec} /> : null}
             {sec.kind === "pnl" ? <PnlChart input={input} sec={sec} /> : null}

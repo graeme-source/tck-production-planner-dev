@@ -8,11 +8,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
-  AlertTriangle, ArrowDown, ArrowUp, Check, CheckCircle2, ChevronDown, ChevronRight, Copy, Download, ExternalLink, FileText,
+  AlertTriangle, ArrowDown, ArrowUp, CalendarRange, Check, CheckCircle2, ChevronDown, ChevronRight, Copy, Download, ExternalLink, FileText,
   Loader2, Lock, Mail, Plus, RefreshCw, RotateCcw, Sparkles, Trash2, X,
 } from "lucide-react";
 import {
-  SECTION_KIND_LABELS, STAT_KEYS, blankSection, sectionTitle, shortPeriodLabel, previousPeriod, statTiles,
+  SECTION_KIND_LABELS, STAT_KEYS, blankSection, monthName, periodLabel, sectionTitle, shortPeriodLabel, previousPeriod, statTiles,
   type Section, type SectionKind,
 } from "@workspace/investor-report";
 import { Button } from "@/components/ui/button";
@@ -24,7 +24,7 @@ import { SaveChip } from "@/components/save-chip";
 import { useAutosave } from "@/hooks/use-autosave";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
-import { ApiError, API, call, useReport, type Report, type Suggestions } from "./api";
+import { ApiError, API, call, finishedMonths, useReport, type Report, type Suggestions } from "./api";
 import { PhotoPick, SectionForm } from "./section-form";
 import { PdfPager } from "./pdf-pager";
 
@@ -168,6 +168,33 @@ export function ReportEditor({ id, onBack }: { id: number; onBack: () => void })
     if (at) setPage(at);
   }, [starts]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // ── Changing the months (Graeme, 2 Dec 2026: "update the date range of
+  // any given report, rather than deleting and redoing it") ─────────────────
+  const [monthsOpen, setMonthsOpen] = useState(false);
+  const [mFrom, setMFrom] = useState("");
+  const [mTo, setMTo] = useState("");
+  const openMonths = () => { if (!server) return; setMFrom(server.period.from); setMTo(server.period.to); setMonthsOpen(true); };
+  const applyMonths = async () => {
+    if (!(await save.flush())) return;
+    setBusy("months");
+    try {
+      const r = await call<Report>(`/${id}`, { method: "PATCH", json: { version: version.current, from: mFrom, to: mTo } });
+      adopt(r);
+      setMonthsOpen(false);
+      queuePreview(0);
+      void qc.invalidateQueries({ queryKey: ["investor-reports"] });
+      if (r.warning) toast({ title: "Months changed — numbers not read", description: r.warning, variant: "destructive" });
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409) {
+        const latest = (e.body as { report?: Report }).report;
+        if (latest) adopt(latest);
+      }
+      toast({ title: "Months not changed", description: e instanceof Error ? e.message : String(e), variant: "destructive" });
+    } finally {
+      setBusy(null);
+    }
+  };
+
   if (q.isError) return <Card><CardContent className="p-6 text-destructive">{(q.error as Error).message}</CardContent></Card>;
   if (!server) return <div className="flex justify-center py-16"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>;
 
@@ -245,6 +272,11 @@ export function ReportEditor({ id, onBack }: { id: number; onBack: () => void })
               {server.numbersReadAt ? `Numbers read ${when(server.numbersReadAt)}` : "Numbers not read yet"}
             </div>
           </div>
+          {!locked && !monthsOpen ? (
+            <Button variant="outline" size="sm" onClick={openMonths} disabled={busy != null}>
+              <CalendarRange className="mr-2 h-4 w-4" /> Change months
+            </Button>
+          ) : null}
           <span className={cn("rounded-full px-3 py-1 text-xs font-bold", STATUS[server.status].cls)}>{STATUS[server.status].label}</span>
           <div className="ml-auto flex flex-wrap items-center gap-2">
             {!locked ? <SaveChip state={save.state} error={save.error} onRetry={() => void save.flush()} /> : <span className="flex items-center gap-1 text-sm text-muted-foreground"><Lock className="h-4 w-4" /> Locked</span>}
@@ -258,6 +290,28 @@ export function ReportEditor({ id, onBack }: { id: number; onBack: () => void })
               </Button>
             ) : null}
           </div>
+          {monthsOpen ? (
+            <div className="w-full space-y-3 rounded-xl border bg-muted/40 p-3">
+              <div className="grid gap-3 sm:grid-cols-2">
+                {([["From", mFrom, setMFrom], ["To", mTo, setMTo]] as const).map(([label, v, set]) => (
+                  <label key={label} className="space-y-1 text-sm font-semibold">
+                    {label}
+                    <select value={v} onChange={e => set(e.target.value)} className="h-11 w-full rounded-md border bg-background px-3 text-base">
+                      {[...new Set([v, ...finishedMonths()])].sort().reverse().map(m => <option key={m} value={m}>{monthName(m)} {m.slice(0, 4)}</option>)}
+                    </select>
+                  </label>
+                ))}
+              </div>
+              <p className="text-xs text-muted-foreground">The pages and words stay as they are; the numbers are read again for the new months. Check any figures you've written still hold.</p>
+              <div className="flex flex-wrap gap-2">
+                <Button onClick={() => void applyMonths()} disabled={busy != null || mFrom > mTo || (mFrom === server.period.from && mTo === server.period.to)}>
+                  {busy === "months" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Check className="mr-2 h-4 w-4" />}
+                  {mFrom > mTo ? "First month first" : `Use ${periodLabel(mFrom, mTo)}`}
+                </Button>
+                <Button variant="ghost" onClick={() => setMonthsOpen(false)} disabled={busy === "months"}>Cancel</Button>
+              </div>
+            </div>
+          ) : null}
         </CardContent>
       </Card>
 

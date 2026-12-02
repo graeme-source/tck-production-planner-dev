@@ -58,8 +58,8 @@ const SectionSchema = z.discriminatedUnion("kind", [
   z.object({ ...base, kind: z.literal("cover"), title: line, photoId: z.number().int().nullable() }),
   z.object({ ...base, kind: z.literal("letter"), heading: line, greeting: line, body: words, signOff: line, name: line, role: line, signature: z.boolean() }),
   z.object({ ...base, kind: z.literal("pnl"), range: z.enum(["period", "year"]), showTotal: z.boolean(), sideHeading: line, sideBody: words }),
-  z.object({ ...base, kind: z.literal("stats"), heading: line, body: words, tiles: z.array(z.enum(STAT_KEYS)).max(4), compareTo: z.enum(["previous", "last_year"]), background: Bg }),
-  z.object({ ...base, kind: z.literal("text"), layout: z.enum(["panel", "tab"]), background: Bg, panels: z.array(z.object({ heading: line, body: words })).min(1).max(2) }),
+  z.object({ ...base, kind: z.literal("stats"), heading: line, body: words, tiles: z.array(z.enum(STAT_KEYS)).max(4), compareTo: z.enum(["previous", "last_year"]), background: Bg, bgPhotoId: z.number().int().nullable().optional() }),
+  z.object({ ...base, kind: z.literal("text"), layout: z.enum(["panel", "tab"]), background: Bg, panels: z.array(z.object({ heading: line, body: words })).min(1).max(2), bgPhotoId: z.number().int().nullable().optional() }),
   z.object({ ...base, kind: z.literal("final_note"), heading: line, body: words, photoId: z.number().int().nullable() }),
   z.object({ ...base, kind: z.literal("contact"), lead: words, name: line, email: line, website: line }),
 ]);
@@ -148,7 +148,8 @@ function present(r: Row, overflow: Array<{ sectionId: string; pages: number }> =
 const idOf = (req: Request) => Number(req.params["id"]);
 
 async function photosFor(sections: readonly Section[]): Promise<Map<number, PhotoSource>> {
-  const ids = sections.flatMap(s => (s.kind === "cover" || s.kind === "final_note") && s.photoId != null ? [s.photoId] : []);
+  const ids = sections.flatMap(s => (s.kind === "cover" || s.kind === "final_note") && s.photoId != null ? [s.photoId]
+    : (s.kind === "stats" || s.kind === "text") && s.bgPhotoId != null ? [s.bgPhotoId] : []);
   const out = new Map<number, PhotoSource>();
   if (ids.length === 0) return out;
   const r = await db.execute<{ id: number; mime: string; data: Buffer }>(sql`
@@ -274,6 +275,7 @@ router.patch("/:id", validate(PatchBody), async (req: Request, res: Response) =>
   const to = body.to ?? r.period_to;
   if (from > to || monthsBetween(from, to).length > 12) { res.status(400).json({ error: "Pick up to 12 months, first month first." }); return; }
   const periodChanged = from !== r.period_from || to !== r.period_to;
+  if (periodChanged && to >= londonDateString().slice(0, 7)) { res.status(400).json({ error: "A report covers finished months only." }); return; }
   const upd = await db.execute<{ version: number }>(sql`
     UPDATE investor_reports SET
       sections = COALESCE(${sections ? JSON.stringify(sections) : null}::jsonb, sections),
@@ -288,12 +290,17 @@ router.patch("/:id", validate(PatchBody), async (req: Request, res: Response) =>
     res.status(409).json({ error: "This report was changed in another tab. Showing the latest.", report: now ? present(now) : null });
     return;
   }
+  // New months (Graeme, 2 Dec 2026: change a report's months "rather than
+  // deleting and redoing it"): the pages and words stay; the numbers are
+  // read again for the new months.
+  let warning: string | null | undefined;
   if (periodChanged) {
-    const { facts } = await readFacts({ from, to });
+    const { facts, error } = await readFacts({ from, to });
+    warning = facts ? undefined : error;
     await db.execute(sql`UPDATE investor_reports SET facts = ${facts ? JSON.stringify(facts) : null}::jsonb WHERE id = ${id}`);
   }
   const now = await load(id);
-  res.json(present(now!));
+  res.json({ ...present(now!), warning });
 });
 
 router.post("/:id/refresh", async (req: Request, res: Response) => {
