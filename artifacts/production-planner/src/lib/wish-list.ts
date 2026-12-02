@@ -84,16 +84,19 @@ export const STATUS_TONE: Record<WishListStatus, string> = {
 };
 
 export type WishListFilter = "open" | "ordered" | "received" | "declined" | "all";
-// "All" first and selected on arrival, so everyone sees what's been ordered
-// as well as what's still asked for (Graeme, 28 Oct 2026).
+// "Open" first and selected every time the page loads, so things already
+// ordered, received or declined are out of the way until asked for (Graeme,
+// 2 Dec 2026: "default the wish list to open items only every time we load
+// it, so I don't see things I've already ordered"). It was "All" from
+// 28 Oct 2026; the other tabs are one tap away with their counts.
 export const FILTERS: Array<{ key: WishListFilter; label: string }> = [
-  { key: "all", label: "All" },
   { key: "open", label: "Open" },
   { key: "ordered", label: "Ordered" },
   { key: "received", label: "Received" },
   { key: "declined", label: "Declined" },
+  { key: "all", label: "All" },
 ];
-export const DEFAULT_FILTER: WishListFilter = "all";
+export const DEFAULT_FILTER: WishListFilter = "open";
 
 export type WishListSort = "votes" | "newest" | "oldest" | "price-low" | "price-high";
 export const SORTS: Array<{ key: WishListSort; label: string }> = [

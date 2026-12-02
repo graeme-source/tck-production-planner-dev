@@ -117,9 +117,11 @@ describe("looksLikeLink", () => {
 });
 
 describe("wish list filters", () => {
-  it("All comes first and is selected on arrival", () => {
-    expect(FILTERS[0].key).toBe("all");
-    expect(DEFAULT_FILTER).toBe("all");
+  // Graeme, 2 Dec 2026: open items only on every load (it was All from 28 Oct).
+  it("Open comes first and is selected every time the page loads", () => {
+    expect(FILTERS[0].key).toBe("open");
+    expect(DEFAULT_FILTER).toBe("open");
+    expect(FILTERS.map(f => f.key)).toContain("all");
   });
 });
 
