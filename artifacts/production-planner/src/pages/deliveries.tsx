@@ -31,6 +31,7 @@ import {
   receivedAfterDamage, reopenDamagedLine, formatReportQty, type DeliveryIssueOutcome, type DamageDisposition,
   shopifyUploadsOf,
   stockConfirmLines,
+  acceptInvoiceNumbers,
 } from "@workspace/goods-in";
 import { IssuePhotoStep, IssuePhotoStrip, useRevokeOnUnmount, type IssuePhoto } from "@/components/deliveries/issue-photos";
 import { InvoiceCapture } from "@/components/deliveries/invoice-photo-check";
@@ -824,7 +825,13 @@ function ReceivingDialog({
               switched on 2 Dec): one or more pages, saved to Finance with
               this delivery and checked against the order. Any delivery,
               old ones too. */}
-          <InvoiceCapture orderId={order.id} />
+          {/* "Accept — the invoice is right" (2 Dec 2026): received as
+              invoiced, missing when not on it; use-by dates stay manual. */}
+          <InvoiceCapture orderId={order.id} onAccept={(rows) => {
+            const r = acceptInvoiceNumbers(lines, rows.map((x) => ({ lineId: x.lineId, name: x.name, suggestReceived: x.suggestReceived, matches: x.status === "matches", ordered: x.ordered })));
+            editLines(r.lines);
+            return r;
+          }} />
 
           {/* Wide desktop: the lines on the left, temperatures and
               notes beside them, so the whole delivery is on one screen. */}

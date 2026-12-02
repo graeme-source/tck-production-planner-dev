@@ -10,12 +10,17 @@
  * invoice (probably not sent), couldn't read, not ordered. The invoice says
  * what the supplier sent; the team still checks the goods themselves.
  *
+ * Accept (2 Dec 2026): "click a button … it marks everything received as
+ * was on the invoice … if something was missing from the invoice … mark it
+ * as not received". On the receive screen, one button applies the check to
+ * the lines (lib/goods-in acceptInvoiceNumbers); use-by dates stay manual.
+ *
  * Until 2 Dec this was "Test invoice capture", which read and compared but
  * saved nothing — three invoices photographed that morning were lost to it.
  */
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Camera, CheckCircle2, ChevronDown, ChevronRight, ExternalLink, FileText, Loader2, Plus, Receipt, ScanText, X } from "lucide-react";
+import { Camera, CheckCheck, CheckCircle2, ChevronDown, ChevronRight, ExternalLink, FileText, Loader2, Plus, Receipt, ScanText, X } from "lucide-react";
 import { compressPhoto } from "@/components/deliveries/issue-photos";
 import { cn } from "@/lib/utils";
 
@@ -25,7 +30,7 @@ const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 const MAX_PAGES = 6;
 
 type CheckStatus = "matches" | "differs" | "not_invoiced" | "unclear" | "not_checked";
-interface CheckRow {
+export interface CheckRow {
   lineId: number; name: string; unit: string | null; ordered: number; received: number | null;
   invoiced: number | null; status: CheckStatus; suggestReceived: number | null; invoiceText: string | null;
 }
@@ -187,8 +192,13 @@ function CheckTable({ check }: { check: InvoiceCheck }) {
 
 // ── On each delivery ────────────────────────────────────────────────────────
 
-/** The invoice section of a delivery: what's been photographed, and a way to photograph it. */
-export function InvoiceCapture({ orderId }: { orderId: number }) {
+/** What accepting changed, to say back to the team. */
+export interface AcceptSummary { received: string[]; missing: string[]; leftToDecide: string[] }
+
+/** The invoice section of a delivery: what's been photographed, and a way to
+ *  photograph it. `onAccept` (the receive screen) puts the invoice's numbers
+ *  into the lines. */
+export function InvoiceCapture({ orderId, onAccept }: { orderId: number; onAccept?: (rows: CheckRow[]) => AcceptSummary }) {
   const qc = useQueryClient();
   const key = ["goods-in-invoice", orderId];
   const view = useQuery<InvoiceView>({
@@ -202,7 +212,9 @@ export function InvoiceCapture({ orderId }: { orderId: number }) {
     refetchInterval: (q) => ((q.state.data as InvoiceView | undefined)?.invoice?.linesStatus === "pending" ? 5000 : false),
   });
   const [taking, setTaking] = useState(false);
-  const [showCheck, setShowCheck] = useState(false);
+  // Open when there's something to look at: anything not matching.
+  const [showCheck, setShowCheck] = useState<boolean | null>(null);
+  const [accepted, setAccepted] = useState<AcceptSummary | null>(null);
   const taker = usePages();
   const save = useMutation({
     mutationFn: async (): Promise<InvoiceView> => {
@@ -216,11 +228,15 @@ export function InvoiceCapture({ orderId }: { orderId: number }) {
       taker.clear();
       setTaking(false);
       setShowCheck(true);
+      setAccepted(null);
     },
   });
 
   const inv = view.data?.invoice ?? null;
   const check = view.data?.check ?? null;
+  const differences = check ? check.rows.filter((r) => r.status !== "matches").length + check.extras.length : 0;
+  const checkOpen = showCheck ?? differences > 0;
+  const accept = () => { if (check && onAccept) setAccepted(onAccept(check.rows)); };
 
   if (!taking && !inv) {
     return (
@@ -256,10 +272,27 @@ export function InvoiceCapture({ orderId }: { orderId: number }) {
           {inv.linesStatus === "failed" && <p className="text-sm text-amber-700 dark:text-amber-300">Saved, but its lines couldn't be read — check the goods against the paper invoice.</p>}
           {check && (
             <>
-              <button type="button" onClick={() => setShowCheck((v) => !v)} className="text-sm font-semibold inline-flex items-center gap-1">
-                {showCheck ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />} Invoice against the order
+              <button type="button" onClick={() => setShowCheck(!checkOpen)} className="text-sm font-semibold inline-flex items-center gap-1">
+                {checkOpen ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+                {differences === 0 ? "Invoice against the order — everything matches" : `Invoice against the order — ${differences} to look at`}
               </button>
-              {showCheck && <CheckTable check={check} />}
+              {checkOpen && <CheckTable check={check} />}
+              {onAccept && (
+                accepted ? (
+                  <div className="rounded-xl bg-green-50 dark:bg-green-950/30 border border-green-300/70 dark:border-green-800 p-3 text-sm space-y-1">
+                    <p className="font-semibold flex items-center gap-1.5 text-green-800 dark:text-green-300"><CheckCheck className="w-4 h-4" /> Filled in from the invoice</p>
+                    {accepted.received.length > 0 && <p>{accepted.received.length} received as invoiced.</p>}
+                    {accepted.missing.length > 0 && <p className="font-semibold text-red-700 dark:text-red-300">Marked missing: {accepted.missing.join(", ")}.</p>}
+                    {accepted.leftToDecide.length > 0 && <p className="font-semibold text-amber-700 dark:text-amber-300">Still yours to decide: {accepted.leftToDecide.join(", ")}.</p>}
+                    {check.extras.length > 0 && <p>On the invoice but not ordered: {check.extras.map((x) => x.description).join(", ")} — add them if they came.</p>}
+                    <p className="text-muted-foreground">Now add the use-by dates and temperatures, then complete goods-in. Change any line below if the goods don't match.</p>
+                  </div>
+                ) : (
+                  <button type="button" onClick={accept} className="min-h-12 px-5 rounded-xl bg-primary text-primary-foreground font-semibold inline-flex items-center gap-2">
+                    <CheckCheck className="w-5 h-5" /> Accept — the invoice is right
+                  </button>
+                )
+              )}
             </>
           )}
           <button type="button" onClick={() => setTaking(true)} className="min-h-10 px-3 rounded-lg border border-border text-sm font-semibold inline-flex items-center gap-1.5 hover:bg-secondary">
