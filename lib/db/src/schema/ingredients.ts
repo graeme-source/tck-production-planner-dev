@@ -128,6 +128,14 @@ export const ingredientsTable = pgTable("ingredients", {
   standingOrderPacks: integer("standing_order_packs"),
   perishable: boolean("perishable").notNull().default(true),
   palletSize: integer("pallet_size"),
+  // Big-week packaging check (migration 0418): which outgoing orders use
+  // this supply ('small' | 'large' | 'every' box; null = not used per
+  // order), how many one order uses (in the item's own unit), and whether
+  // the number follows the ice pack weather rule instead. Read only through
+  // api-server lib/despatch-packaging-data.ts. Objective C.
+  despatchUseBox: text("despatch_use_box"),
+  despatchUsePerOrder: numeric("despatch_use_per_order", { precision: 10, scale: 4 }),
+  despatchUseIceRule: boolean("despatch_use_ice_rule").notNull().default(false),
   energyKj: numeric("energy_kj", { precision: 10, scale: 2 }),
   energyKcal: numeric("energy_kcal", { precision: 10, scale: 2 }),
   fat: numeric("fat", { precision: 10, scale: 2 }),

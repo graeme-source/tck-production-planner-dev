@@ -205,6 +205,7 @@ import prepKpiRouter from "./prep-kpi";
 import dispatchCutoffRouter from "./dispatch-cutoff";
 import undatedOrdersRouter from "./undated-orders";
 import uncoveredIngredientsRouter from "./uncovered-ingredients";
+import despatchPackagingRouter from "./despatch-packaging";
 import warningLogRouter from "./warning-log";
 import ingredientStationWarningsRouter from "./ingredient-station-warnings";
 import fixQueueChatRouter from "./fix-queue-chat";
@@ -586,6 +587,8 @@ router.use("/dispatch-cutoff", dispatchCutoffRouter);
 router.use("/undated-orders", requireAdminOrManager, undatedOrdersRouter);
 // The orders page's "no kanban, no stock check" warning: its actions (23 Nov 2026).
 router.use("/uncovered-ingredients", requireAdminOrManager, uncoveredIngredientsRouter);
+// Big-week packaging check on the orders page (2 Dec 2026).
+router.use("/despatch-packaging", requireAdminOrManager, despatchPackagingRouter);
 // Who dismissed an operational warning, and when (20 Nov 2026).
 router.use("/warning-log", warningLogRouter);
 router.use("/ingredient-station-warnings", ingredientStationWarningsRouter);
