@@ -708,10 +708,11 @@ function FounderDashboard() {
   const { data: dayPace } = useDayPace();
   const hoursGone = londonHoursGone(today);
   const dayShare = (kpi: KpiId) => shareOfDayDone(dayPace?.[kpi], hoursGone);
-  // Month-end forecast: today counts at the bigger of the finished days'
-  // average and where today's pace says it will finish (the Today's Sales
-  // tile's forecast) — Graeme, 29 Nov 2026. One rule with the server
-  // (@workspace/revenue-targets monthForecast).
+  // Month-end forecast: today counts at where its pace says it will finish
+  // (the Today's Sales tile's forecast) when that beats the finished days'
+  // average, else at taken-so-far plus the average for the rest of the day —
+  // so it moves with today's sales (Graeme, 29 Nov + 2 Dec 2026). One rule
+  // with the server (@workspace/revenue-targets monthForecast).
   const monthEnd = monthSummary ? monthForecast({
     monthToDate: monthSummary.totalRevenue,
     todaySoFar: monthSummary.todayRevenue,
@@ -1278,7 +1279,7 @@ function FounderDashboard() {
             qualifier="Estimated monthly"
             value={forecastMonth != null ? formatGBP(forecastMonth) : "—"}
             sub={monthEnd
-              ? `${getDaysInMonth(today)}-day month · today counted as ${formatGBP(monthEnd.todayCountedAs)} (${monthEnd.todayBasis === "pace" ? "on today's pace" : monthEnd.todayBasis === "average" ? "the daily average" : "taken so far"})`
+              ? `${getDaysInMonth(today)}-day month · today counted as ${formatGBP(monthEnd.todayCountedAs)} (${monthEnd.todayBasis === "pace" ? "on today's pace" : monthEnd.todayBasis === "rest-at-average" ? `taken so far + the rest of the day at the ${formatGBP(monthEnd.finishedDayAverage ?? 0)} finished-day average` : monthEnd.todayBasis === "average" ? "the finished days' average" : "taken so far"})`
               : `Based on ${getDaysInMonth(today)}-day month`}
             loading={monthLoading}
             error={!!monthError}

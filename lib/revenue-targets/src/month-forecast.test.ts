@@ -15,7 +15,8 @@ describe("monthly forecast (Graeme, 29 Nov 2026)", () => {
   it("uses today's real sales once they beat the average", () => {
     const f = monthForecast({ monthToDate: 140000, todaySoFar: 8400, dayCount: 29, daysInMonth: 30 });
     expect(f.todayCountedAs).toBe(8400);
-    expect(f.estimatedMonthlyRevenue).toBe(131600 + 8400 + 4700);
+    // Days to come run at the daily rate including today: 140,000 ÷ 29 × 30.
+    expect(f.estimatedMonthlyRevenue).toBe(144827.59);
   });
 
   it("on the last day, it's the finished days plus today at the average or better", () => {
@@ -34,12 +35,35 @@ describe("monthly forecast (Graeme, 29 Nov 2026)", () => {
     const f = monthForecast({ monthToDate: 136600, todaySoFar: 5000, dayCount: 29, daysInMonth: 30, todayEnd: 5000 / 0.55 });
     expect(f.todayBasis).toBe("pace");
     expect(f.todayCountedAs).toBe(9090.91);
-    expect(f.estimatedMonthlyRevenue).toBeCloseTo(131600 + 5000 / 0.55 + 4700, 1);
+    expect(f.estimatedMonthlyRevenue).toBeCloseTo((131600 + 5000 / 0.55) / 29 * 30, 1);
   });
 
-  it("a slow-paced day never counts below the average", () => {
+  it("a slow morning with a low pace still counts as near enough a normal day", () => {
+    // £600 by 7am, pace says £2,000 → 30% of the day done; the other 70% at
+    // the £4,700 average: 600 + 3,290 = £3,890 — not £2,000, and not £600.
     const f = monthForecast({ monthToDate: 132200, todaySoFar: 600, dayCount: 29, daysInMonth: 30, todayEnd: 2000 });
-    expect(f.todayBasis).toBe("average");
-    expect(f.todayCountedAs).toBe(4700);
+    expect(f.todayBasis).toBe("rest-at-average");
+    expect(f.todayCountedAs).toBe(3890);
+  });
+
+  it("regression (Graeme, 2 Dec 2026): the forecast moves with today's sales instead of freezing at days × yesterday", () => {
+    // 1 Dec finished on £10,726.13. On the 2nd the old rule floored today at
+    // that "average", so the forecast sat at 31 × £10,726.13 = £332,510.03
+    // all day whatever came in.
+    const at = (todaySoFar: number, todayEnd: number) =>
+      monthForecast({ monthToDate: 10726.13 + todaySoFar, todaySoFar, dayCount: 2, daysInMonth: 31, todayEnd });
+    const afternoon = at(3714.10, 5667);
+    expect(afternoon.estimatedMonthlyRevenue).not.toBe(332510.03);
+    expect(afternoon.todayBasis).toBe("rest-at-average");
+    expect(afternoon.todayCountedAs).toBeLessThan(10726.13);
+    expect(afternoon.todayCountedAs).toBeGreaterThan(5667);
+    // Later the same day, same pace: more of the day is real, so it has moved.
+    const evening = at(5100, 5667);
+    expect(evening.estimatedMonthlyRevenue).toBeLessThan(afternoon.estimatedMonthlyRevenue);
+    // Day done: today counts at what it took, and the forecast is simply
+    // the month's daily average × days in the month.
+    const done = at(5667, 5667);
+    expect(done.todayCountedAs).toBe(5667);
+    expect(done.estimatedMonthlyRevenue).toBeCloseTo((10726.13 + 5667) / 2 * 31, 2);
   });
 });

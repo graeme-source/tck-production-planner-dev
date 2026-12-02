@@ -378,9 +378,9 @@ function MonthLoaded({ data, isFuture, min, str, best, top, bestTop, scheme, tar
   const result = rev != null && pro != null ? bonusFor({ revenue: rev, profit: pro, minimum: min, stretch: top }, scheme) : null;
 
   // ── Projected (a month still running) ──
-  // The Numbers forecast: finished days, today at the bigger of the daily
-  // average and its hourly pace, the average for each day to come
-  // (@workspace/revenue-targets monthForecast). Graeme, 29 Nov 2026.
+  // The Numbers forecast: finished days plus today (at its hourly pace, or
+  // so far + the average for the rest of the day), scaled to the month
+  // (@workspace/revenue-targets monthForecast). Graeme, 29 Nov + 2 Dec 2026.
   const { data: dayPace } = useDayPace();
   const running = s?.running ?? null;
   const projectedRevenue = running && !usingOverride ? monthForecast({
