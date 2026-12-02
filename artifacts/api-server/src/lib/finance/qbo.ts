@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "crypto";
+import { qboDisabled } from "./qbo-disabled";
 import { db, finLinesTable, finQboConnectionTable, finQboTxnsTable } from "@workspace/db";
 import { and, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import { sealSecret, openSecret, SecretUnreadableError } from "./secret-box";
@@ -22,8 +23,15 @@ const TOKEN_URL = "https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer";
 const API_BASE = "https://quickbooks.api.intuit.com";
 const ADVISORY_LOCK_KEY = 0x51b0f19a; // arbitrary app-unique constant
 
+export { qboDisabled };
+
 export function qboConfigured(): boolean {
+  if (qboDisabled()) return false;
   return Boolean(process.env["QBO_CLIENT_ID"] && process.env["QBO_CLIENT_SECRET"]);
+}
+
+function refuseIfDisabled(): void {
+  if (qboDisabled()) throw new Error("QuickBooks is switched off on this server (QBO_DISABLED)");
 }
 
 function clientCreds(): { id: string; secret: string } {
@@ -100,6 +108,7 @@ async function persistTokens(realmId: string, t: TokenResponse): Promise<void> {
 }
 
 export async function exchangeCode(code: string, realmId: string): Promise<void> {
+  refuseIfDisabled();
   const t = await tokenRequest(new URLSearchParams({
     grant_type: "authorization_code",
     code,
@@ -110,6 +119,8 @@ export async function exchangeCode(code: string, realmId: string): Promise<void>
 
 /** Fresh access token, refreshing behind an advisory lock when stale. */
 async function freshAccessToken(): Promise<{ realmId: string; accessToken: string }> {
+  // Before any token is read or refreshed.
+  refuseIfDisabled();
   const [conn] = await db.select().from(finQboConnectionTable).limit(1);
   if (!conn) throw new Error("QuickBooks is not connected");
   const stillValid = conn.accessExpiresAt && conn.accessExpiresAt.getTime() - Date.now() > 5 * 60_000;
