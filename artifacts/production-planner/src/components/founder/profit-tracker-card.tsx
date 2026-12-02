@@ -69,6 +69,12 @@ export function ProfitTrackerCard() {
           ))}
         </div>
 
+        {data?.costDay && (
+          <p className="mx-5 mb-4 text-sm text-muted-foreground">
+            Food and supplies are costed at the prices in force on {new Date(`${data.costDay}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}, the last day of this period, not today's prices.
+          </p>
+        )}
+
         {data && (data.pnl.uncostedItems > 0 || data.pnl.labourSource === "estimate") && (
           <div className="mx-5 mb-4 p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 text-sm text-amber-900 dark:text-amber-200 space-y-1">
             {data.pnl.uncostedItems > 0 && <p>{data.pnl.uncostedItems} items have no recipe or Shopify cost, so their food isn't counted.</p>}

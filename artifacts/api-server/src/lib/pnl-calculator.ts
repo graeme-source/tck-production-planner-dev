@@ -1,4 +1,5 @@
 import { db, recipesTable, recipePackSizeOrOne } from "@workspace/db";
+import { ingredientCostsSource, type CostDay } from "./ingredient-cost-history";
 import { sql } from "drizzle-orm";
 import { eq, inArray } from "drizzle-orm";
 import { isClubSpecialTitle } from "@workspace/barcodes";
@@ -92,7 +93,7 @@ async function loadMappings(): Promise<RecipeMapping[]> {
 
 // ── Recipe cost loading ─────────────────────────────────────────────────────
 
-export async function loadRecipeCosts(recipeIds: number[]): Promise<Map<number, RecipeCostInfo>> {
+export async function loadRecipeCosts(recipeIds: number[], asOfDay?: CostDay | null): Promise<Map<number, RecipeCostInfo>> {
   if (recipeIds.length === 0) return new Map();
 
   const recipes = await db
@@ -108,7 +109,7 @@ export async function loadRecipeCosts(recipeIds: number[]): Promise<Map<number, 
     .from(recipesTable)
     .where(inArray(recipesTable.id, recipeIds));
 
-  const rawCosts = await computeCosts(recipeIds);
+  const rawCosts = await computeCosts(recipeIds, asOfDay);
 
   const map = new Map<number, RecipeCostInfo>();
   for (const r of recipes) {
@@ -316,12 +317,12 @@ export function classifyBoxes(
 // ── Per-variant costing for the profit tracker ─────────────────────────────
 
 /** Supplies (ingredients) mapped to a Shopify variant, costed per unit sold. */
-async function loadSupplyCostsByVariant(variantIds: readonly string[]): Promise<Map<string, VariantCosting>> {
+async function loadSupplyCostsByVariant(variantIds: readonly string[], asOfDay?: CostDay | null): Promise<Map<string, VariantCosting>> {
   const out = new Map<string, VariantCosting>();
   if (variantIds.length === 0) return out;
   const r = await db.execute<{ vid: string; name: string; cost_per_pack: string | null; units: string | null; category: string | null }>(sql`
     SELECT shopify_variant_id AS vid, name, cost_per_pack::text, shopify_units_per_pack::text AS units, category
-      FROM ingredients
+      FROM ${ingredientCostsSource(asOfDay)} i
      WHERE shopify_variant_id IN (${sql.join(variantIds.map(v => sql`${v}`), sql`, `)})
   `);
   for (const row of r.rows ?? []) {
@@ -337,9 +338,15 @@ async function loadSupplyCostsByVariant(variantIds: readonly string[]): Promise<
  * The same order as calculateCogs: recipe (main, F2F or wonky) → linked
  * supply → cost set in the app → Shopify's cost per item. Variants with
  * none are left out (uncosted).
+ *
+ * `asOfDay` (a past London day): ingredient and supply prices as they stood
+ * then (lib/ingredient-cost-history.ts — Graeme, 2 Dec 2026). Recipes
+ * themselves, packaging costs, costs typed in the app and Shopify's own
+ * cost per item are still today's.
  */
 export async function loadVariantCosting(
   items: ReadonlyArray<{ variantId: string; title: string; variantTitle?: string | null }>,
+  asOfDay?: CostDay | null,
 ): Promise<Map<string, VariantCosting>> {
   const mappings = await loadMappings();
   const variantToRecipe = new Map<string, number>();
@@ -350,7 +357,7 @@ export async function loadVariantCosting(
   const wanted = new Map(items.map(i => [i.variantId, i.title]));
   const variantTitles = new Map(items.map(i => [i.variantId, i.variantTitle ?? null]));
   const recipeIds = [...new Set([...wanted.keys()].map(v => variantToRecipe.get(v)).filter((x): x is number => x != null))];
-  const recipeCosts = await loadRecipeCosts(recipeIds);
+  const recipeCosts = await loadRecipeCosts(recipeIds, asOfDay);
 
   const out = new Map<string, VariantCosting>();
   const unmapped: string[] = [];
@@ -363,7 +370,7 @@ export async function loadVariantCosting(
   // No recipe: a supply linked to the Shopify product (pack cost ÷ units per
   // pack, 25 Nov 2026: the order insert), then a cost set by hand in the app,
   // then Shopify's own "cost per item" — pickVariantCosting's order.
-  const rest = await loadNonRecipeCosting(unmapped.map(v => ({ variantId: v, title: wanted.get(v) ?? "", variantTitle: variantTitles.get(v) ?? null })));
+  const rest = await loadNonRecipeCosting(unmapped.map(v => ({ variantId: v, title: wanted.get(v) ?? "", variantTitle: variantTitles.get(v) ?? null })), asOfDay);
   for (const [vid, r] of rest) out.set(vid, r.costing);
   return out;
 }
@@ -399,10 +406,10 @@ export const EIGHT_PACK_BAG_SETTING_KEY = "eight_pack_bag_ingredient_id";
 
 /** What one big 8-pack bag costs, from the supply the setting points at:
  *  cost per pack ÷ the bags in a pack. 0 when the setting isn't set. */
-export async function eightPackBagUnitCost(): Promise<number> {
+export async function eightPackBagUnitCost(asOfDay?: CostDay | null): Promise<number> {
   const r = await db.execute<{ cost_per_pack: string | null; pack_weight: string | null }>(sql`
     SELECT i.cost_per_pack, i.pack_weight FROM app_settings s
-      JOIN ingredients i ON i.id = NULLIF(s.value, '')::int
+      JOIN ${ingredientCostsSource(asOfDay)} i ON i.id = NULLIF(s.value, '')::int
      WHERE s.key = ${EIGHT_PACK_BAG_SETTING_KEY}
   `);
   const row = r.rows[0];
@@ -418,6 +425,7 @@ export async function eightPackBagUnitCost(): Promise<number> {
  *  a mapped 8-pack variant, or a variant title saying "8 pack bag". */
 async function loadEightPackBagCosting(
   items: ReadonlyArray<{ variantId: string; title: string; variantTitle?: string | null }>,
+  asOfDay?: CostDay | null,
 ): Promise<Map<string, VariantCosting>> {
   const out = new Map<string, VariantCosting>();
   if (items.length === 0) return out;
@@ -430,7 +438,7 @@ async function loadEightPackBagCosting(
     if (rid != null) recipeFor.set(i.variantId, rid);
   }
   if (recipeFor.size === 0) return out;
-  const [costs, bagCost] = await Promise.all([loadRecipeCosts([...new Set(recipeFor.values())]), eightPackBagUnitCost()]);
+  const [costs, bagCost] = await Promise.all([loadRecipeCosts([...new Set(recipeFor.values())], asOfDay), eightPackBagUnitCost(asOfDay)]);
   for (const [vid, rid] of recipeFor) {
     const c = costs.get(rid);
     if (!c) continue;
@@ -449,16 +457,17 @@ async function loadEightPackBagCosting(
  *  or its 8-pack bag for a bag variant. Empty when nothing is the special. */
 async function loadClubSpecialCosting(
   items: ReadonlyArray<{ variantId: string; title: string; variantTitle?: string | null }>,
+  asOfDay?: CostDay | null,
 ): Promise<Map<string, VariantCosting>> {
   const out = new Map<string, VariantCosting>();
   const lines = items.filter(i => isClubSpecialTitle(i.title));
   if (lines.length === 0) return out;
   const [cur] = await db.select({ id: recipesTable.id }).from(recipesTable).where(eq(recipesTable.isCurrentSpecial, true)).limit(1);
   if (!cur) return out;
-  const c = (await loadRecipeCosts([cur.id])).get(cur.id);
+  const c = (await loadRecipeCosts([cur.id], asOfDay)).get(cur.id);
   if (!c) return out;
   const needsBag = lines.some(l => isEightPackLine({ variant_title: l.variantTitle ?? null }));
-  const bagCost = needsBag ? await eightPackBagUnitCost() : 0;
+  const bagCost = needsBag ? await eightPackBagUnitCost(asOfDay) : 0;
   for (const l of lines) {
     const isBag = isEightPackLine({ variant_title: l.variantTitle ?? null });
     const base = isBag
@@ -471,24 +480,25 @@ async function loadClubSpecialCosting(
 
 export async function loadNonRecipeCosting(
   items: ReadonlyArray<{ variantId: string; title: string; variantTitle?: string | null }>,
+  asOfDay?: CostDay | null,
 ): Promise<Map<string, { costing: VariantCosting; source: CostSource }>> {
   const out = new Map<string, { costing: VariantCosting; source: CostSource }>();
   if (items.length === 0) return out;
   // The Calzone Club Special: whatever recipe it delivers now (Graeme,
   // 1 Dec 2026: "make sure the Calzone Club Special costing is always
   // whatever it's currently set to"), never a cost typed into Shopify.
-  const special = await loadClubSpecialCosting(items);
+  const special = await loadClubSpecialCosting(items, asOfDay);
   for (const [vid, costing] of special) out.set(vid, { costing, source: "recipe" });
   items = items.filter(i => !special.has(i.variantId));
   if (items.length === 0) return out;
   // 8-pack bags first: they ARE recipe items, costed like the 2-packs.
-  const bags = await loadEightPackBagCosting(items);
+  const bags = await loadEightPackBagCosting(items, asOfDay);
   for (const [vid, costing] of bags) out.set(vid, { costing, source: "recipe" });
   items = items.filter(i => !bags.has(i.variantId));
   if (items.length === 0) return out;
   const ids = [...new Set(items.map(i => i.variantId))];
   const titles = new Map(items.map(i => [i.variantId, i.title]));
-  const [supplies, manual] = await Promise.all([loadSupplyCostsByVariant(ids), loadManualCostsByVariant(ids)]);
+  const [supplies, manual] = await Promise.all([loadSupplyCostsByVariant(ids, asOfDay), loadManualCostsByVariant(ids)]);
   const needShopify = ids.filter(v => !supplies.has(v) && !manual.has(v));
   let shopify = new Map<string, number>();
   if (needShopify.length > 0) {

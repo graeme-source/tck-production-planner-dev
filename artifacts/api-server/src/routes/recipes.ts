@@ -8,6 +8,7 @@ import { validate, rawBody } from "../middleware/validate";
 import { reconcileRecipeQuid, snapshotLineQuid } from "../lib/quid-store";
 import { carryQuid, sentQuid } from "../lib/quid-plan";
 import { computeSubRecipeCosts } from "../lib/sub-recipe-costs";
+import { ingredientCostsSource, type CostDay } from "../lib/ingredient-cost-history";
 import { computeNutrition, declaredPackWeightG } from "../lib/recipe-nutrition";
 import { generateQrCode } from "../lib/qr-code";
 import { recalculateDptRequirements } from "./dpt-ingredient-requirements";
@@ -120,10 +121,21 @@ function normaliseTags(input: unknown): string[] {
   return out;
 }
 
-export async function computeCosts(recipeIds: number[]) {
+/** Raw-material cost per batch for each recipe. `asOfDay` (a past London
+ *  day) costs it at the ingredient prices in force then — Graeme, 2 Dec 2026,
+ *  lib/ingredient-cost-history.ts; without it, today's prices. */
+export async function computeCosts(recipeIds: number[], asOfDay?: CostDay | null) {
   if (recipeIds.length === 0) return {};
 
-  const recipeIngredients = await db
+  const recipeIngredients = asOfDay
+    ? (await db.execute<{ recipeId: number; quantity: string; packWeight: string | null; costPerPack: string | null; processingRatio: string | null }>(sql`
+        SELECT ri.recipe_id AS "recipeId", ri.quantity::text AS quantity, i.pack_weight::text AS "packWeight",
+               i.cost_per_pack::text AS "costPerPack", i.processing_ratio::text AS "processingRatio"
+          FROM recipe_ingredients ri
+          LEFT JOIN ${ingredientCostsSource(asOfDay)} i ON i.id = ri.ingredient_id
+         WHERE ri.recipe_id IN (${sql.join(recipeIds.map(id => sql`${id}`), sql`, `)})
+      `)).rows.map(r => ({ ...r, recipeId: Number(r.recipeId) }))
+    : await db
     .select({
       recipeId: recipeIngredientsTable.recipeId,
       quantity: recipeIngredientsTable.quantity,
@@ -150,7 +162,7 @@ export async function computeCosts(recipeIds: number[]) {
 
   let subRecipeCostPerUnit: Record<number, number> = {};
   if (usedSubRecipeIds.length > 0) {
-    subRecipeCostPerUnit = await computeSubRecipeCosts();
+    subRecipeCostPerUnit = await computeSubRecipeCosts(undefined, asOfDay);
   }
 
   const rawCostByRecipeId: Record<number, number> = {};

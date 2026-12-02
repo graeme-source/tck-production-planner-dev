@@ -62,6 +62,9 @@ export interface Prediction {
   from: string;
   to: string;
   days: number;
+  /** A finished period's last day: ingredient and supply prices as they
+   *  stood then costed it. null/absent = today's prices. */
+  costDay?: string | null;
   pnl: {
     orders: number; packs: number; lines: PnlLineOut[]; income: number; grossProfit: number; netProfit: number;
     labourPerPack: number; adsPerOrder: number; overheadPerOrder: number; labourSource: "planday" | "estimate";

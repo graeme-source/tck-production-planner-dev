@@ -1,5 +1,6 @@
 import { db } from "@workspace/db";
 import { sql } from "drizzle-orm";
+import { ingredientCostsSource, type CostDay } from "./ingredient-cost-history";
 
 type CostRow = { sub_recipe_id: number; total_batch_cost: string; yield_amount: string };
 type AncestorRow = { id: number };
@@ -26,10 +27,12 @@ function extractRows<T>(result: unknown): T[] {
  * Grouping sums all contributions (direct + transitive) per sub-recipe.
  *
  * @param targetIds Optional filter — only return results for these IDs (all computed, then filtered)
+ * @param asOfDay Optional past London day — ingredient prices as they stood then (ingredient-cost-history.ts)
  * @returns { [subRecipeId]: costPerYieldUnit }
  */
 export async function computeSubRecipeCosts(
-  targetIds?: number[]
+  targetIds?: number[],
+  asOfDay?: CostDay | null,
 ): Promise<Record<number, number>> {
   const result = await db.execute(sql`
     WITH RECURSIVE
@@ -51,7 +54,7 @@ export async function computeSubRecipeCosts(
           0
         ) AS raw_ingredient_cost
       FROM sub_recipe_ingredients sri
-      JOIN ingredients i ON i.id = sri.ingredient_id
+      JOIN ${ingredientCostsSource(asOfDay)} i ON i.id = sri.ingredient_id
       GROUP BY sri.sub_recipe_id
     ),
     cost_traversal AS (

@@ -7,6 +7,7 @@ import { sql } from "drizzle-orm";
 import { ensureOrdersFresh } from "../orders-cache";
 import { addDaysToDateString, londonDateString, londonDaysWindowUtc } from "../london-time";
 import { loadVariantCosting } from "../pnl-calculator";
+import { costDayForPeriod } from "../ingredient-cost-history";
 import { getPayrollCosts } from "../../services/planday";
 import { loadSpendDays } from "../ad-spend-days";
 import { loadPnlByMonth } from "./qbo-pnl-by-month-load";
@@ -177,6 +178,9 @@ export interface Prediction {
   to: string;
   days: number;
   pnl: PeriodPnl;
+  /** The day whose ingredient/supply prices costed this (a finished period's
+   *  last day); null = today's prices. */
+  costDay: string | null;
   orders: OrderRow[];
   bySize: GroupSummary[];
   byProduct: ProductSummary[];
@@ -220,7 +224,10 @@ export async function predict(from: string, to: string, calibration: Calibration
   ]);
   const variants = new Map<string, { title: string; variantTitle: string | null }>();
   for (const o of orders) for (const l of o.lines) if (l.variantId && !variants.has(l.variantId)) variants.set(l.variantId, { title: l.title, variantTitle: l.variantTitle ?? null });
-  const costing = await loadVariantCosting([...variants].map(([variantId, v]) => ({ variantId, title: v.title, variantTitle: v.variantTitle })));
+  // A finished period is costed at the ingredient and supply prices in force
+  // on its last day, not today's (Graeme, 2 Dec 2026 — ingredient-cost-history.ts).
+  const costDay = costDayForPeriod(to, londonDateString());
+  const costing = await loadVariantCosting([...variants].map(([variantId, v]) => ({ variantId, title: v.title, variantTitle: v.variantTitle })), costDay);
 
   const londonDay = (iso: string) => londonDateString(new Date(iso));
   const econ = orders.map(o => costOrder(o, costing, rates, londonDay));
@@ -229,6 +236,7 @@ export async function predict(from: string, to: string, calibration: Calibration
   const rows = orderRows(econ, pnl);
   return {
     from, to, days, pnl,
+    costDay,
     orders: rows,
     bySize: bySize(rows),
     byProduct: byProduct(rows, orders, costing),
