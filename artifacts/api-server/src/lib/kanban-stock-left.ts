@@ -6,29 +6,38 @@
  * I've got 2, 3 weeks' worth"). Pure, unit-tested. Objective C.
  */
 
-/** How much is left when the kanban card is pulled, in the ingredient's own
- *  unit: the card's safety stock, less the pack they've started on. */
-export function kanbanLeftQty(i: {
+type KanbanCardSizes = {
   kanbanQuantity: number | string | null;
   kanbanUnit: string | null;
   packWeight: number | string | null;
   palletSize?: number | null;
-}): number | null {
+};
+
+/** The card's safety stock in the ingredient's own unit: the level at which
+ *  the card gets pulled. Null when it can't be worked out. */
+export function kanbanPullLevel(i: KanbanCardSizes): number | null {
   const q = Number(i.kanbanQuantity);
   const pw = Number(i.packWeight);
   if (!Number.isFinite(q) || q <= 0) return null;
   const pack = Number.isFinite(pw) && pw > 0 ? pw : null;
-  let native: number | null;
   // Read as packs, "weight" cards too: that's how the live cards are filled
   // in and how the Orders page has always ordered them (routes/orders.ts,
   // kanban-only lines — e.g. 6 on a 450 g spice pack means 6 packs).
   switch (i.kanbanUnit) {
     // The item's own unit (pieces, kg…): the card already says how much is left.
-    case "unit": native = q; break;
-    case "pallet": native = pack && i.palletSize && i.palletSize > 0 ? q * i.palletSize * pack : null; break;
-    default: native = pack ? q * pack : null;
+    case "unit": return q;
+    case "pallet": return pack && i.palletSize && i.palletSize > 0 ? q * i.palletSize * pack : null;
+    default: return pack ? q * pack : null;
   }
+}
+
+/** How much is left when the kanban card is pulled, in the ingredient's own
+ *  unit: the card's safety stock, less the pack they've started on. */
+export function kanbanLeftQty(i: KanbanCardSizes): number | null {
+  const native = kanbanPullLevel(i);
   if (native == null) return null;
+  const pw = Number(i.packWeight);
+  const pack = Number.isFinite(pw) && pw > 0 ? pw : null;
   // Counted in packs, one is already open; counted in the item's own unit,
   // the card's figure is what's left.
   const left = i.kanbanUnit === "unit" ? native : native - (pack ?? 0);
@@ -96,11 +105,30 @@ const plusDays = (iso: string, n: number) => { const d = isoDay(iso); d.setUTCDa
 /** ISO weekday 1 (Mon) … 7 (Sun). */
 const weekdayOf = (iso: string) => ((isoDay(iso).getUTCDay() + 6) % 7) + 1;
 /** Lead time counts working days, like the Orders page's delivery date. */
-function deliveredOn(orderIso: string, leadTimeDays: number): string {
+export function deliveredOn(orderIso: string, leadTimeDays: number): string {
   let d = orderIso;
   let left = Math.max(0, leadTimeDays);
   while (left > 0) { d = plusDays(d, 1); if (weekdayOf(d) <= 5) left--; }
   return d;
+}
+
+export interface OrderDayRules {
+  today: string;
+  /** London minutes past midnight now, and the supplier's "HH:MM" cutoff. */
+  nowMinute: number;
+  cutoff: string | null | undefined;
+  /** ISO weekdays the supplier takes orders; null = every working day. */
+  orderWeekdays: ReadonlySet<number> | null;
+}
+
+/** Can an order go to this supplier on that day? One of its order days
+ *  (Mon–Fri when it takes orders daily); today only counts before the cutoff. */
+export function canOrderOnDay(r: OrderDayRules, iso: string): boolean {
+  const [h, m] = String(r.cutoff ?? "17:00").split(":").map(Number);
+  const cutoffMinute = (Number.isFinite(h) ? h : 17) * 60 + (Number.isFinite(m) ? m : 0);
+  const wd = weekdayOf(iso);
+  const ok = r.orderWeekdays ? r.orderWeekdays.has(wd) : wd <= 5;
+  return ok && (iso !== r.today || r.nowMinute < cutoffMinute);
 }
 
 export type OrderUrgency = "now" | "today" | "last_chance" | "plenty";
@@ -134,13 +162,7 @@ export function orderByDate(args: {
   daysLeft: number;
 }): OrderByResult {
   const runsOutOn = plusDays(args.today, Math.max(0, args.daysLeft));
-  const [h, m] = String(args.cutoff ?? "17:00").split(":").map(Number);
-  const cutoffMinute = (Number.isFinite(h) ? h : 17) * 60 + (Number.isFinite(m) ? m : 0);
-  const canOrderOn = (iso: string) => {
-    const wd = weekdayOf(iso);
-    const ok = args.orderWeekdays ? args.orderWeekdays.has(wd) : wd <= 5;
-    return ok && (iso !== args.today || args.nowMinute < cutoffMinute);
-  };
+  const canOrderOn = (iso: string) => canOrderOnDay(args, iso);
   let orderBy: string | null = null;
   let nextOrderDay: string | null = null;
   // Look a little past the run-out so "next order day" is always found.
