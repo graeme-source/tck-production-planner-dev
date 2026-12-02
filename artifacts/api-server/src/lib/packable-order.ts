@@ -39,3 +39,36 @@ export function hasSomethingToPack(order: { line_items?: readonly PackableLineFi
   if (!Array.isArray(order.line_items)) return true;
   return order.line_items.some(isPackableLine);
 }
+
+const DATE_TAG = /^\d{4}-\d{2}-\d{2}$/;
+
+function dayBefore(date: string): string {
+  const d = new Date(`${date}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - 1);
+  return d.toISOString().slice(0, 10);
+}
+
+/**
+ * Already sent for an EARLIER delivery date (Graeme, 2 Dec 2026). #140811, a
+ * resend, carried both "2026-12-02" and "2026-12-03": it was packed and
+ * labelled on 1 Dec for the 2nd, then sat in Thursday's packing as "1/206
+ * packed" before anyone had packed a thing. An order read for delivery date
+ * `tag` belongs to an earlier date instead when it ALSO carries an earlier
+ * date tag and was fulfilled before `tag`'s despatch day (the day before
+ * delivery). An order with two date tags that isn't fulfilled stays in both
+ * — nothing real is ever hidden. `fulfilledDay` turns a fulfilment's
+ * timestamp into its London date.
+ */
+export function sentForEarlierDate(
+  order: { tags: string; fulfillment_status?: string | null; fulfillments?: ReadonlyArray<{ created_at: string }> | null },
+  tag: string,
+  fulfilledDay: (iso: string) => string,
+): boolean {
+  if (order.fulfillment_status !== "fulfilled") return false;
+  const earlier = order.tags.split(",").map(t => t.trim()).some(t => DATE_TAG.test(t) && t < tag);
+  if (!earlier) return false;
+  const times = (order.fulfillments ?? []).map(f => f.created_at).filter(Boolean);
+  if (times.length === 0) return false;
+  const firstSent = times.map(fulfilledDay).sort()[0]!;
+  return firstSent < dayBefore(tag);
+}

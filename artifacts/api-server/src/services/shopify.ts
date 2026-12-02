@@ -2,7 +2,8 @@ import { isProduction, shouldSkipSideEffect, logSkippedSideEffect } from "../lib
 import { retryWaitMs, SHOPIFY_RETRY_BUDGET_MS, withShopifyRetry } from "../lib/shopify-retry";
 import { apcTrackingUrl } from "./apc";
 import { withoutCancelledOrders } from "../lib/dispatch-tag";
-import { hasSomethingToPack, isPackableLine } from "../lib/packable-order";
+import { londonDateString } from "../lib/london-time";
+import { hasSomethingToPack, isPackableLine, sentForEarlierDate } from "../lib/packable-order";
 // Circular at module level (orders-cache imports shopifyFetchRaw from here)
 // but both sides only touch the other at call time, so ESM resolves it fine.
 import { getCachedOrders, getCachedOrdersLondonDays } from "../lib/orders-cache";
@@ -468,11 +469,14 @@ export interface ShopifyProduct {
  * silently missing, and a label already booked for an order cancelled
  * afterwards is shown to the bench as "cancel this label".
  */
-/** Orders to send on this delivery date: cancelled ones and ones with
- *  nothing to pack (a gift card or Club membership on its own —
- *  lib/packable-order.ts) left out. */
+/** Orders to send on this delivery date: cancelled ones, ones with
+ *  nothing to pack (a gift card or Club membership on its own) and ones
+ *  already sent for an earlier date they're also tagged with
+ *  (lib/packable-order.ts) left out. */
 export async function getOrdersByTag(tag: string): Promise<ShopifyOrder[]> {
-  return withoutCancelledOrders(await getOrdersByTagIncludingCancelled(tag)).filter(hasSomethingToPack);
+  return withoutCancelledOrders(await getOrdersByTagIncludingCancelled(tag))
+    .filter(hasSomethingToPack)
+    .filter(o => !sentForEarlierDate(o, tag, iso => londonDateString(new Date(iso))));
 }
 
 /** Every order carrying this tag, cancelled ones included (cancelled_at set).
