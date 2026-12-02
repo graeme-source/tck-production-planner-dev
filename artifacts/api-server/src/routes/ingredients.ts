@@ -16,6 +16,7 @@ import { shouldAutoClassify, classifyDeclaration, novaColumns } from "../lib/upf
 import * as z from "zod";
 import { PACK_NAMES } from "@workspace/units";
 import { connectedInventoryView } from "../lib/connected-inventory";
+import { describeCostHistory } from "../lib/ingredient-cost-history";
 
 const router: IRouter = Router();
 
@@ -784,6 +785,37 @@ router.put("/:id/kanban-items", requireManagerOrAdmin, validate(KanbanItemsBody)
 const PackPriceBody = z.object({
   supplierId: z.number().int().positive(),
   costPerPack: z.number().min(0).max(100000),
+});
+
+// The dated record of this ingredient's (or supply's) price — every change
+// since history began (migration 0417, written by a database trigger).
+// Graeme, 2 Dec 2026: "log the prices ... whenever the changes occurred in
+// the system, so we can see them". Objective I.
+const CostHistoryParams = z.object({ id: z.coerce.number().int().positive() });
+
+router.get("/:id/cost-history", requireManagerOrAdmin, async (req, res) => {
+  const params = CostHistoryParams.safeParse(req.params);
+  if (!params.success) { res.status(400).json({ error: "Invalid ingredient id" }); return; }
+  const r = await db.execute<{
+    changed_at: string; kind: string; cost_per_pack: string; secondary_cost_per_pack: string | null; pack_weight: string;
+    processing_ratio: string | null; shopify_units_per_pack: string | null; category: string | null;
+  }>(sql`
+    SELECT to_char(changed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS changed_at, kind,
+           cost_per_pack::text, secondary_cost_per_pack::text, pack_weight::text,
+           processing_ratio::text, shopify_units_per_pack::text, category
+      FROM ingredient_cost_history
+     WHERE ingredient_id = ${params.data.id}
+     ORDER BY changed_at, id
+  `);
+  const n = (v: string | null) => (v == null ? null : Number(v));
+  res.json({
+    history: describeCostHistory(r.rows.map(row => ({
+      changedAt: row.changed_at, kind: row.kind,
+      costPerPack: Number(row.cost_per_pack), secondaryCostPerPack: n(row.secondary_cost_per_pack),
+      packWeight: Number(row.pack_weight), processingRatio: n(row.processing_ratio),
+      shopifyUnitsPerPack: n(row.shopify_units_per_pack), category: row.category,
+    }))),
+  });
 });
 
 router.put("/:id/pack-price", requireManagerOrAdmin, validate(PackPriceBody), async (req, res) => {

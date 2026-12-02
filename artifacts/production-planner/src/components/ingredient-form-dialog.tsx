@@ -22,6 +22,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Carrot, Box, Camera, Images, Sparkles, ShoppingBag, X, Loader2, BookOpenText, Truck, Boxes, CalendarClock, ChefHat, Tag, ExternalLink } from "lucide-react";
 import { NewSupplierDialog } from "@/components/suppliers/supplier-form";
 import { IngredientArtworkPanel } from "@/components/ingredient-artwork-panel";
+import { IngredientPriceHistory } from "@/components/ingredient-price-history";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { formIsDirty } from "@/lib/editor-dirty";
 import { useBackToClose } from "@/hooks/use-back-to-close";
@@ -368,6 +369,7 @@ export function IngredientFormDialog({
         setFreshNova({ reasoning: fresh.reasoning, markers: fresh.markers, confidence: fresh.confidence, source: "ai" });
       }
       queryClient.invalidateQueries({ queryKey: ["/api/ingredients"] });
+      queryClient.invalidateQueries({ queryKey: ["ingredient-cost-history"] });
       queryClient.invalidateQueries({ queryKey: getGetUpfSummaryQueryKey() });
     } catch (e) {
       alert(e instanceof Error ? e.message : "UPF analysis failed");
@@ -1341,6 +1343,12 @@ export function IngredientFormDialog({
                   {editingItem?.id
                     ? <IngredientArtworkPanel ingredientId={editingItem.id} />
                     : <p className="text-xs text-muted-foreground">Save the supply first to attach its artwork.</p>}
+                </EditorSection>
+              )}
+              {/* Every price this item has had, with dates (Graeme, 2 Dec 2026). */}
+              {editingItem?.id && (
+                <EditorSection title="Price history">
+                  <IngredientPriceHistory ingredientId={editingItem.id} unit={watchedUnit || "unit"} />
                 </EditorSection>
               )}
             </div>

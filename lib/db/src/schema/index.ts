@@ -87,3 +87,4 @@ export * from "./ingredient_artwork";
 export * from "./people_performance";
 export * from "./people_pay";
 export * from "./fulfil_attempts";
+export * from "./ingredient_cost_history";
