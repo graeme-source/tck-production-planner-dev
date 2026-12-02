@@ -9,10 +9,14 @@
  * hard invoices (Brakes' green paper) and pack quantities before it's
  * switched on. When it is, the photo will go to Finance ("Photographed at the
  * front door") and its numbers can be put into the lines.
+ *
+ * Several pages (2 Dec 2026): "a two- or three-page invoice … add one and
+ * then immediately take another". Each photo joins the pages; "Add page 2"
+ * opens the camera again; the pages are read together as one invoice.
  */
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { Camera, ChevronDown, ChevronRight, FlaskConical, Loader2, RotateCcw, X } from "lucide-react";
+import { Camera, ChevronDown, ChevronRight, FileText, FlaskConical, Loader2, Plus, RotateCcw, ScanText, X } from "lucide-react";
 import { compressPhoto } from "@/components/deliveries/issue-photos";
 import { cn } from "@/lib/utils";
 
@@ -27,6 +31,11 @@ interface TestResult {
   check: { rows: CheckRow[]; extras: Array<{ description: string; quantity: number | null; unit: string | null }> };
   read: Array<{ description: string; code: string | null; quantity: number | null; unit: string | null; lineTotal: number | null; isCharge: boolean; ingredientName: string | null; nativePerUnit: number | null }>;
 }
+
+/** Up to this many pages per invoice — matches the server. */
+const MAX_PAGES = 6;
+
+interface TakenPage { blob: Blob; name: string; url: string | null }
 
 const num = (n: number) => n.toLocaleString("en-GB", { maximumFractionDigits: 2 });
 const qty = (n: number | null, unit: string | null) => (n == null ? "—" : `${num(n)}${unit ? ` ${unit}` : ""}`);
@@ -55,11 +64,16 @@ export function InvoiceCaptureTest({ orderId }: { orderId: number }) {
 function TestPanel({ orderId, onClose }: { orderId: number; onClose: () => void }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [showRead, setShowRead] = useState(false);
+  const [pages, setPages] = useState<TakenPage[]>([]);
+  const [adding, setAdding] = useState(false);
+  // Thumbnails' object URLs go when the panel does.
+  const pagesRef = useRef(pages);
+  pagesRef.current = pages;
+  useEffect(() => () => { for (const p of pagesRef.current) if (p.url) URL.revokeObjectURL(p.url); }, []);
   const read = useMutation({
-    mutationFn: async (file: File): Promise<TestResult> => {
-      const blob = file.type === "application/pdf" ? file : await compressPhoto(file);
+    mutationFn: async (taken: TakenPage[]): Promise<TestResult> => {
       const form = new FormData();
-      form.append("file", blob, file.type === "application/pdf" ? file.name : "invoice.jpg");
+      for (const p of taken) form.append("files", p.blob, p.name);
       const r = await fetch(`${BASE}/api/deliveries/${orderId}/invoice-photo-test`, { method: "POST", credentials: "include", body: form });
       const body = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error((body as { error?: string }).error ?? "Couldn't read that invoice — try again.");
@@ -67,6 +81,27 @@ function TestPanel({ orderId, onClose }: { orderId: number; onClose: () => void 
     },
   });
   const pick = () => fileRef.current?.click();
+  const addPage = async (file: File) => {
+    setAdding(true);
+    try {
+      const pdf = file.type === "application/pdf";
+      const blob = pdf ? file : await compressPhoto(file);
+      setPages(ps => [...ps, { blob, name: pdf ? file.name : `page-${ps.length + 1}.jpg`, url: pdf ? null : URL.createObjectURL(blob) }]);
+    } finally {
+      setAdding(false);
+    }
+  };
+  const removePage = (i: number) => setPages(ps => {
+    const gone = ps[i];
+    if (gone?.url) URL.revokeObjectURL(gone.url);
+    return ps.filter((_, j) => j !== i);
+  });
+  const startAgain = () => {
+    for (const p of pages) if (p.url) URL.revokeObjectURL(p.url);
+    setPages([]);
+    read.reset();
+  };
+  const hasPdf = pages.some(p => p.url == null);
   const result = read.data;
   const rows = result?.check.rows ?? [];
   const anyReceived = rows.some((r) => r.received != null);
@@ -76,7 +111,7 @@ function TestPanel({ orderId, onClose }: { orderId: number; onClose: () => void 
     <div className="rounded-2xl border-2 border-dashed border-amber-400/70 bg-amber-50/50 dark:bg-amber-950/20 p-4 space-y-3">
       <input
         ref={fileRef} type="file" accept="image/*,application/pdf" capture="environment" className="hidden"
-        onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) read.mutate(f); }}
+        onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void addPage(f); }}
       />
       <div className="flex items-start gap-2">
         <div className="flex-1 min-w-0">
@@ -86,12 +121,46 @@ function TestPanel({ orderId, onClose }: { orderId: number; onClose: () => void 
         <button type="button" onClick={onClose} aria-label="Close the test" className="p-2 -m-1 text-muted-foreground hover:text-foreground"><X className="w-5 h-5" /></button>
       </div>
 
+      {pages.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {pages.map((p, i) => (
+            <div key={i} className="relative w-24 h-32 rounded-lg border border-border bg-card overflow-hidden">
+              {p.url
+                ? <img src={p.url} alt={`Page ${i + 1}`} className="w-full h-full object-cover" />
+                : <span className="w-full h-full flex flex-col items-center justify-center gap-1 text-xs text-muted-foreground"><FileText className="w-6 h-6" /> PDF</span>}
+              <span className="absolute left-1 bottom-1 rounded bg-black/70 text-white text-xs font-semibold px-1.5 py-0.5">Page {i + 1}</span>
+              {!read.isPending && !result && (
+                <button type="button" onClick={() => removePage(i)} aria-label={`Remove page ${i + 1}`} className="absolute right-1 top-1 rounded-full bg-black/70 text-white p-1"><X className="w-3.5 h-3.5" /></button>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+
       {read.isPending ? (
-        <p className="flex items-center gap-2 text-base font-semibold"><Loader2 className="w-5 h-5 animate-spin text-primary" /> Reading the invoice… about half a minute</p>
-      ) : (
-        <button type="button" onClick={pick} className="min-h-12 px-5 rounded-xl bg-primary text-primary-foreground font-semibold inline-flex items-center gap-2">
-          {result ? <RotateCcw className="w-5 h-5" /> : <Camera className="w-5 h-5" />} {result ? "Try another photo" : "Photo the invoice"}
+        <p className="flex items-center gap-2 text-base font-semibold"><Loader2 className="w-5 h-5 animate-spin text-primary" /> Reading {pages.length > 1 ? `all ${pages.length} pages` : "the invoice"}… about half a minute</p>
+      ) : result ? (
+        <button type="button" onClick={startAgain} className="min-h-12 px-5 rounded-xl border border-border bg-card font-semibold inline-flex items-center gap-2">
+          <RotateCcw className="w-5 h-5" /> Start again
         </button>
+      ) : pages.length === 0 ? (
+        <button type="button" onClick={pick} disabled={adding} className="min-h-12 px-5 rounded-xl bg-primary text-primary-foreground font-semibold inline-flex items-center gap-2">
+          {adding ? <Loader2 className="w-5 h-5 animate-spin" /> : <Camera className="w-5 h-5" />} Photo the invoice
+        </button>
+      ) : (
+        <div className="flex flex-wrap gap-2">
+          {!hasPdf && pages.length < MAX_PAGES && (
+            <button type="button" onClick={pick} disabled={adding} className="min-h-12 px-5 rounded-xl border-2 border-primary text-primary font-semibold inline-flex items-center gap-2">
+              {adding ? <Loader2 className="w-5 h-5 animate-spin" /> : <Plus className="w-5 h-5" />} Add page {pages.length + 1}
+            </button>
+          )}
+          <button type="button" onClick={() => read.mutate(pages)} disabled={adding} className="min-h-12 px-5 rounded-xl bg-primary text-primary-foreground font-semibold inline-flex items-center gap-2">
+            <ScanText className="w-5 h-5" /> {pages.length > 1 ? `Read all ${pages.length} pages` : "That's all — read it"}
+          </button>
+        </div>
+      )}
+      {pages.length === 1 && !result && !read.isPending && !hasPdf && (
+        <p className="text-xs text-muted-foreground">More than one page? Add each page before reading — they're read together as one invoice.</p>
       )}
       {read.isError && <p className="text-sm text-destructive">{(read.error as Error).message}</p>}
 

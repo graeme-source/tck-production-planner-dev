@@ -5,13 +5,21 @@
 import { Router, type IRouter } from "express";
 import { z } from "zod";
 import { validate } from "../middleware/validate";
-import { singleFileUpload } from "../middleware/upload";
+import { invoicePagesUpload, uploadedPages } from "../middleware/upload";
+import { combineInvoicePages } from "../lib/invoice-pages";
 import { goodsInInvoiceFile, goodsInInvoiceView, savePhotographedInvoice, testPhotographedInvoice } from "../lib/goods-in-invoice-store";
 import { claudeCanRead } from "../lib/uploaded-contract-access";
 import { isClaudeConfigured } from "../lib/ai/claude";
 
 const router: IRouter = Router();
 const MAX_MB = 8;
+/** A long invoice is two or three pages; six leaves room. */
+const MAX_PAGES = 6;
+
+/** The photos sent (one or several pages), as one file: a photo, or a PDF of the pages. */
+async function invoiceFileFrom(req: import("express").Request) {
+  return combineInvoicePages(uploadedPages(req).map(f => ({ bytes: f.buffer, mime: f.mimetype })));
+}
 
 const poIdOf = (v: unknown): number | null => {
   const n = Number(v);
@@ -31,18 +39,15 @@ router.get("/:id/invoice-check", async (req, res) => {
 });
 
 // POST /:id/invoice-photo — the photo; answers once its lines are read.
-router.post("/:id/invoice-photo", singleFileUpload("file", MAX_MB), validate(z.object({})), async (req, res) => {
+router.post("/:id/invoice-photo", invoicePagesUpload(MAX_MB, MAX_PAGES), validate(z.object({})), async (req, res) => {
   const poId = poIdOf(req.params.id);
   if (!poId) { res.status(400).json({ error: "Invalid id" }); return; }
   const userId = req.session.userId;
   if (!userId) { res.status(401).json({ error: "Not authenticated" }); return; }
-  if (!req.file) { res.status(400).json({ error: "No photo came through — take it again." }); return; }
-  if (!/^image\/(jpeg|png|webp)$/.test(req.file.mimetype) && req.file.mimetype !== "application/pdf") {
-    res.status(400).json({ error: "That isn't a photo — use the camera." });
-    return;
-  }
   try {
-    const view = await savePhotographedInvoice(poId, { bytes: req.file.buffer, mime: req.file.mimetype }, userId);
+    const combined = await invoiceFileFrom(req);
+    if (!combined.ok) { res.status(400).json({ error: combined.error }); return; }
+    const view = await savePhotographedInvoice(poId, combined.file, userId);
     if (!view) { res.status(404).json({ error: "Purchase order not found" }); return; }
     res.status(201).json(view);
   } catch (err) {
@@ -53,15 +58,16 @@ router.post("/:id/invoice-photo", singleFileUpload("file", MAX_MB), validate(z.o
 
 // POST /:id/invoice-photo-test — TEST ONLY: read and check, save nothing
 // (Graeme, 1 Dec 2026, "Test invoice capture" on old deliveries).
-router.post("/:id/invoice-photo-test", singleFileUpload("file", MAX_MB), validate(z.object({})), async (req, res) => {
+router.post("/:id/invoice-photo-test", invoicePagesUpload(MAX_MB, MAX_PAGES), validate(z.object({})), async (req, res) => {
   const poId = poIdOf(req.params.id);
   if (!poId) { res.status(400).json({ error: "Invalid id" }); return; }
-  if (!req.file) { res.status(400).json({ error: "No photo came through — take it again." }); return; }
   if (!isClaudeConfigured()) { res.status(503).json({ error: "Reading invoices needs the Anthropic API key." }); return; }
-  const readable = claudeCanRead(req.file.mimetype, req.file.size);
-  if (!readable.ok) { res.status(400).json({ error: readable.reason }); return; }
   try {
-    const result = await testPhotographedInvoice(poId, { bytes: req.file.buffer, mime: req.file.mimetype });
+    const combined = await invoiceFileFrom(req);
+    if (!combined.ok) { res.status(400).json({ error: combined.error }); return; }
+    const readable = claudeCanRead(combined.file.mime, combined.file.bytes.length);
+    if (!readable.ok) { res.status(400).json({ error: readable.reason }); return; }
+    const result = await testPhotographedInvoice(poId, combined.file);
     if (!result) { res.status(404).json({ error: "Purchase order not found" }); return; }
     res.json(result);
   } catch (err) {

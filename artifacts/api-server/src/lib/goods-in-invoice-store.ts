@@ -65,7 +65,7 @@ export async function savePhotographedInvoice(poId: number, file: { bytes: Uint8
     .from(purchaseOrdersTable).innerJoin(suppliersTable, eq(suppliersTable.id, purchaseOrdersTable.supplierId))
     .where(eq(purchaseOrdersTable.id, poId));
   if (!po) return null;
-  const ext = file.mime === "image/png" ? "png" : file.mime === "image/webp" ? "webp" : "jpg";
+  const ext = file.mime === "application/pdf" ? "pdf" : file.mime === "image/png" ? "png" : file.mime === "image/webp" ? "webp" : "jpg";
   const { id, duplicate } = await addInvoiceFile({
     bytes: file.bytes,
     mime: file.mime,
