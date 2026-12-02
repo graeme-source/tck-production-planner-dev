@@ -25,6 +25,7 @@
     "@workspace/db": "workspace:*",
     "@workspace/feature-registry": "workspace:*",
     "@workspace/goods-in": "workspace:*",
+    "@workspace/investor-report": "workspace:*",
     "@workspace/lean-quiz": "workspace:*",
     "@workspace/marketing-calendar": "workspace:*",
     "@workspace/messages": "workspace:*",

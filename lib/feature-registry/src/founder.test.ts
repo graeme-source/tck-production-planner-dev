@@ -99,7 +99,11 @@ describe("allowedFounderTabs", () => {
     allowedFounderTabs({ email, grantedKeys }).map(t => t.href);
 
   it("gives the founder every tab", () => {
-    expect(hrefs(FOUNDER_EMAIL, [])).toEqual(["/founder/numbers", "/founder/ads", "/founder/pnl", "/founder/sales", "/founder/ab-tests", "/founder/floor", "/founder/live-offers", "/founder/bundle-builder", "/founder/bonus"]);
+    expect(hrefs(FOUNDER_EMAIL, [])).toEqual(["/founder/numbers", "/founder/ads", "/founder/pnl", "/founder/sales", "/founder/ab-tests", "/founder/floor", "/founder/live-offers", "/founder/bundle-builder", "/founder/bonus", "/founder/investor-report"]);
+  });
+
+  it("never gives anyone else the Investor report, whatever they're granted (2 Dec 2026)", () => {
+    expect(hrefs(TOMMY, ["founder.numbers", "founder.sales", "marketing.approve_emails"])).not.toContain("/founder/investor-report");
   });
 
   it("never gives anyone else the Bonus calculator, whatever they're granted (29 Oct 2026)", () => {

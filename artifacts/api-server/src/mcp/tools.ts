@@ -14,10 +14,8 @@ import { forecastCashFlow, type CfBill, type CfItem, type CfOverride, type CfPay
 import { ruleFromRow, type SupplierRule } from "../lib/finance/cash-flow-rules";
 import { loadOpenBills } from "../lib/finance/qbo-open-bills";
 import { loadShopifyPayouts } from "../lib/finance/shopify-payouts";
-import { getOrdersByLondonDays } from "../services/shopify";
-import { loadSpendDays } from "../lib/ad-spend-days";
-import { buildTrendSeries, type Granularity, type TrendSeries } from "../lib/sales-trend";
-import { isCountableOrder } from "../lib/order-revenue";
+import { loadDailyTrend as trend } from "../lib/sales-trend-load";
+import type { Granularity } from "../lib/sales-trend";
 import { getEmailRevenue } from "../lib/klaviyo-email-revenue";
 import { loadBatchCeilings } from "../lib/batch-ceiling-settings";
 import { londonDateString } from "../lib/london-time";
@@ -43,29 +41,6 @@ const monthRange = (max: number) => ({
   from_month: MONTH.describe("First month, YYYY-MM"),
   to_month: MONTH.describe(`Last month, YYYY-MM (at most ${max} months in all)`),
 });
-
-// Sales by DAY (the Numbers page's maths), cached briefly; the tools add the
-// days up into months or weeks (tool-shapes groupDays). Asking the trend
-// builder for months directly falls back to days under 45 days, which came
-// back as one row per day labelled with the month (live check, 2 Dec 2026).
-const trendCache = new Map<string, { at: number; series: TrendSeries; discounts: Map<string, number> }>();
-async function trend(from: string, to: string, granularity: Granularity = "day") {
-  const key = `${from}|${to}|${granularity}`;
-  const hit = trendCache.get(key);
-  if (hit && Date.now() - hit.at < 5 * 60_000) return hit;
-  const [orders, spend] = await Promise.all([getOrdersByLondonDays(from, to), loadSpendDays(from, to)]);
-  const series = buildTrendSeries({ from, to, granularity, orders, spend: spend.days.map(d => ({ date: d.date, amount: d.amount })), now: new Date() });
-  const discounts = new Map<string, number>();
-  for (const o of orders) {
-    if (!isCountableOrder(o)) continue;
-    const m = londonDateString(new Date(o.created_at)).slice(0, 7);
-    discounts.set(m, (discounts.get(m) ?? 0) + (Number(o.total_discounts) || 0));
-  }
-  const value = { at: Date.now(), series, discounts };
-  trendCache.set(key, value);
-  if (trendCache.size > 20) trendCache.delete(trendCache.keys().next().value!);
-  return value;
-}
 
 export interface ToolDef {
   name: string;

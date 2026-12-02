@@ -15,7 +15,7 @@
  * components/business-swipe.tsx).
  */
 import { Link, useLocation } from "wouter";
-import { BarChart3, ChevronDown, LineChart, Calculator, Megaphone, FlaskConical, Map as MapIcon, ReceiptText } from "lucide-react";
+import { BarChart3, ChevronDown, LineChart, Calculator, Megaphone, FlaskConical, Map as MapIcon, ReceiptText, FileText } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useFounderArea } from "@/hooks/use-founder-area";
@@ -34,6 +34,7 @@ const ICONS: Record<string, typeof LineChart> = {
   "/founder/sales": Megaphone,
   "/founder/ab-tests": FlaskConical,
   "/founder/floor": MapIcon,
+  "/founder/investor-report": FileText,
 };
 
 function WaitingBadge({ count, className }: { count: number; className?: string }) {

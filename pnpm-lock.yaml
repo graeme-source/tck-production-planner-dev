@@ -135,6 +135,9 @@ importers:
       '@workspace/goods-in':
         specifier: workspace:*
         version: link:../../lib/goods-in
+      '@workspace/investor-report':
+        specifier: workspace:*
+        version: link:../../lib/investor-report
       '@workspace/lean-quiz':
         specifier: workspace:*
         version: link:../../lib/lean-quiz
@@ -508,6 +511,9 @@ importers:
       '@tiptap/starter-kit':
         specifier: ^3.32.0
         version: 3.32.0
+      '@workspace/investor-report':
+        specifier: workspace:*
+        version: link:../../lib/investor-report
       '@workspace/lean-quiz':
         specifier: workspace:*
         version: link:../../lib/lean-quiz
@@ -838,6 +844,8 @@ importers:
       '@workspace/units':
         specifier: workspace:*
         version: link:../units
+
+  lib/investor-report: {}
 
   lib/lean-quiz: {}
 

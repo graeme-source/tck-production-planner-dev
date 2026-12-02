@@ -12,6 +12,7 @@ import { CSP_DIRECTIVES } from "./lib/csp";
 import publicSurveysRouter from "./routes/public-surveys";
 import publicAbRouter from "./routes/public-ab";
 import publicDeliveryCalendarRouter from "./routes/public-delivery-calendar";
+import publicInvestorReportRouter from "./routes/public-investor-report";
 
 const sessionSecret = process.env["SESSION_SECRET"];
 if (!sessionSecret) {
@@ -34,6 +35,8 @@ app.use("/api/public/surveys", publicSurveysRouter);
 app.use("/api/public/ab", publicAbRouter);
 // Which days can be delivered on, for the website's cut-off countdown (routes/public-delivery-calendar.ts).
 app.use("/api/public/delivery-calendar", publicDeliveryCalendarRouter);
+// The investors' "Download Report" link: the final PDF by its random token (routes/public-investor-report.ts).
+app.use("/api/public/investor-report", publicInvestorReportRouter);
 
 const allowedOrigin = process.env["ALLOWED_ORIGIN"] ?? `https://${process.env["REPLIT_DEV_DOMAIN"]}`;
 

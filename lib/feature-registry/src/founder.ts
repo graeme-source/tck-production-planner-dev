@@ -102,6 +102,8 @@ export const FOUNDER_TABS = [
   // grant opens it ("I don't want Tommy to have access to it") — and behind
   // his private PIN (routes/staff-bonus.ts).
   { href: "/founder/bonus", label: "Bonus calculator" },
+  // Investor report (2 Dec 2026): the founder's alone, like the bonus.
+  { href: "/founder/investor-report", label: "Investor report" },
 ] as const satisfies ReadonlyArray<{ href: string; label: string; feature?: FounderFeatureKey }>;
 
 export type FounderTab = (typeof FOUNDER_TABS)[number];

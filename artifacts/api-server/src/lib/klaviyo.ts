@@ -152,6 +152,8 @@ export interface CampaignInput {
    * sends so customers aren't stacked on top of other campaigns.
    */
   smartSending: boolean;
+  /** The message's label in Klaviyo (default "Survey invite"). */
+  label?: string;
 }
 
 export async function createCampaignForAudience(apiKey: string, input: CampaignInput): Promise<{ campaignId: string; messageId: string }> {
@@ -175,7 +177,7 @@ export async function createCampaignForAudience(apiKey: string, input: CampaignI
               type: "campaign-message",
               attributes: {
                 channel: "email",
-                label: "Survey invite",
+                label: input.label ?? "Survey invite",
                 content: {
                   subject: input.subject,
                   preview_text: input.previewText,

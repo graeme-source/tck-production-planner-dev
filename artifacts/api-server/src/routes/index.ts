@@ -152,6 +152,7 @@ import ingredientScrapeRouter from "./ingredient-scrape";
 import upfRouter from "./upf";
 import liveOffersRouter from "./live-offers";
 import staffBonusRouter from "./staff-bonus";
+import investorReportsRouter from "./investor-reports";
 import formsRouter from "./forms";
 import systemUpdatesRouter from "./system-updates";
 import stationChangesRouter from "./station-changes";
@@ -343,6 +344,8 @@ router.use("/upf", upfRouter);
 router.use("/live-offers", liveOffersRouter);
 // Founder-only, behind his private PIN (routes/staff-bonus.ts).
 router.use("/staff-bonus", staffBonusRouter);
+// The Business → Investor report, founder only (routes/investor-reports.ts).
+router.use("/investor-reports", investorReportsRouter);
 // Standard prep time (autosaved on its own) — before the main router so its
 // /:id/standard-prep-minutes paths are matched here.
 router.use("/sub-recipes", subRecipePrepTimeRouter);

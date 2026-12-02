@@ -76,6 +76,7 @@ import FounderAds from "@/pages/founder-ads";
 import FounderLiveOffers from "@/pages/founder-live-offers";
 import FounderBundleBuilder from "@/pages/founder-bundle-builder";
 import FounderBonus from "@/pages/founder-bonus";
+import FounderInvestorReport from "@/pages/founder-investor-report";
 import TestBoxesPage from "@/pages/test-boxes";
 import FounderContracts from "@/pages/founder-contracts";
 import FounderFixQueue from "@/pages/founder-fix-queue";
@@ -317,6 +318,7 @@ function Router() {
               <Route path="/founder/live-offers" component={FounderLiveOffers} />
               <Route path="/founder/bundle-builder" component={FounderBundleBuilder} />
               <Route path="/founder/bonus" component={FounderBonus} />
+              <Route path="/founder/investor-report" component={FounderInvestorReport} />
               {/* Contracts moved into People, Fix queue to its own sidebar line
                   (2026-09-29). Old links keep working, query string and all
                   (?fromUploaded= pre-fills a new contract). */}
