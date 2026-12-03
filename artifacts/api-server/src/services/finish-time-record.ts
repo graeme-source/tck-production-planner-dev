@@ -152,6 +152,55 @@ async function actualFinish(day: string, station: RecordStation): Promise<number
   return lastOf(stamps.filter(t => t >= start.getTime() && t < end.getTime()));
 }
 
+// ── Today's finished stations, for the dashboard's tiles ────────────────────
+
+export interface FinishedStation {
+  /** The morning's estimate of when the work would be done (null = none kept today). */
+  predictedMinutes: number | null;
+  /** The last tap so far today (null = none, or it couldn't be read). */
+  actualMinutes: number | null;
+}
+
+/** A finished station's last tap doesn't move, and packing's is a Shopify
+ *  read: one read a minute per station is plenty for every screen. */
+const FINISHED_TTL_MS = 60_000;
+const finishedCache = new Map<string, { at: number; value: number | null }>();
+
+/**
+ * For the stations the dashboard says are finished: what time each really
+ * finished and what the morning said (Graeme, 3 Dec 2026: "what time we did
+ * actually finish and what the prediction was at the start of the day").
+ * Whether a station IS finished is the dashboard's call, from its own counts.
+ */
+export async function finishedToday(stations: readonly RecordStation[], now: Date = new Date()): Promise<{ date: string; stations: Partial<Record<RecordStation, FinishedStation>> }> {
+  const today = londonDateString(now);
+  const wanted = [...new Set(stations)];
+  if (wanted.length === 0) return { date: today, stations: {} };
+  for (const key of finishedCache.keys()) if (!key.startsWith(`${today}|`)) finishedCache.delete(key);
+  const rows = await db.select({ station: finishTimeRecordsTable.station, estimateMinutes: finishTimeRecordsTable.estimateMinutes })
+    .from(finishTimeRecordsTable)
+    .where(and(eq(finishTimeRecordsTable.day, today), inArray(finishTimeRecordsTable.station, wanted)));
+  const out: Partial<Record<RecordStation, FinishedStation>> = {};
+  await Promise.all(wanted.map(async s => {
+    const key = `${today}|${s}`;
+    const hit = finishedCache.get(key);
+    let actual: number | null;
+    if (hit && Date.now() - hit.at < FINISHED_TTL_MS) actual = hit.value;
+    else {
+      try {
+        actual = await actualFinish(today, s);
+        finishedCache.set(key, { at: Date.now(), value: actual });
+      } catch (err) {
+        // Not cached: the next read tries again.
+        console.warn(`[finish-time-record] today's finish for ${s} failed:`, err instanceof Error ? err.message : err);
+        actual = null;
+      }
+    }
+    out[s] = { predictedMinutes: rows.find(r => r.station === s)?.estimateMinutes ?? null, actualMinutes: actual };
+  }));
+  return { date: today, stations: out };
+}
+
 // ── The comparison report ───────────────────────────────────────────────────
 
 export interface ReportStation {

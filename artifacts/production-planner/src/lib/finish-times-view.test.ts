@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { prepReading, tileFinishTimes, type FinishTimesFacts } from "./finish-times-view";
+import { finishedStations, isFinished, prepReading, tileFinished, tileFinishTimes, type FinishTimesFacts } from "./finish-times-view";
 import type { PrepWork } from "./prep-work-left";
 
 const lunch = { id: "lunch", label: "Lunch", anchorMinutes: 12 * 60 + 15, minutes: 42 };
@@ -159,5 +159,46 @@ describe("prep", () => {
     expect(prepReading(facts(), work(), 0)).toBeNull();
     expect(tileFinishTimes(facts(), none, null).prep).toBeNull();
     expect(tileFinishTimes(facts(), none, { work: work(), batches: 85 }).prep!.time).toBe("14:01");
+  });
+});
+
+// Graeme, 3 Dec 2026: "Once the different sections have been finished … can
+// you just put down what time we did actually finish and what the prediction
+// was at the start of the day … did we finish early, did we finish late".
+describe("a finished station", () => {
+  it("shows when it finished, what the morning predicted, and how early or late that was", () => {
+    expect(tileFinished({ actualMinutes: 15 * 60 + 12, predictedMinutes: 15 * 60 + 30 }))
+      .toEqual({ finished: "15:12", predicted: "15:30", difference: "18m early", tone: "early" });
+    expect(tileFinished({ actualMinutes: 16 * 60 + 35, predictedMinutes: 15 * 60 + 30 }))
+      .toEqual({ finished: "16:35", predicted: "15:30", difference: "1h 5m late", tone: "late" });
+  });
+
+  it("within five minutes either way is on time", () => {
+    expect(tileFinished({ actualMinutes: 15 * 60 + 34, predictedMinutes: 15 * 60 + 30 })).toMatchObject({ difference: "On time", tone: "on-time" });
+    expect(tileFinished({ actualMinutes: 15 * 60 + 25, predictedMinutes: 15 * 60 + 30 })).toMatchObject({ difference: "On time", tone: "on-time" });
+  });
+
+  it("with no prediction kept that morning it's just the finish time; with no last tap, nothing", () => {
+    expect(tileFinished({ actualMinutes: 15 * 60 + 12, predictedMinutes: null })).toEqual({ finished: "15:12", predicted: null, difference: null, tone: null });
+    expect(tileFinished({ actualMinutes: null, predictedMinutes: 15 * 60 })).toBeNull();
+    expect(tileFinished(undefined)).toBeNull();
+  });
+
+  it("is told apart from an estimate", () => {
+    expect(isFinished(tileFinished({ actualMinutes: 900, predictedMinutes: 930 }))).toBe(true);
+    expect(isFinished(tileFinishTimes(facts(), counts, null).building)).toBe(false);
+    expect(isFinished(null)).toBe(false);
+  });
+
+  it("a station is finished when all of today's work on it is done", () => {
+    const line = (left: number) => ({ ...facts().line!, building: { done: 110 - left, total: 110, left } });
+    // Nothing finished mid-morning.
+    expect(finishedStations(facts(), counts, work())).toEqual([]);
+    // The line's last batch built; every order packed; every pack wrapped; every prep task ticked.
+    expect(finishedStations(facts({ line: line(0) }), { packsWrapped: 530, packsTotal: 530, ordersPacked: 150, ordersTotal: 150 }, work({ tasksLeft: 0 })))
+      .toEqual(["line", "packing", "wrapping", "prep"]);
+    // One batch short isn't finished; nor is a day with nothing planned or counts still loading.
+    expect(finishedStations(facts({ line: line(1) }), { packsWrapped: 0, packsTotal: 0, ordersPacked: 0, ordersTotal: 0 }, work({ tasks: 0, tasksLeft: 0 }))).toEqual([]);
+    expect(finishedStations(facts({ line: null }), none, null)).toEqual([]);
   });
 });

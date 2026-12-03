@@ -17,13 +17,18 @@
  * GET /api/finish-times/record?from=&to= — the comparison report: each
  * day's estimates against the actual finish. Managers and admins.
  * Logic: services/finish-time-record.ts, lib/finish-time-record.ts.
+ *
+ * GET /api/finish-times/finished?stations=line,packing — for the stations the
+ * dashboard says are finished: the time each really finished and what the
+ * morning predicted (Graeme, 3 Dec 2026). Every signed-in user.
  */
 import { Router, type IRouter, type Request, type Response } from "express";
 import { z } from "zod";
 import { requireManagerOrAdmin } from "../middleware/roles";
 import { validate, validateQuery } from "../middleware/validate";
 import { finishTimesFacts } from "../services/finish-times";
-import { finishTimeReport, recordMorningEstimates } from "../services/finish-time-record";
+import { finishTimeReport, finishedToday, recordMorningEstimates } from "../services/finish-time-record";
+import { RECORD_STATIONS, isRecordStation } from "../lib/finish-time-record";
 
 const router: IRouter = Router();
 
@@ -61,6 +66,22 @@ router.post("/morning", validate(morningBody), async (req: Request, res: Respons
   } catch (err) {
     console.error("[finish-times] morning record failed:", err instanceof Error ? err.message : err);
     res.status(500).json({ error: "Couldn't keep this morning's finish times." });
+  }
+});
+
+const finishedQuery = z.object({
+  /** Comma-separated: line, packing, wrapping, prep. */
+  stations: z.string().max(60).transform(v => [...new Set(v.split(",").map(x => x.trim()).filter(isRecordStation))])
+    .refine(v => v.length > 0, { message: `stations must name at least one of ${RECORD_STATIONS.join(", ")}` }),
+});
+
+router.get("/finished", validateQuery(finishedQuery), async (_req: Request, res: Response) => {
+  const { stations } = res.locals["query"] as z.infer<typeof finishedQuery>;
+  try {
+    res.json(await finishedToday(stations));
+  } catch (err) {
+    console.error("[finish-times] finished failed:", err instanceof Error ? err.message : err);
+    res.status(500).json({ error: "Couldn't load today's finish times." });
   }
 });
 

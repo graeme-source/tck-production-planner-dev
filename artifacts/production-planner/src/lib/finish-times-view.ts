@@ -70,7 +70,63 @@ export interface TileFinish {
   detail: string;
 }
 
+/** A finished station: when it really finished against the morning's
+ *  prediction (Graeme, 3 Dec 2026: "what time we did actually finish and
+ *  what the prediction was at the start of the day … did we finish early,
+ *  did we finish late"). Nothing else — no working, no tooltip. */
+export interface TileFinished {
+  /** "15:12" */
+  finished: string;
+  /** "15:30"; null when no prediction was kept this morning. */
+  predicted: string | null;
+  /** "18m early", "12m late", "On time"; null without a prediction. */
+  difference: string | null;
+  tone: "early" | "late" | "on-time" | null;
+}
+
+/** What a tile shows under its number: the estimate while there's work
+ *  left, the result once it's finished. */
+export type TileTime = TileFinish | TileFinished;
+export const isFinished = (t: TileTime | null | undefined): t is TileFinished => t != null && "finished" in t;
+
 export type FinishTileKey = "prep" | "packing" | "wrapping" | "dough_sheeting" | "building" | "ovens";
+
+/** The stations the morning's record is kept for. */
+export type FinishStation = "line" | "packing" | "wrapping" | "prep";
+
+/** Which record each tile reads: the line's one time on all three of its tiles. */
+export const TILE_STATION: Record<FinishTileKey, FinishStation> = {
+  prep: "prep", packing: "packing", wrapping: "wrapping", dough_sheeting: "line", building: "line", ovens: "line",
+};
+
+/** Within this many minutes of the prediction reads as on time (the KPI report's own line). */
+export const ON_TIME_WITHIN_MINUTES = 5;
+
+/** The finished line for a tile; null until the station's last tap is known. */
+export function tileFinished(f: { actualMinutes: number | null; predictedMinutes: number | null } | null | undefined): TileFinished | null {
+  if (!f || f.actualMinutes == null) return null;
+  const finished = formatClock(f.actualMinutes);
+  if (f.predictedMinutes == null) return { finished, predicted: null, difference: null, tone: null };
+  const diff = Math.round(f.actualMinutes - f.predictedMinutes);
+  const tone = diff > ON_TIME_WITHIN_MINUTES ? "late" : diff < -ON_TIME_WITHIN_MINUTES ? "early" : "on-time";
+  return {
+    finished,
+    predicted: formatClock(f.predictedMinutes),
+    difference: tone === "on-time" ? "On time" : `${formatDuration(Math.abs(diff))} ${tone}`,
+    tone,
+  };
+}
+
+/** The stations with all of today's work done, from the dashboard's own counts. */
+export function finishedStations(facts: FinishTimesFacts, counts: RoomCounts, prepWork: { tasks: number; tasksLeft: number } | null): FinishStation[] {
+  const done = (c: StationCount | null) => c != null && c.total > 0 && c.left === 0;
+  const out: FinishStation[] = [];
+  if (facts.line && done(facts.line.building)) out.push("line");
+  if (done(countOf(counts.ordersPacked, counts.ordersTotal))) out.push("packing");
+  if (done(countOf(counts.packsWrapped, counts.packsTotal))) out.push("wrapping");
+  if (prepWork && prepWork.tasks > 0 && prepWork.tasksLeft === 0) out.push("prep");
+  return out;
+}
 
 export const NO_TILE_FINISHES: Record<FinishTileKey, TileFinish | null> = {
   prep: null, packing: null, wrapping: null, dough_sheeting: null, building: null, ovens: null,

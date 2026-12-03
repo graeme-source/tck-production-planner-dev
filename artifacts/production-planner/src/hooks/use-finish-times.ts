@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { NO_TILE_FINISHES, tileFinishTimes, type FinishTileKey, type FinishTimesFacts, type TileFinish } from "@/lib/finish-times-view";
+import {
+  NO_TILE_FINISHES, TILE_STATION, finishedStations, tileFinished, tileFinishTimes,
+  type FinishStation, type FinishTileKey, type FinishTimesFacts, type TileTime,
+} from "@/lib/finish-times-view";
 import { prepTasks, prepWork } from "@/lib/prep-work-left";
 import { fetchPrepInputs } from "@/hooks/use-prep-progress";
 
@@ -21,6 +24,10 @@ const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
  * the dashboard sends the day's totals it already has. The server works the
  * estimate out and keeps the first of the day, so every screen sending is
  * harmless. The comparison is Analytics → KPIs → Finish times.
+ *
+ * Once a station's work is all done its tile shows the result instead
+ * (Graeme, 3 Dec 2026): the time it finished, what the morning predicted,
+ * and whether that was early or late.
  */
 export function useTileFinishTimes(args: {
   /** Today's plan on the line, if any. */
@@ -33,7 +40,7 @@ export function useTileFinishTimes(args: {
   /** The plan being prepped for, and its calzone batches. */
   prepPlanId: number | null;
   prepBatches: number | null;
-}): Record<FinishTileKey, TileFinish | null> {
+}): Record<FinishTileKey, TileTime | null> {
   const { todayPlanId, packsWrapped, packsTotal, ordersPacked, ordersTotal, prepPlanId, prepBatches } = args;
 
   const { data: facts } = useQuery<FinishTimesFacts>({
@@ -84,11 +91,36 @@ export function useTileFinishTimes(args: {
     sendMorning(body);
   }, [recordWanted, recordDate, todayPlanId, ordersTotal, packsTotal, prepBatches, sendMorning]);
 
-  return useMemo(() => {
-    if (!facts) return NO_TILE_FINISHES;
-    const prep = prepPlanId != null && prepBatches != null && prepBatches > 0 && facts.prep
-      ? { work: prepInputs ? prepWork(prepTasks(prepInputs), facts.prep.standards) : null, batches: prepBatches }
-      : null;
-    return tileFinishTimes(facts, { packsWrapped, packsTotal, ordersPacked, ordersTotal }, prep);
+  const { estimates, finished } = useMemo(() => {
+    if (!facts) return { estimates: NO_TILE_FINISHES, finished: [] as FinishStation[] };
+    const counts = { packsWrapped, packsTotal, ordersPacked, ordersTotal };
+    const work = prepPlanId != null && prepInputs && facts.prep ? prepWork(prepTasks(prepInputs), facts.prep.standards) : null;
+    const prep = prepPlanId != null && prepBatches != null && prepBatches > 0 && facts.prep ? { work, batches: prepBatches } : null;
+    return { estimates: tileFinishTimes(facts, counts, prep), finished: finishedStations(facts, counts, work) };
   }, [facts, prepInputs, packsWrapped, packsTotal, ordersPacked, ordersTotal, prepPlanId, prepBatches]);
+
+  // The finished stations' real finish time and the morning's prediction.
+  const finishedKey = finished.join(",");
+  const { data: results } = useQuery<{ stations: Partial<Record<FinishStation, { predictedMinutes: number | null; actualMinutes: number | null }>> }>({
+    queryKey: ["finish-times", "finished", recordDate ?? "", finishedKey],
+    enabled: finishedKey !== "",
+    refetchInterval: 5 * 60_000,
+    staleTime: 60_000,
+    retry: false,
+    queryFn: async ({ signal }) => {
+      const res = await fetch(`${BASE}/api/finish-times/finished?stations=${finishedKey}`, { credentials: "include", signal });
+      if (!res.ok) throw new Error(`finished times → ${res.status}`);
+      return res.json();
+    },
+  });
+
+  return useMemo(() => {
+    if (finished.length === 0 || !results) return estimates;
+    const out: Record<FinishTileKey, TileTime | null> = { ...estimates };
+    for (const key of Object.keys(TILE_STATION) as FinishTileKey[]) {
+      const station = TILE_STATION[key];
+      if (finished.includes(station)) out[key] = tileFinished(results.stations[station]) ?? estimates[key];
+    }
+    return out;
+  }, [estimates, finished, results]);
 }

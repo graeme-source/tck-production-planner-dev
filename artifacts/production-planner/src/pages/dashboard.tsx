@@ -26,7 +26,7 @@ import { addDayItems, dayKind, EMPTY_DAY_TOTALS, isItemBuilt, MAC_CHEESE_CATEGOR
 import { coreTileStatuses, prepTileStatus, CORE_TILE_ORDER, BAND_HEADER_CLASS, BAND_TEXT_CLASS, BAND_BAR_CLASS, BAND_ICON_CLASS, BAND_WORDS, type CoreTileKey, type TileKpiStatus } from "@/lib/station-kpi-bands";
 import { useRecipeColourLookup } from "@/components/recipe-swatch";
 import { useTileFinishTimes } from "@/hooks/use-finish-times";
-import type { TileFinish } from "@/lib/finish-times-view";
+import { isFinished, type TileTime } from "@/lib/finish-times-view";
 
 interface AndonIssueSummary {
   id: number;
@@ -1044,9 +1044,9 @@ function formatProgressValue(done: number, total: number): string {
 }
 
 
-function StatCard({ title, value, subtitle, icon: Icon, color, bg, href, onClick, progress, headerClass, kpi, finish }: any & { progress?: StatProgress; kpi?: TileKpiStatus; finish?: TileFinish | null }) {
+function StatCard({ title, value, subtitle, icon: Icon, color, bg, href, onClick, progress, headerClass, kpi, finish }: any & { progress?: StatProgress; kpi?: TileKpiStatus; finish?: TileTime | null }) {
   const status = kpi as TileKpiStatus | undefined;
-  const est = finish as TileFinish | null | undefined;
+  const time = finish as TileTime | null | undefined;
   const pct = progress && progress.total > 0
     ? Math.min(100, Math.round((progress.done / progress.total) * 100))
     : 0;
@@ -1089,8 +1089,20 @@ function StatCard({ title, value, subtitle, icon: Icon, color, bg, href, onClick
           <p className="text-xs text-muted-foreground leading-snug">{subtitle}</p>
         )}
         {/* Just the time (Graeme, 3 Dec 2026); the working is in the tooltip. */}
-        {est && (
-          <p className="text-xs font-semibold text-foreground leading-snug tabular-nums" title={est.detail}>Est. finish {est.time}</p>
+        {time && !isFinished(time) && (
+          <p className="text-xs font-semibold text-foreground leading-snug tabular-nums" title={time.detail}>Est. finish {time.time}</p>
+        )}
+        {/* Finished: the time, the morning's prediction, early or late — and
+            nothing else (Graeme, 3 Dec 2026: "we just literally want that
+            information"). */}
+        {time && isFinished(time) && (
+          <p className="text-xs font-semibold text-foreground leading-snug tabular-nums">
+            Finished {time.finished}
+            {time.predicted && <span className="font-normal text-muted-foreground"> · predicted {time.predicted}</span>}
+            {time.difference && (
+              <span className={cn("block", time.tone === "late" ? "text-red-600" : "text-emerald-700")}>{time.difference}</span>
+            )}
+          </p>
         )}
         {progress && progress.total > 0 && (
           <div className="w-full mt-auto pt-1">
