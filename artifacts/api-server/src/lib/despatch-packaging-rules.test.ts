@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  boxedOrder, boxesByDay, cardOrdersToCover, projectStock, unitsUsed, usedSince, usualFor, weekVolume, windowDays,
+  boxedOrder, boxesByDay, boxesSinceCount, cardOrdersToCover, ordersUsing, projectStock, unitsUsed, usualFor, weekVolume, windowDays,
   type BoxCount, type CachedOrder, type PackagingLink, type SupplierRules,
 } from "./despatch-packaging-rules";
 
@@ -182,15 +182,52 @@ describe("unitsUsed", () => {
   });
 });
 
-describe("usedSince", () => {
-  it("takes off every despatch day after the count, up to yesterday", () => {
-    const byDay = new Map<string, BoxCount>([
-      ["2026-11-27", { small: 99, large: 0 }], // the count's own day: not taken off
-      ["2026-11-30", { small: 50, large: 5 }],
-      ["2026-12-01", { small: 70, large: 5 }],
-      ["2026-12-02", { small: 80, large: 5 }], // today: in the window instead
-    ]);
-    expect(usedSince("2026-11-27", TODAY, byDay, smallBox, null)).toEqual({ units: 120, orders: 120 });
+describe("boxesSinceCount", () => {
+  const at = (iso: string) => new Date(iso).getTime();
+  const many = (n: number, o: Partial<CachedOrder>) => Array.from({ length: n }, () => order(o));
+  // Despatch is the day before the delivery date on the tag.
+  const forDespatch = { fri27: "2026-11-28", mon30: "2026-12-01", tue1: "2026-12-02", today: "2026-12-03" };
+
+  it("with no packing times, takes off every despatch day after the count's, and leaves today to pack", () => {
+    const orders = [
+      ...many(99, { tags: forDespatch.fri27 }), // the count's own day: not taken off
+      ...many(50, { tags: forDespatch.mon30 }), ...many(5, { tags: forDespatch.mon30, totalWeightGrams: 9000 }),
+      ...many(70, { tags: forDespatch.tue1 }),
+      ...many(80, { tags: forDespatch.today }),
+    ];
+    const r = boxesSinceCount(orders, THRESHOLD, { at: at("2026-11-27T16:00:00Z"), day: "2026-11-27" }, TODAY);
+    expect(r).toEqual({ used: { small: 120, large: 5 }, toPackToday: { small: 80, large: 0 } });
+    expect(ordersUsing(smallBox, r.used)).toBe(120);
+    expect(ordersUsing({ box: "every", perOrder: 1, iceRule: false }, r.used)).toBe(125);
+  });
+
+  // Graeme, 3 Dec 2026: "We have 540 boxes in stock as of now, after today's
+  // despatch." A count made after today's packing already has today's boxes
+  // out of it — they must not come off again as today's need.
+  it("a count made after today's packing leaves nothing of today's to take off", () => {
+    const orders = many(186, { tags: forDespatch.today, packedAt: at("2026-12-02T11:00:00Z") });
+    const r = boxesSinceCount(orders, THRESHOLD, { at: at("2026-12-02T15:30:00Z"), day: TODAY }, TODAY);
+    expect(r).toEqual({ used: { small: 0, large: 0 }, toPackToday: { small: 0, large: 0 } });
+  });
+
+  it("a count made part-way through today's packing: the rest is still to pack, and what was packed after it has been used", () => {
+    const orders = [
+      ...many(100, { tags: forDespatch.today, packedAt: at("2026-12-02T09:00:00Z") }), // before the count
+      ...many(40, { tags: forDespatch.today, packedAt: at("2026-12-02T13:00:00Z") }),  // after it
+      ...many(46, { tags: forDespatch.today }),                                        // not packed yet
+    ];
+    const r = boxesSinceCount(orders, THRESHOLD, { at: at("2026-12-02T12:00:00Z"), day: TODAY }, TODAY);
+    expect(r).toEqual({ used: { small: 40, large: 0 }, toPackToday: { small: 46, large: 0 } });
+  });
+
+  it("goes by when each order was packed, not its despatch day: a morning count doesn't miss that day's packing", () => {
+    const orders = [
+      ...many(60, { tags: forDespatch.tue1, packedAt: at("2026-12-01T10:00:00Z") }),  // packed after the 8am count that day
+      ...many(30, { tags: forDespatch.mon30, packedAt: at("2026-11-30T10:00:00Z") }), // packed before the count
+      ...many(20, { tags: "2026-12-05" }),                                            // a later day: in the window, not here
+    ];
+    const r = boxesSinceCount(orders, THRESHOLD, { at: at("2026-12-01T08:00:00Z"), day: "2026-12-01" }, TODAY);
+    expect(r).toEqual({ used: { small: 60, large: 0 }, toPackToday: { small: 0, large: 0 } });
   });
 });
 
