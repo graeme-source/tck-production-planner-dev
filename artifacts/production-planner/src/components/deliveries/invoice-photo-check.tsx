@@ -21,11 +21,20 @@
  *
  * Until 2 Dec this was "Test invoice capture", which read and compared but
  * saved nothing — three invoices photographed that morning were lost to it.
+ *
+ * Held back from Finance (Graeme, 3 Dec 2026: "I'm not ready to transfer
+ * that across yet, and the accountant's still expecting to have to put it on
+ * themselves"): the scan is saved with the delivery and checked as before,
+ * but stays out of the Finance invoice library until Graeme switches that on
+ * (founder-only control at the foot of the card; api-server
+ * lib/goods-in-invoice-hold.ts). The card says which: "Saved with this
+ * delivery" or "In Finance".
  */
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Camera, CheckCheck, CheckCircle2, ChevronDown, ChevronRight, ExternalLink, FileText, Loader2, Plus, Receipt, ScanText, X } from "lucide-react";
 import { compressPhoto } from "@/components/deliveries/issue-photos";
+import { useIsFounder } from "@/components/improvement-credit-weight";
 import { cn } from "@/lib/utils";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
@@ -40,8 +49,39 @@ export interface CheckRow {
 }
 interface InvoiceCheck { rows: CheckRow[]; extras: Array<{ description: string; quantity: number | null; unit: string | null }> }
 interface InvoiceView {
-  invoice: { id: number; supplierName: string | null; invoiceNumber: string | null; linesStatus: string | null; createdAt: string } | null;
+  invoice: { id: number; supplierName: string | null; invoiceNumber: string | null; linesStatus: string | null; createdAt: string; held?: boolean } | null;
   check: InvoiceCheck | null;
+  /** Whether a new scan goes to the Finance invoice library, or stays with the delivery. */
+  toFinance?: boolean;
+}
+
+/** Founder only: where delivery scans are kept (Graeme, 3 Dec 2026 — held
+ *  with the delivery until he's ready for them to go to Finance). */
+function ScanDestination({ toFinance, onChanged }: { toFinance: boolean; onChanged: () => void }) {
+  const set = useMutation({
+    mutationFn: async (value: "on" | "off") => {
+      const r = await fetch(`${BASE}/api/app-settings/goods_in_invoice_to_finance`, {
+        method: "PUT", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ value }),
+      });
+      if (!r.ok) throw new Error("Couldn't change it — try again.");
+    },
+    onSuccess: onChanged,
+  });
+  return (
+    <p className="text-xs text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-border pt-2">
+      <span>
+        Only you see this. {toFinance
+          ? "New scans go into the Finance invoice library."
+          : "Scans are kept with their delivery and stay out of the Finance invoice library."}
+      </span>
+      <button type="button" disabled={set.isPending} onClick={() => set.mutate(toFinance ? "off" : "on")} className="underline font-semibold text-foreground inline-flex items-center gap-1 disabled:opacity-60">
+        {set.isPending && <Loader2 className="w-3 h-3 animate-spin" />}
+        {toFinance ? "Hold new scans back" : "Send new scans to Finance"}
+      </button>
+      {set.isSuccess && !set.isPending && <span className="text-green-700 dark:text-green-400 font-semibold">Saved</span>}
+      {set.isError && <span className="text-destructive">{(set.error as Error).message}</span>}
+    </p>
+  );
 }
 
 const num = (n: number) => n.toLocaleString("en-GB", { maximumFractionDigits: 2 });
@@ -211,6 +251,7 @@ export function InvoiceCapture({ orderId, onAccept }: { orderId: number; onAccep
     // Lines are read straight after saving; poll briefly if they're still being read.
     refetchInterval: (q) => ((q.state.data as InvoiceView | undefined)?.invoice?.linesStatus === "pending" ? 5000 : false),
   });
+  const isFounder = useIsFounder();
   const [taking, setTaking] = useState(false);
   // Open when there's something to look at: anything not matching.
   const [showCheck, setShowCheck] = useState<boolean | null>(null);
@@ -253,9 +294,9 @@ export function InvoiceCapture({ orderId, onAccept }: { orderId: number; onAccep
           <p className="text-base font-semibold flex items-center gap-2"><Receipt className="w-5 h-5 text-primary" /> Invoice</p>
           {inv ? (
             <p className="text-sm text-muted-foreground flex flex-wrap items-center gap-x-2">
-              <span className="inline-flex items-center gap-1 text-green-700 dark:text-green-400 font-semibold"><CheckCircle2 className="w-4 h-4" /> In Finance</span>
+              <span className="inline-flex items-center gap-1 text-green-700 dark:text-green-400 font-semibold"><CheckCircle2 className="w-4 h-4" /> {inv.held ? "Saved with this delivery" : "In Finance"}</span>
               <span>{[inv.supplierName, inv.invoiceNumber ? `no. ${inv.invoiceNumber}` : null, `photographed ${time(inv.createdAt)}`].filter(Boolean).join(" · ")}</span>
-              <a href={`${BASE}/api/deliveries/${orderId}/invoice-photo/${inv.id}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 underline">Open <ExternalLink className="w-3 h-3" /></a>
+              <a href={`${BASE}/api/deliveries/${orderId}/invoice-photo/${inv.id}${inv.held ? "?held=1" : ""}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 underline">Open <ExternalLink className="w-3 h-3" /></a>
             </p>
           ) : null}
         </div>
@@ -301,6 +342,9 @@ export function InvoiceCapture({ orderId, onAccept }: { orderId: number; onAccep
         <PageTaker taker={taker} busy={save.isPending} goLabel={(n) => (n > 1 ? `Scan ${n} pages` : "Scan invoice")} onGo={() => save.mutate()} />
       )}
       {save.isError && <p className="text-sm text-destructive">{(save.error as Error).message}</p>}
+      {isFounder && view.data && (
+        <ScanDestination toFinance={view.data.toFinance === true} onChanged={() => void qc.invalidateQueries({ queryKey: key })} />
+      )}
     </div>
   );
 }

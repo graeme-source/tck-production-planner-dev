@@ -824,9 +824,10 @@ function ReceivingDialog({
           )}
 
           {/* The invoice, photographed at the front door (Graeme, 1 Dec 2026;
-              switched on 2 Dec): one or more pages, saved to Finance with
-              this delivery and checked against the order. Any delivery,
-              old ones too. */}
+              switched on 2 Dec): one or more pages, saved with this
+              delivery and checked against the order — and in the Finance
+              invoice library only once Graeme switches that on (3 Dec).
+              Any delivery, old ones too. */}
           {/* "Accept — the invoice is right" (2 Dec 2026): received as
               invoiced, missing when not on it; use-by dates stay manual. */}
           <InvoiceCapture orderId={order.id} onAccept={(rows) => {
