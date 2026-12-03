@@ -175,7 +175,7 @@ export async function loadDespatchPackagingForecast(now: Date = new Date()): Pro
     db.select({ ingredientId: kanbanItemsTable.ingredientId, status: kanbanItemsTable.status })
       .from(kanbanItemsTable)
       .where(and(inArray(kanbanItemsTable.ingredientId, ids), eq(kanbanItemsTable.sourceType, "ingredient"))),
-    supplierIds.length === 0 ? Promise.resolve([]) : db.select().from(suppliersTable).where(inArray(suppliersTable.id, supplierIds)),
+    supplierIds.length === 0 ? Promise.resolve([] as Array<typeof suppliersTable.$inferSelect>) : db.select().from(suppliersTable).where(inArray(suppliersTable.id, supplierIds)),
   ]);
 
   const byDay = boxesByDay(orders, thresholdGrams);

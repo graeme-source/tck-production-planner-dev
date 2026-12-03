@@ -34,6 +34,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useSearch } from "wouter";
 import { toast } from "@/hooks/use-toast";
 import { useAuth } from "@/contexts/auth-context";
+import { useIngredientStock } from "@/hooks/use-ingredient-stock";
+import { IngredientStockCell } from "@/components/ingredient-stock-cell";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 
@@ -259,6 +261,7 @@ export default function Inventory() {
 
   const { data: allIngredients, isLoading } = useListIngredients();
   const { data: suppliers } = useListSuppliers();
+  const stockQuery = useIngredientStock();
   const { createIngredient, updateIngredient, deleteIngredient } = useAppMutations();
   const queryClient = useQueryClient();
   const { state: authState } = useAuth();
@@ -566,10 +569,11 @@ export default function Inventory() {
               column stays pinned on the right so Edit/Delete are always
               reachable instead of being clipped off-screen. */}
           <div className="overflow-x-auto">
-          <table className="w-full min-w-[960px] text-sm">
+          <table className="w-full min-w-[1060px] text-sm">
             <thead className="border-b border-border bg-secondary/20">
               <tr>
                 <th className="text-left py-3 px-4 font-medium text-muted-foreground">Name</th>
+                <th className="text-right py-3 px-3 font-medium text-muted-foreground">In stock</th>
                 <th className="text-left py-3 px-3 font-medium text-muted-foreground">Category</th>
                 {activeTab === "ingredients" && <th className="text-left py-3 px-3 font-medium text-muted-foreground">NOVA</th>}
                 <th className="text-left py-3 px-3 font-medium text-muted-foreground">Unit</th>
@@ -600,6 +604,16 @@ export default function Inventory() {
                         )}
                       </div>
                       {item.supplierPartNumber && <span className="text-xs text-muted-foreground font-mono">{item.supplierPartNumber}</span>}
+                    </td>
+                    <td className="py-2 px-3 text-right">
+                      <IngredientStockCell
+                        ingredientId={item.id}
+                        name={item.name}
+                        unit={item.unit}
+                        level={stockQuery.data?.get(item.id)}
+                        loading={stockQuery.isLoading}
+                        canEdit={canManage}
+                      />
                     </td>
                     <td className="py-3 px-3 text-muted-foreground text-xs">
                       {item.category ? categoryLabel(item.category, itemPerishable) : <span className="opacity-40">—</span>}
@@ -698,7 +712,7 @@ export default function Inventory() {
             </tbody>
             <tfoot className="border-t border-border bg-secondary/10">
               <tr>
-                <td colSpan={10} className="py-2 px-4 text-xs text-muted-foreground">
+                <td colSpan={11} className="py-2 px-4 text-xs text-muted-foreground">
                   {filtered.length} {filtered.length === 1 ? "item" : "items"}
                   {filtered.length !== tabItems.length && ` (filtered from ${tabItems.length})`}
                 </td>

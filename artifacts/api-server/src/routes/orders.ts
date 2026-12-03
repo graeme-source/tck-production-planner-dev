@@ -27,7 +27,7 @@ import { markSplitsPlaced, splitsForCalculate, type SplitView } from "../lib/ord
 import { CombineRefused, combineOrders, findSameDayOrder } from "../lib/order-combine";
 import { validate, validateQuery } from "../middleware/validate";
 import { loadStockLedgers } from "../lib/stock-ledger-data";
-import { ingredientStockLocation } from "../lib/ingredient-stock-location";
+import { recordIngredientCount } from "../services/ingredient-stock";
 import { dailyUse, daysOfStockLeft, orderByDate, stockLeftLabel, supplierOrderWeekdays } from "../lib/kanban-stock-left";
 import { createStageTimer } from "../lib/stage-timer";
 import { readCacheMiddleware } from "../lib/request-read-cache";
@@ -1964,38 +1964,12 @@ router.patch("/stock-check", async (req, res) => {
   }
 
   const userId = (req.session as any)?.userId ?? null;
-  const today = londonDateString();
 
   try {
-    // 1. Upsert daily stock check
-    const [row] = await db
-      .insert(dailyStockChecksTable)
-      .values({ ingredientId, checkDate: today, quantity: String(quantity), userId })
-      .onConflictDoUpdate({
-        target: [dailyStockChecksTable.ingredientId, dailyStockChecksTable.checkDate],
-        set: { quantity: String(quantity), userId, checkedAt: sql`now()` },
-      })
-      .returning();
-
-    // 2. Insert stock entry for the ingredient's location
-    const [ingredient] = await db
-      .select({ unit: ingredientsTable.unit, category: ingredientsTable.category })
-      .from(ingredientsTable)
-      .where(eq(ingredientsTable.id, ingredientId))
-      .limit(1);
-
-    if (ingredient) {
-      const location = ingredientStockLocation(ingredient.category);
-
-      await db.insert(stockEntriesTable).values({
-        ingredientId,
-        itemType: "ingredient",
-        quantity: String(quantity),
-        unit: ingredient.unit ?? "kg",
-        location,
-        checkedAt: new Date(),
-      });
-    }
+    // Today's daily stock check plus a stock row at the item's location —
+    // the same record the Ingredients / Supplies tables write.
+    const row = await recordIngredientCount(Number(ingredientId), Number(quantity), userId);
+    if (!row) { res.status(404).json({ error: "That item no longer exists." }); return; }
 
     res.json({ ...row, checkedAt: row.checkedAt ? new Date(row.checkedAt).toISOString() : new Date().toISOString() });
   } catch (err: any) {
