@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  itemStandardMinutes, personMinutes, prepTasks, prepWork,
+  itemStandardMinutes, prepTasks, prepWork,
   type PrepStandards, type PrepWorkInput, type WeighedLine,
 } from "./prep-work-left";
 import type { PrepTick } from "./prep-progress";
@@ -16,7 +16,6 @@ const standards: PrepStandards = {
     "ingredient:55": { kind: "count", fixedMinutes: 1, perUnitMinutes: 0.5, countUnit: "pieces" },
   },
   fallbackMinutes: 8,
-  standardRatio: 0.5,
 };
 
 const line = (ingredientId: number, name: string, unit: string, recipes: Array<[number, string, number, number, number]>): WeighedLine => ({
@@ -124,16 +123,5 @@ describe("prepWork", () => {
     const w = prepWork(prepTasks({ ...base, mainPrep: { ...base.mainPrep!, ingredients: [...base.mainPrep!.ingredients, line(999, "New thing", "kg", [[1, "Margherita", 30, 1, 1]])] } }), standards);
     expect(w.guessedTasks).toBe(1);
     expect(w.totalMinutes).toBeCloseTo(164 + 8);
-  });
-});
-
-describe("personMinutes", () => {
-  it("scales bench time up to paid time by the prep KPI's 100% line", () => {
-    // Half a typical prep day is at the bench: 164 bench minutes ≈ 328 paid.
-    expect(personMinutes(164, 0.5)).toBe(328);
-  });
-  it("is null until the 100% line is set", () => {
-    expect(personMinutes(164, null)).toBeNull();
-    expect(personMinutes(164, 0)).toBeNull();
   });
 });

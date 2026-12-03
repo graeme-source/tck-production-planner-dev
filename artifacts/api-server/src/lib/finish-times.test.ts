@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  cleanDownMinutes, lineBreaksAhead, prepCheck, standardDayBreaks, stationCount, typicalPrepRate, type PrepHistoryDay,
+  cleanDownMinutes, lineBreaksAhead, prepStandard, standardDayBreaks, stationCount,
 } from "./finish-times";
 import type { StandardBreakConfig } from "./run-rate";
 
@@ -43,59 +43,18 @@ describe("stationCount", () => {
   });
 });
 
-describe("typicalPrepRate", () => {
-  const day = (over: Partial<PrepHistoryDay>): PrepHistoryDay => ({ date: "2026-11-20", batches: 100, paidHours: 8, teamHours: 5, helpHours: 0, pending: false, ...over });
-  it("is total batches over total paid hours", () => {
-    const days = [day({}), day({}), day({}), day({}), day({ batches: 60, paidHours: 4 })];
-    // 460 batches ÷ 36 hours.
-    expect(typicalPrepRate(days)).toEqual({ batchesPerPaidHour: 12.78, days: 5 });
+describe("prepStandard", () => {
+  it("starts from Graeme's figures: 110 batches in 8 hours, 138 on a good day", () => {
+    // Regression (3 Dec 2026): hours built up from item timings gave 18h 7m
+    // for an 85-batch day. The day's length now comes from this standard.
+    expect(prepStandard(null)).toEqual({ batches: 110, goodDayBatches: 138, hours: 8 });
   });
-  it("leaves out days other stations did most of the prep, unfinished hours and empty days", () => {
-    const good = [day({}), day({}), day({}), day({}), day({})];
-    const noise = [day({ teamHours: 1, helpHours: 4, batches: 400 }), day({ pending: true, batches: 400 }), day({ paidHours: 0 }), day({ batches: 0 })];
-    expect(typicalPrepRate([...good, ...noise])).toEqual({ batchesPerPaidHour: 12.5, days: 5 });
+  it("takes saved values over the defaults and ignores nonsense", () => {
+    expect(prepStandard('{"batches":120,"hours":8.25}')).toEqual({ batches: 120, goodDayBatches: 138, hours: 8.25 });
+    expect(prepStandard('{"batches":-5,"hours":"all day","goodDayBatches":0}')).toEqual({ batches: 110, goodDayBatches: 138, hours: 8 });
+    expect(prepStandard("not json")).toEqual({ batches: 110, goodDayBatches: 138, hours: 8 });
   });
-  it("needs enough days", () => {
-    expect(typicalPrepRate([day({}), day({})])).toBeNull();
-  });
-});
-
-describe("prepCheck", () => {
-  const day = (over: Partial<PrepHistoryDay>): PrepHistoryDay => ({ date: "2026-11-20", batches: 100, paidHours: 8, teamHours: 4, helpHours: 0, pending: false, ...over });
-
-  it("is the prep team's own item time over the hours they were paid, total over total", () => {
-    const c = prepCheck([day({}), day({}), day({}), day({}), day({ teamHours: 2, paidHours: 8 })], 0.5)!;
-    // 18 bench hours in 40 paid.
-    expect(c.ratio).toBe(0.45);
-    expect(c.days).toBe(5);
-    expect(c.teamBenchHours).toBe(18);
-    expect(c.paidHours).toBe(40);
-  });
-
-  it("leaves out what other people jumped in and did, so their basil isn't the prep team's", () => {
-    // Same paid hours, same prep-team items; a builder did 3 hours' worth on top.
-    const alone = prepCheck([day({}), day({}), day({}), day({}), day({})], 0.5)!;
-    const helped = prepCheck([day({ helpHours: 3 }), day({ helpHours: 3 }), day({}), day({}), day({})], 0.5)!;
-    expect(helped.ratio).toBe(alone.ratio);
-  });
-
-  it("says how far the fixed 100% line would have been out", () => {
-    // The line says 18 bench hours is 36 paid; it was 40: 11% over.
-    const c = prepCheck([day({}), day({}), day({}), day({}), day({ teamHours: 2, paidHours: 8 })], 0.5)!;
-    expect(c.fixedLineBias).toBe(0.11);
-    expect(prepCheck([day({}), day({}), day({}), day({}), day({})], null)!.fixedLineBias).toBeNull();
-  });
-
-  it("gives the typical day's miss, to show how much one day's figure can be trusted", () => {
-    // Four days dead on the ratio would be 0; here one of five is well out.
-    const c = prepCheck([day({}), day({}), day({}), day({}), day({ teamHours: 2, paidHours: 8 })], 0.5)!;
-    // ratio 0.45: a 4-hour day is estimated at 8.89 against 8 paid = 11% out (the median).
-    expect(c.typicalMiss).toBe(0.11);
-  });
-
-  it("skips unfinished hours and days with no prep shift or no prep, and needs enough days", () => {
-    const good = [day({}), day({}), day({}), day({}), day({})];
-    expect(prepCheck([...good, day({ pending: true, teamHours: 40 }), day({ paidHours: 0 }), day({ teamHours: 0 })], 0.5)!.days).toBe(5);
-    expect(prepCheck([day({}), day({})], 0.5)).toBeNull();
+  it("never lets a good day be slower than a comfortable one", () => {
+    expect(prepStandard('{"batches":150}').goodDayBatches).toBe(150);
   });
 });

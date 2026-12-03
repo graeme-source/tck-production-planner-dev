@@ -18,10 +18,10 @@
 //   • what's left is the weight of the tasks not yet ticked, so finishing the
 //     raw meat moves the day on by what raw meat is worth, not by one tick.
 //
-// Those minutes are time AT THE BENCH. A prep day also holds set-up,
-// fetching, cleaning and gaps, so bench time is scaled to paid time by the
-// prep KPI's 100% line (a typical day's bench hours ÷ paid hours) — the
-// zoomed-out standard. personMinutes() does that.
+// Those minutes only SHARE the day between its tasks. They don't say how
+// long the day is: built up into hours they gave 18 for an 85-batch day
+// (Graeme, 3 Dec 2026: "wildly inaccurate"), so the day's length is his
+// batches-in-a-day standard (lib/finish-times-view.ts prepReading).
 //
 // Inputs are the same responses the prep stations render from; done-ness is
 // read with prep-progress's own tick keys. Pure.
@@ -76,8 +76,6 @@ export interface PrepStandards {
   items: Record<string, PrepStandard>;
   /** Minutes for an item never timed: the typical prep. */
   fallbackMinutes: number;
-  /** A typical day's bench hours ÷ paid hours; null until set. */
-  standardRatio: number | null;
 }
 
 // ── Tasks ───────────────────────────────────────────────────────────────────
@@ -271,11 +269,4 @@ export function prepWork(tasks: readonly PrepTask[], set: Pick<PrepStandards, "i
     .map(r => ({ ...r, minutesPerBatch: r.batches > 0 ? r.minutes / r.batches : null }))
     .sort((a, b) => (b.minutesPerBatch ?? 0) - (a.minutesPerBatch ?? 0) || a.name.localeCompare(b.name));
   return { totalMinutes, leftMinutes, tasks: tasks.length, tasksLeft, guessedTasks, byRecipe, shared, bySection };
-}
-
-/** Bench minutes → paid minutes for one person: ÷ the prep KPI's 100% line.
- *  Null until that line is set (too little history). */
-export function personMinutes(benchMinutes: number, standardRatio: number | null | undefined): number | null {
-  if (standardRatio == null || !(standardRatio > 0) || !Number.isFinite(benchMinutes)) return null;
-  return benchMinutes / standardRatio;
 }

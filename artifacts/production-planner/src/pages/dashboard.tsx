@@ -25,7 +25,8 @@ import { useStationAssignment } from "@/hooks/use-station-assignment";
 import { addDayItems, dayKind, EMPTY_DAY_TOTALS, isItemBuilt, MAC_CHEESE_CATEGORY } from "@/lib/dashboard-day-totals";
 import { coreTileStatuses, prepTileStatus, CORE_TILE_ORDER, BAND_HEADER_CLASS, BAND_TEXT_CLASS, BAND_BAR_CLASS, BAND_ICON_CLASS, BAND_WORDS, type CoreTileKey, type TileKpiStatus } from "@/lib/station-kpi-bands";
 import { useRecipeColourLookup } from "@/components/recipe-swatch";
-import { FinishTimesPanel } from "@/components/finish-times-panel";
+import { useTileFinishTimes } from "@/hooks/use-finish-times";
+import type { TileFinish } from "@/lib/finish-times-view";
 
 interface AndonIssueSummary {
   id: number;
@@ -511,6 +512,20 @@ export default function Dashboard() {
   const { data: prepProgress } = usePrepProgress(prepPlanId);
 
 
+  // "Est. finish" on the tiles that have one — what time each station
+  // finishes at the standard rate (Graeme, 3 Dec 2026: "a little estimated
+  // finish time on the actual relevant dashboard items, not a new panel").
+  // Founder only while he checks the numbers: null for everyone else.
+  const finish = useTileFinishTimes({
+    todayPlanId,
+    packsWrapped: totalBatches?.packsWrapped ?? null,
+    packsTotal: totalBatches?.packsTotal ?? null,
+    ordersPacked: todayIndex >= 0 ? currentWeekOrders![todayIndex].fulfilledCount : null,
+    ordersTotal: todayIndex >= 0 ? currentWeekOrders![todayIndex].orderCount : null,
+    prepPlanId,
+    prepBatches: prepBatches?.calzoneBatches ?? null,
+  });
+
   // Core Production tiles, keyed so their ORDER lives in one tested place
   // (lib/station-kpi-bands.ts CORE_TILE_ORDER) and each header carries its
   // live KPI colour (Graeme, 2026-10-09).
@@ -539,6 +554,7 @@ export default function Dashboard() {
     dough_sheeting: (
       <StatCard
         kpi={coreStatus.dough_sheeting}
+        finish={finish.dough_sheeting}
         title="Sheeting"
         value="→"
         // Sheeting happens ON the production day — only dough prep and main
@@ -559,6 +575,7 @@ export default function Dashboard() {
     prep: (
       <StatCard
         kpi={prepStatus}
+        finish={finish.prep}
         title="Prepping For"
         value={prepPlanId == null ? "—" : (prepBatches?.calzoneBatches ?? "…").toString()}
         subtitle={prepTarget?.planDate
@@ -603,6 +620,7 @@ export default function Dashboard() {
     building: (
       <StatCard
         kpi={coreStatus.building}
+        finish={finish.building}
         title="Building"
         value={batchesLoading ? "…" : formatProgressValue(totalBatches?.calzoneBuilt ?? 0, totalBatches?.calzoneBatches ?? 0)}
         subtitle={batchesLoading ? undefined : [
@@ -646,6 +664,7 @@ export default function Dashboard() {
     wrapping: (
       <StatCard
         kpi={coreStatus.wrapping}
+        finish={finish.wrapping}
         title="Wrapping"
         value={batchesLoading ? "…" : formatProgressValue(totalBatches?.packsWrapped ?? 0, totalBatches?.packsTotal ?? 0)}
         subtitle={[
@@ -671,6 +690,7 @@ export default function Dashboard() {
     packing: (
       <StatCard
         kpi={packingTileStatus}
+        finish={finish.packing}
         title="Packing"
         value={currentWeekLoading ? "…" : (todayShopifyOrderCount ?? todayDispatches.length).toString()}
         subtitle={roomToday ? `Room ${roomToday.score != null ? `${roomToday.score}%` : "—"} · ${roomSpeedsLine(roomToday)}` : (packingOph > 0 ? `${packingOph.toFixed(1)} orders/hr packed` : undefined)}
@@ -797,19 +817,6 @@ export default function Dashboard() {
           {CORE_TILE_ORDER.map(key => <Fragment key={key}>{coreTiles[key]}</Fragment>)}
         </div>
       </div>
-
-      {/* What time each station finishes at the standard rate — founder only
-          while Graeme checks the numbers (3 Dec 2026). Renders nothing for
-          anyone else. */}
-      <FinishTimesPanel
-        todayPlanId={todayPlanId}
-        packsWrapped={totalBatches?.packsWrapped ?? null}
-        packsTotal={totalBatches?.packsTotal ?? null}
-        ordersPacked={todayIndex >= 0 ? currentWeekOrders![todayIndex].fulfilledCount : null}
-        ordersTotal={todayIndex >= 0 ? currentWeekOrders![todayIndex].orderCount : null}
-        prepPlanId={prepPlanId}
-        prepBatches={prepBatches?.calzoneBatches ?? null}
-      />
 
       {/* The other lines — they run on their own days, separate from the
           calzone flow, so they get their own colour and row. */}
@@ -1036,8 +1043,9 @@ function formatProgressValue(done: number, total: number): string {
 }
 
 
-function StatCard({ title, value, subtitle, icon: Icon, color, bg, href, onClick, progress, headerClass, kpi }: any & { progress?: StatProgress; kpi?: TileKpiStatus }) {
+function StatCard({ title, value, subtitle, icon: Icon, color, bg, href, onClick, progress, headerClass, kpi, finish }: any & { progress?: StatProgress; kpi?: TileKpiStatus; finish?: TileFinish | null }) {
   const status = kpi as TileKpiStatus | undefined;
+  const est = finish as TileFinish | null | undefined;
   const pct = progress && progress.total > 0
     ? Math.min(100, Math.round((progress.done / progress.total) * 100))
     : 0;
@@ -1078,6 +1086,10 @@ function StatCard({ title, value, subtitle, icon: Icon, color, bg, href, onClick
         <h3 className="text-3xl font-display font-bold leading-none tabular-nums whitespace-nowrap">{value}</h3>
         {subtitle && (
           <p className="text-xs text-muted-foreground leading-snug">{subtitle}</p>
+        )}
+        {/* Just the time (Graeme, 3 Dec 2026); the working is in the tooltip. */}
+        {est && (
+          <p className="text-xs font-semibold text-foreground leading-snug tabular-nums" title={est.detail}>Est. finish {est.time}</p>
         )}
         {progress && progress.total > 0 && (
           <div className="w-full mt-auto pt-1">

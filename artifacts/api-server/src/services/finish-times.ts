@@ -1,6 +1,6 @@
 /**
  * Finish times — the database half (Graeme, 3 Dec 2026; Objective G). Reads
- * the facts the founder's dashboard panel turns into "at the standard rate
+ * the facts the founder's dashboard tiles turn into "at the standard rate
  * we finish at 15:15": what's left on the building line, the breaks not yet
  * taken, the standard rates and today's own pace, the clean-down allowances,
  * and the prep standards. Rules: lib/finish-times.ts and
@@ -12,25 +12,23 @@
  * (services/prep-kpi.ts) — so this can't disagree with the stations.
  *
  * Each part is read on its own: Planday or Shopify being down loses that
- * part (named in `problems`), not the whole panel. Read only.
+ * part (named in `problems`), not every tile's time. Read only.
  */
 import { db, appSettingsTable, batchCompletionsTable } from "@workspace/db";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { BUILDING_TARGET_BATCHES_PER_HOUR, type FinishBreak } from "@workspace/production-schedule";
-import { isOnDayTimeline } from "../lib/timing-health";
 import { buildLiveSchedule } from "../lib/live-schedule";
 import { getStandardBreakConfig } from "../lib/batches-per-hour";
 import { londonDateString, londonMinuteOfDay } from "../lib/london-time";
-import { addDaysIso } from "../lib/team-efficiency-labour";
 import {
-  CLEAN_DOWN_SETTING, cleanDownMinutes, lineBreaksAhead, prepCheck, standardDayBreaks, stationCount, typicalPrepRate,
-  type PrepCheck, type PrepHistoryDay, type StationCount, type TypicalPrepRate,
+  CLEAN_DOWN_SETTING, PREP_STANDARD_SETTING, cleanDownMinutes, lineBreaksAhead, prepStandard, standardDayBreaks, stationCount,
+  type PrepStandard, type StationCount,
 } from "../lib/finish-times";
 import type { StandardsSet } from "../lib/prep-kpi";
 import { teamRunRateForPlan } from "./team-run-rate";
 import { loadRoomConfig } from "./room-kpi-job";
 import { roomForDay } from "./room-live";
-import { prepKpiDays, prepKpiToday, prepStandards } from "./prep-kpi";
+import { prepKpiToday, prepStandards } from "./prep-kpi";
 
 export interface LineFacts {
   planId: number;
@@ -58,14 +56,13 @@ export interface RoomFacts {
 }
 
 export interface PrepFacts {
-  /** Standard minutes per prep item (the prep KPI's), and its 100% line. */
-  standards: Pick<StandardsSet, "items" | "fallbackMinutes" | "standardRatio" | "setOn">;
+  /** How long a prep day is: Graeme's batches-in-a-day standard. */
+  standard: PrepStandard;
+  /** Standard minutes per prep item (the prep KPI's) — used only to share
+   *  the day between its tasks, so a big job ticked counts for more. */
+  standards: Pick<StandardsSet, "items" | "fallbackMinutes">;
   /** People on a prep shift today; null when not known. */
   people: number | null;
-  /** "One person preps about N batches an hour" from recent days. */
-  typical: TypicalPrepRate | null;
-  /** The estimate checked against recent days, and the ratio they give. */
-  check: PrepCheck | null;
 }
 
 export interface FinishTimesFacts {
@@ -81,8 +78,6 @@ export interface FinishTimesFacts {
   /** Parts that couldn't be read just now, in plain words. */
   problems: string[];
 }
-
-const HISTORY_DAYS = 28;
 
 async function lineFacts(planId: number, now: Date, std: Awaited<ReturnType<typeof getStandardBreakConfig>>): Promise<LineFacts | null> {
   const live = await buildLiveSchedule(planId, now);
@@ -123,47 +118,12 @@ async function roomFacts(today: string): Promise<RoomFacts> {
   };
 }
 
-/** Calzone batches prepped for, by prep day (the plan's prep date, else its own date). */
-async function batchesByPrepDay(from: string, to: string): Promise<Map<string, number>> {
-  const r = await db.execute<{ day: string; batches: string; category: string | null }>(sql`
-    SELECT COALESCE(p.prep_date, p.plan_date)::text AS day, pi.batches_target::text AS batches, r.category
-      FROM production_plans p
-      JOIN production_plan_items pi ON pi.plan_id = p.id
-      JOIN recipes r ON r.id = pi.recipe_id
-     WHERE COALESCE(p.prep_date, p.plan_date) BETWEEN ${from} AND ${to}
-       AND pi.batches_target > 0
-  `);
-  const out = new Map<string, number>();
-  for (const row of r.rows) {
-    if (!isOnDayTimeline(row.category)) continue;
-    const day = String(row.day).slice(0, 10);
-    out.set(day, (out.get(day) ?? 0) + (Number(row.batches) || 0));
-  }
-  return out;
-}
-
-async function prepFacts(today: string): Promise<PrepFacts> {
-  const from = addDaysIso(today, -HISTORY_DAYS);
-  const to = addDaysIso(today, -1);
-  const [standards, todayKpi, days, batches] = await Promise.all([
-    prepStandards(),
-    prepKpiToday().catch(() => null),
-    prepKpiDays(from, to).catch(() => []),
-    batchesByPrepDay(from, to).catch(() => new Map<string, number>()),
-  ]);
-  const history: PrepHistoryDay[] = days.map(d => ({
-    date: d.date,
-    batches: batches.get(d.date) ?? 0,
-    paidHours: d.paidHours,
-    teamHours: d.earnedHours,
-    helpHours: d.helpHours,
-    pending: d.pending,
-  }));
+async function prepFacts(savedStandard: string | null): Promise<PrepFacts> {
+  const [standards, todayKpi] = await Promise.all([prepStandards(), prepKpiToday().catch(() => null)]);
   return {
-    standards: { items: standards.items, fallbackMinutes: standards.fallbackMinutes, standardRatio: standards.standardRatio, setOn: standards.setOn },
+    standard: prepStandard(savedStandard),
+    standards: { items: standards.items, fallbackMinutes: standards.fallbackMinutes },
     people: todayKpi && todayKpi.people > 0 ? todayKpi.people : null,
-    typical: typicalPrepRate(history),
-    check: prepCheck(history, standards.standardRatio),
   };
 }
 
@@ -177,20 +137,22 @@ export async function finishTimesFacts(planId: number | null, now: Date = new Da
       return null;
     }
   };
-  const [std, cleanRow] = await Promise.all([
+  const [std, settings] = await Promise.all([
     getStandardBreakConfig(),
-    db.select({ value: appSettingsTable.value }).from(appSettingsTable).where(eq(appSettingsTable.key, CLEAN_DOWN_SETTING)).limit(1),
+    db.select({ key: appSettingsTable.key, value: appSettingsTable.value }).from(appSettingsTable)
+      .where(inArray(appSettingsTable.key, [CLEAN_DOWN_SETTING, PREP_STANDARD_SETTING])),
   ]);
+  const saved = (key: string) => settings.find(r => r.key === key)?.value ?? null;
   const [line, room, prep] = await Promise.all([
     planId != null ? part("the production line", () => lineFacts(planId, now, std)) : Promise.resolve(null),
     part("the packing room's rates", () => roomFacts(today)),
-    part("the prep standards", () => prepFacts(today)),
+    part("the prep standards", () => prepFacts(saved(PREP_STANDARD_SETTING))),
   ]);
   return {
     date: today,
     nowMinutes: londonMinuteOfDay(now),
     dayBreaks: standardDayBreaks(std),
-    cleanDownMinutes: cleanDownMinutes(cleanRow[0]?.value ?? null),
+    cleanDownMinutes: cleanDownMinutes(saved(CLEAN_DOWN_SETTING)),
     line, room, prep, problems,
   };
 }

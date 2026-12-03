@@ -1,12 +1,12 @@
 /**
- * GET /api/finish-times/today?planId= — the facts behind the dashboard's
- * "Finish times" panel: what time each station finishes at the standard rate
- * (Graeme, 3 Dec 2026; Objective G).
+ * GET /api/finish-times/today?planId= — the facts behind the "Est. finish"
+ * line on the dashboard's Core Production tiles: what time each station
+ * finishes at the standard rate (Graeme, 3 Dec 2026; Objective G).
  *
  * FOUNDER ONLY for now — "show these numbers only to me to start with … so I
  * can assess them and get them accurate before we publish them to the rest
  * of the team". Opening it to the team is a change to this guard and to the
- * panel's own check, nothing else.
+ * dashboard hook's own check (hooks/use-finish-times.ts), nothing else.
  *
  * Read only. Logic: services/finish-times.ts, lib/finish-times.ts and
  * @workspace/production-schedule finish-time.ts (pure, tested).

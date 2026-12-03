@@ -2,7 +2,7 @@
  * Finish times — the pure half of "what time will each station finish at the
  * standard rate?" (Graeme, 3 Dec 2026; Objective G). The rule itself is
  * @workspace/production-schedule finish-time.ts; this file shapes the facts
- * the founder's dashboard panel works from. services/finish-times.ts reads
+ * the founder's dashboard tiles work from. services/finish-times.ts reads
  * the data.
  *
  * Independent of every KPI score and of shift hours on purpose: Graeme wants
@@ -58,7 +58,7 @@ export function lineBreaksAhead(
 }
 
 /** The day's two standard breaks at their usual times, for stations that
- *  can't see a break being taken (the packing room, prep): the panel counts
+ *  can't see a break being taken (the packing room, prep): the dashboard counts
  *  the ones whose time hasn't come yet. */
 export function standardDayBreaks(std: StandardBreakConfig): FinishBreak[] {
   return [
@@ -86,95 +86,40 @@ export function stationCount(items: ReadonlyArray<{ target: number; done: number
 
 // ── Prep: the zoomed-out standard ───────────────────────────────────────────
 
-export interface PrepHistoryDay {
-  date: string;
-  /** Calzone batches prepped for that day. */
+/**
+ * Graeme's own standard for prep (3 Dec 2026): "we can comfortably do 110
+ * batches in 8 hours. We can probably do 138 batches in 8 hours on a good
+ * day." One person, a whole prep day. The finish time uses the comfortable
+ * figure. (The first version built the hours up from each item's timed
+ * minutes and came out at 18 hours for an 85-batch day — "wildly
+ * inaccurate" — so the timings now only say how the day's work is shared
+ * between its tasks, never how long the day is.) Overridden by app_settings
+ * 'finish_time_prep_standard' (JSON, same shape).
+ */
+export interface PrepStandard {
+  /** Calzone batches one person comfortably preps in `hours`. */
   batches: number;
-  /** Paid hours on the prep shifts. */
-  paidHours: number;
-  /** Standard hours of prep done by the prep team, and by other people helping. */
-  teamHours: number;
-  helpHours: number;
-  /** Hours not final yet (shifts unapproved). */
-  pending: boolean;
+  /** The same on a good day. */
+  goodDayBatches: number;
+  hours: number;
 }
 
-export interface TypicalPrepRate {
-  /** Calzone batches one person preps in a paid hour, on a typical day. */
-  batchesPerPaidHour: number;
-  days: number;
-}
+export const DEFAULT_PREP_STANDARD: Readonly<PrepStandard> = { batches: 110, goodDayBatches: 138, hours: 8 };
 
-/** Only days the prep team clearly ran count — the same line the prep KPI
- *  draws for its own 100% (lib/prep-kpi.ts MIN_TEAM_SHARE_TO_CALIBRATE). */
-const MIN_TEAM_SHARE = 0.75;
+export const PREP_STANDARD_SETTING = "finish_time_prep_standard";
 
-/**
- * "One person preps about N batches in an hour" from recent days: total
- * batches ÷ total paid prep hours over the days the prep team did the prep
- * themselves. Total ÷ total, so a short day doesn't count the same as a big
- * one. Null on too little history.
- */
-export function typicalPrepRate(days: ReadonlyArray<PrepHistoryDay>, minDays = 5): TypicalPrepRate | null {
-  const usable = days.filter(d => {
-    if (d.pending || !(d.batches > 0) || !(d.paidHours > 0)) return false;
-    const all = d.teamHours + d.helpHours;
-    return all > 0 && d.teamHours / all >= MIN_TEAM_SHARE;
-  });
-  if (usable.length < minDays) return null;
-  const batches = usable.reduce((s, d) => s + d.batches, 0);
-  const hours = usable.reduce((s, d) => s + d.paidHours, 0);
-  if (!(hours > 0)) return null;
-  return { batchesPerPaidHour: Math.round((batches / hours) * 100) / 100, days: usable.length };
-}
-
-// ── Prep: checking the estimate against what happened ───────────────────────
-
-export interface PrepCheck {
-  /** Days behind it. */
-  days: number;
-  /** Standard bench hours of the items the prep team ticked themselves —
-   *  anything somebody else jumped in and did is left out — and the hours
-   *  the prep team was paid over the same days. */
-  teamBenchHours: number;
-  paidHours: number;
-  /** teamBenchHours ÷ paidHours: the share of a paid prep hour that is
-   *  item time, on recent days. Paid hours for a job = its bench hours ÷ this. */
-  ratio: number;
-  /** How far the prep KPI's fixed 100% line would have been out over these
-   *  days: +0.1 = the team took 10% longer than it said. Null with no line. */
-  fixedLineBias: number | null;
-  /** On a typical day, how far the recent ratio's estimate was from the paid
-   *  hours (0.12 = 12% either way) — how much to trust one day's figure. */
-  typicalMiss: number;
-}
-
-/**
- * The self-check (Graeme, 3 Dec 2026: "if we reliably go over that, we know
- * that something's going wrong, and we should re-evaluate"). For each recent
- * day: the standard time of the items the prep team did (who ticked what, so
- * a builder jumping in to do the basil takes the basil out of the prep
- * team's sum) against the hours the prep team was paid. Total ÷ total gives
- * the recent ratio the estimate uses, so it follows the kitchen as it
- * changes; the spread says how good one day's estimate is.
- */
-export function prepCheck(days: ReadonlyArray<PrepHistoryDay>, fixedRatio: number | null | undefined, minDays = 5): PrepCheck | null {
-  const usable = days.filter(d => !d.pending && d.paidHours > 0 && d.teamHours > 0);
-  if (usable.length < minDays) return null;
-  const bench = usable.reduce((s, d) => s + d.teamHours, 0);
-  const paid = usable.reduce((s, d) => s + d.paidHours, 0);
-  const ratio = bench / paid;
-  if (!(ratio > 0)) return null;
-  const misses = usable.map(d => Math.abs(d.teamHours / ratio - d.paidHours) / d.paidHours).sort((a, b) => a - b);
-  const mid = Math.floor(misses.length / 2);
-  const typicalMiss = misses.length % 2 ? misses[mid] : (misses[mid - 1] + misses[mid]) / 2;
-  const r2 = (n: number) => Math.round(n * 100) / 100;
-  return {
-    days: usable.length,
-    teamBenchHours: r2(bench),
-    paidHours: r2(paid),
-    ratio: Math.round(ratio * 1000) / 1000,
-    fixedLineBias: fixedRatio != null && fixedRatio > 0 ? r2(paid / (bench / fixedRatio) - 1) : null,
-    typicalMiss: r2(typicalMiss),
-  };
+/** The saved prep standard over the default; bad JSON or values keep the default. */
+export function prepStandard(saved: string | null | undefined): PrepStandard {
+  const out: PrepStandard = { ...DEFAULT_PREP_STANDARD };
+  if (!saved) return out;
+  let parsed: unknown;
+  try { parsed = JSON.parse(saved); } catch { return out; }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return out;
+  const take = (v: unknown, max: number) => (typeof v === "number" && Number.isFinite(v) && v > 0 && v <= max ? v : null);
+  const p = parsed as Record<string, unknown>;
+  out.batches = take(p.batches, 2000) ?? out.batches;
+  out.hours = take(p.hours, 24) ?? out.hours;
+  // A good day is never slower than a comfortable one.
+  out.goodDayBatches = Math.max(out.batches, take(p.goodDayBatches, 2000) ?? out.goodDayBatches);
+  return out;
 }
