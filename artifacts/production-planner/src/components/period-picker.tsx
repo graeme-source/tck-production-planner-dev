@@ -32,10 +32,12 @@ export function isPhoneWidth(): boolean {
   return typeof window !== "undefined" && window.matchMedia?.(`(max-width: ${PHONE_MAX_WIDTH}px)`).matches === true;
 }
 
-/** A page's opening period: Today on a phone, else the page's own default
- *  (Graeme, 28 Nov 2026: on a phone the Business pages open on Today). */
-export function openingPeriod(desktopDefault: PeriodPresetId): PeriodPresetId {
-  return isPhoneWidth() ? "today" : desktopDefault;
+/** A page's opening period: the page's own default on every screen. For a
+ *  few days a phone opened on Today instead (28 Nov 2026); Graeme asked for
+ *  Yesterday back on phone and desktop alike on 3 Dec 2026 — the analysis is
+ *  for the last finished day. */
+export function openingPeriod(pageDefault: PeriodPresetId): PeriodPresetId {
+  return pageDefault;
 }
 
 /** A period's days spelled out for a human — "Wed 17 Sep", or a range. */

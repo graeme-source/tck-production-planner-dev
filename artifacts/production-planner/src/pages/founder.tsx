@@ -689,7 +689,7 @@ function FounderDashboard() {
   // Yesterday is the default: it is the most recent period that has actually
   // finished, so it is the first honest read of the day. Today is offered
   // next to it, clearly labelled as still running.
-  // On a phone it opens on Today instead (Graeme, 28 Nov 2026).
+  // The same on a phone (Graeme, 3 Dec 2026).
   const [periodId, setPeriodId] = useState<PeriodPresetId | "custom">(() => openingPeriod(DEFAULT_PERIOD));
   const [customFrom, setCustomFrom] = useState(() => periodWindow(openingPeriod(DEFAULT_PERIOD), new Date()).from);
   const [customTo, setCustomTo] = useState(() => periodWindow(openingPeriod(DEFAULT_PERIOD), new Date()).to);
