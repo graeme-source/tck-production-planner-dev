@@ -1,0 +1,167 @@
+/**
+ * The morning's finish estimates, kept, against what really happened —
+ * the pure half (Graeme, 3 Dec 2026; Objective G).
+ *
+ * "Can we keep a record every morning of the estimated finish times before
+ * we start anything, and then have a comparison report (so we can see what
+ * the difference of the actual finish time is for any given day on all of
+ * these different predictions going forwards)?" — so that "if we reliably
+ * go over that, we know that something's going wrong, and we should
+ * reevaluate that and update our data. If we are reliably under, same thing."
+ *
+ * The MORNING ESTIMATE is the day as it stands before anything is done:
+ *
+ *   the day's start time
+ *   + the whole day's work at the standard rate
+ *   + each of the day's breaks that falls inside it
+ *
+ * It never looks at progress or at the clock, so it comes out the same
+ * whenever in the day it is worked out — the first one of the day is kept.
+ * The ACTUAL is the station's last tap that day. Both are when the work is
+ * done; clean-down (which nothing records) is kept beside the estimate, not
+ * inside it, so the two compare like for like.
+ *
+ * The rule is @workspace/production-schedule finish-time.ts, the same one
+ * behind the dashboard's "Est. finish". services/finish-time-record.ts reads
+ * and writes the data.
+ */
+import { finishFrom, minutesAtRate, type FinishBreak } from "@workspace/production-schedule";
+import type { FinishTimeBasis } from "@workspace/db";
+import type { PrepStandard } from "./finish-times";
+
+export const RECORD_STATIONS = ["line", "packing", "wrapping", "prep"] as const;
+export type RecordStation = (typeof RECORD_STATIONS)[number];
+
+export const isRecordStation = (s: string): s is RecordStation => (RECORD_STATIONS as readonly string[]).includes(s);
+
+/** The record opens this long before the day's start: late enough that the
+ *  plan and the orders are the day's own, early enough to be "before we
+ *  start anything". */
+export const RECORD_OPENS_MINUTES_BEFORE_START = 30;
+
+export function recordIsOpen(nowMinutes: number, startMinutes: number): boolean {
+  return nowMinutes >= startMinutes - RECORD_OPENS_MINUTES_BEFORE_START;
+}
+
+// ── The morning estimate ────────────────────────────────────────────────────
+
+export interface MorningInputs {
+  /** The day's start, minutes since London midnight. */
+  startMinutes: number;
+  /** The day's standard breaks, at their standard cost. */
+  breaks: readonly FinishBreak[];
+  /** Clean-down allowance by station key. */
+  cleanDownMinutes: Readonly<Record<string, number>>;
+  /** Null (or nothing to do) = no estimate for that station today. */
+  line: { batches: number; perHour: number } | null;
+  packing: { orders: number; perHour: number } | null;
+  wrapping: { packs: number; perHour: number } | null;
+  prep: { batches: number; standard: PrepStandard; people: number | null } | null;
+}
+
+export interface MorningEstimate {
+  station: RecordStation;
+  /** When the work is done. */
+  estimateMinutes: number;
+  cleanDownMinutes: number;
+  basis: FinishTimeBasis;
+}
+
+function estimate(
+  station: RecordStation, startMinutes: number, breaks: readonly FinishBreak[],
+  amount: number, unit: string, perHour: number, workMinutes: number | null, extra: Partial<FinishTimeBasis> = {},
+): MorningEstimate | null {
+  if (!(amount > 0) || workMinutes == null || !(workMinutes > 0)) return null;
+  const f = finishFrom({ clockMinutes: startMinutes, workMinutes, breaks });
+  if (!f) return null;
+  return {
+    station,
+    estimateMinutes: f.finishMinutes,
+    cleanDownMinutes: 0,
+    basis: {
+      startMinutes, amount, unit, perHour,
+      workMinutes: Math.round(workMinutes),
+      breakMinutes: f.breaksAdded.reduce((sum, b) => sum + b.minutes, 0),
+      ...extra,
+    },
+  };
+}
+
+/** Every station's estimate for the day, from the start time. A station with
+ *  nothing to do (or no rate to time it with) has none. */
+export function morningEstimates(inputs: MorningInputs): MorningEstimate[] {
+  const { startMinutes, breaks } = inputs;
+  const out: MorningEstimate[] = [];
+
+  const line = inputs.line
+    ? estimate("line", startMinutes, breaks, inputs.line.batches, "batches", inputs.line.perHour, minutesAtRate(inputs.line.batches, inputs.line.perHour))
+    : null;
+  if (line) {
+    const clean = inputs.cleanDownMinutes.building;
+    out.push({ ...line, cleanDownMinutes: clean != null && clean > 0 ? Math.round(clean) : 0 });
+  }
+
+  const packing = inputs.packing
+    ? estimate("packing", startMinutes, breaks, inputs.packing.orders, "orders", inputs.packing.perHour, minutesAtRate(inputs.packing.orders, inputs.packing.perHour))
+    : null;
+  if (packing) out.push(packing);
+
+  const wrapping = inputs.wrapping
+    ? estimate("wrapping", startMinutes, breaks, inputs.wrapping.packs, "packs", inputs.wrapping.perHour, minutesAtRate(inputs.wrapping.packs, inputs.wrapping.perHour))
+    : null;
+  if (wrapping) {
+    // Wrapping can't finish before the line has built its last batch — the dashboard's own rule.
+    const held = line != null && line.estimateMinutes > wrapping.estimateMinutes;
+    out.push(held
+      ? { ...wrapping, estimateMinutes: line!.estimateMinutes, basis: { ...wrapping.basis, waitsForLine: true } }
+      : wrapping);
+  }
+
+  const p = inputs.prep;
+  if (p && p.standard.batches > 0 && p.standard.hours > 0) {
+    const people = p.people != null && p.people > 0 ? p.people : 1;
+    const personMinutes = (p.batches / p.standard.batches) * p.standard.hours * 60;
+    const prep = estimate(
+      "prep", startMinutes, breaks, p.batches, "batches",
+      Math.round((p.standard.batches / p.standard.hours) * 100) / 100,
+      personMinutes / people,
+      { people, peopleKnown: p.people != null && p.people > 0 },
+    );
+    if (prep) out.push(prep);
+  }
+  return out;
+}
+
+// ── Estimate against actual ─────────────────────────────────────────────────
+
+/** Minutes the day ran past its estimate: + later than estimated, − earlier. */
+export function differenceMinutes(estimateMinutes: number, actualMinutes: number | null | undefined): number | null {
+  return actualMinutes == null || !Number.isFinite(actualMinutes) ? null : Math.round(actualMinutes - estimateMinutes);
+}
+
+export interface StationSummary {
+  /** Days with both an estimate and a finished actual. */
+  days: number;
+  /** The average difference: + we finish later than estimated. The figure to
+   *  correct the standard by when it stays one side of zero. */
+  averageDifference: number | null;
+  /** How far out a typical day is, either way. */
+  typicalMiss: number | null;
+  later: number;
+  earlier: number;
+}
+
+/** A day within this many minutes of its estimate counts as neither later nor earlier. */
+export const ON_TIME_WITHIN_MINUTES = 5;
+
+export function summarise(differences: ReadonlyArray<number | null>): StationSummary {
+  const d = differences.filter((x): x is number => x != null && Number.isFinite(x));
+  if (d.length === 0) return { days: 0, averageDifference: null, typicalMiss: null, later: 0, earlier: 0 };
+  return {
+    days: d.length,
+    averageDifference: Math.round(d.reduce((a, b) => a + b, 0) / d.length),
+    typicalMiss: Math.round(d.reduce((a, b) => a + Math.abs(b), 0) / d.length),
+    later: d.filter(x => x > ON_TIME_WITHIN_MINUTES).length,
+    earlier: d.filter(x => x < -ON_TIME_WITHIN_MINUTES).length,
+  };
+}

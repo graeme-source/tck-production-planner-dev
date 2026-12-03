@@ -19,6 +19,7 @@ export type KpiViewId =
   | "wrapping"
   | "efficiency"
   | "defects"
+  | "finish-times"
   | "targets";
 
 export interface KpiView {
@@ -41,6 +42,7 @@ export const KPI_VIEWS: readonly KpiView[] = [
   { id: "wrapping", name: "Wrapping speed", unit: "packs an hour", usesPageRange: true },
   { id: "efficiency", name: "Team efficiency", unit: "% of standard", usesPageRange: false, managersOnly: true },
   { id: "defects", name: "Defects & waste", unit: "% of packs made", usesPageRange: false },
+  { id: "finish-times", name: "Finish times", unit: "the morning's estimate against the actual finish", usesPageRange: true, managersOnly: true },
   { id: "targets", name: "All targets", unit: "every target in one place", usesPageRange: false },
 ];
 

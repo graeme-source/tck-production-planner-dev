@@ -8,7 +8,7 @@
  * the KPI's existing endpoint. Objective G.
  */
 import { useLocation, useSearch } from "wouter";
-import { AlertOctagon, Boxes, Factory, Gauge, LayoutGrid, Layers, Package, Target, type LucideIcon } from "lucide-react";
+import { AlertOctagon, Boxes, Clock, Factory, Gauge, LayoutGrid, Layers, Package, Target, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/contexts/auth-context";
 import { PageHeader } from "@/components/page-header";
@@ -21,6 +21,7 @@ import { PackingTrend, TrendCard, WrappingTrend } from "@/components/kpis/kpi-tr
 import { RunRateView } from "@/components/kpis/run-rate-view";
 import { PackingSpeedReport } from "@/components/kpis/packing-speed-report";
 import { AllTargets, StationTargetCard } from "@/components/kpis/all-targets";
+import { FinishTimesReport } from "@/components/kpis/finish-times-report";
 import { ImprovementMinutesSetting } from "@/components/kpis/improvement-credit";
 import { kpiHref, parseKpiView, visibleKpiViews, type KpiViewId } from "@/lib/kpis-page";
 import TeamEfficiencyPage from "@/pages/team-efficiency";
@@ -34,6 +35,7 @@ const ICONS: Record<KpiViewId, LucideIcon> = {
   wrapping: Layers,
   efficiency: Gauge,
   defects: AlertOctagon,
+  "finish-times": Clock,
   targets: Target,
 };
 
@@ -110,6 +112,7 @@ export default function KpisPage() {
       )}
       {view.id === "efficiency" && <TeamEfficiencyPage embedded />}
       {view.id === "defects" && <DefectsPage embedded />}
+      {view.id === "finish-times" && <FinishTimesReport from={from} to={to} />}
       {view.id === "targets" && <AllTargets />}
     </div>
   );

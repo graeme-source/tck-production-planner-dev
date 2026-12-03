@@ -1,5 +1,5 @@
-import { useMemo } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useEffect, useMemo, useRef } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { NO_TILE_FINISHES, tileFinishTimes, type FinishTileKey, type FinishTimesFacts, type TileFinish } from "@/lib/finish-times-view";
 import { prepTasks, prepWork } from "@/lib/prep-work-left";
 import { fetchPrepInputs } from "@/hooks/use-prep-progress";
@@ -14,6 +14,13 @@ const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
  *
  * Shown to everyone on the dashboard. (Graeme's alone while he checked the
  * numbers; opened to the team on 3 Dec 2026.)
+ *
+ * It also keeps the morning's record (Graeme, 3 Dec 2026: "keep a record
+ * every morning of the estimated finish times before we start anything"):
+ * while the server says a station's estimate for today hasn't been kept,
+ * the dashboard sends the day's totals it already has. The server works the
+ * estimate out and keeps the first of the day, so every screen sending is
+ * harmless. The comparison is Analytics → KPIs → Finish times.
  */
 export function useTileFinishTimes(args: {
   /** Today's plan on the line, if any. */
@@ -48,6 +55,34 @@ export function useTileFinishTimes(args: {
     staleTime: 30_000,
     queryFn: ({ signal }) => fetchPrepInputs(prepPlanId!, signal),
   });
+
+  // Keep this morning's estimates: send the totals once per set of figures.
+  const queryClient = useQueryClient();
+  const keepMorning = useMutation({
+    mutationFn: async (body: { planId: number | null; ordersTotal: number | null; packsTotal: number | null; prepBatches: number | null }) => {
+      const res = await fetch(`${BASE}/api/finish-times/morning`, {
+        method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+      });
+      if (!res.ok) throw new Error(`morning finish times → ${res.status}`);
+      return res.json() as Promise<{ open: boolean; recorded: string[] }>;
+    },
+    onSuccess: r => { if (r.recorded.length > 0) void queryClient.invalidateQueries({ queryKey: ["finish-times"] }); },
+  });
+  const sent = useRef("");
+  const record = facts?.morningRecord;
+  const recordDate = facts?.date;
+  const recordWanted = !!record?.open && record.missing.length > 0;
+  const { mutate: sendMorning } = keepMorning;
+  useEffect(() => {
+    if (!recordWanted || !recordDate) return;
+    // Nothing the dashboard has loaded yet = nothing to send.
+    if (todayPlanId == null && ordersTotal == null && packsTotal == null && prepBatches == null) return;
+    const body = { planId: todayPlanId, ordersTotal, packsTotal, prepBatches };
+    const key = `${recordDate}|${JSON.stringify(body)}`;
+    if (sent.current === key) return;
+    sent.current = key;
+    sendMorning(body);
+  }, [recordWanted, recordDate, todayPlanId, ordersTotal, packsTotal, prepBatches, sendMorning]);
 
   return useMemo(() => {
     if (!facts) return NO_TILE_FINISHES;

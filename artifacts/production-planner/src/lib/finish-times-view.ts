@@ -53,6 +53,9 @@ export interface FinishTimesFacts {
     standards: PrepStandards;
     people: number | null;
   } | null;
+  /** Today's morning estimates still to be kept (hooks/use-finish-times.ts
+   *  sends the dashboard's totals for the missing stations). */
+  morningRecord?: { open: boolean; missing: string[] };
   problems: string[];
 }
 

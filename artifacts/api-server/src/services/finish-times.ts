@@ -28,6 +28,7 @@ import { teamRunRateForPlan } from "./team-run-rate";
 import { loadRoomConfig } from "./room-kpi-job";
 import { roomForDay } from "./room-live";
 import { prepKpiToday, prepStandards } from "./prep-kpi";
+import { morningRecordState, type MorningRecordState } from "./finish-time-record";
 
 export interface LineFacts {
   planId: number;
@@ -74,6 +75,9 @@ export interface FinishTimesFacts {
   line: LineFacts | null;
   room: RoomFacts | null;
   prep: PrepFacts | null;
+  /** Whether today's morning estimates are still to be kept — the dashboard
+   *  sends its totals to POST /finish-times/morning for the missing ones. */
+  morningRecord: MorningRecordState;
   /** Parts that couldn't be read just now, in plain words. */
   problems: string[];
 }
@@ -129,19 +133,23 @@ export async function finishTimesFacts(planId: number | null, now: Date = new Da
   const [std, settings] = await Promise.all([
     getStandardBreakConfig(),
     db.select({ key: appSettingsTable.key, value: appSettingsTable.value }).from(appSettingsTable)
-      .where(inArray(appSettingsTable.key, [CLEAN_DOWN_SETTING, PREP_STANDARD_SETTING])),
+      .where(inArray(appSettingsTable.key, [CLEAN_DOWN_SETTING, PREP_STANDARD_SETTING, "building_start_time"])),
   ]);
   const saved = (key: string) => settings.find(r => r.key === key)?.value ?? null;
-  const [line, room, prep] = await Promise.all([
+  const nowMinutes = londonMinuteOfDay(now);
+  const [line, room, prep, morningRecord] = await Promise.all([
     planId != null ? part("the production line", () => lineFacts(planId, now, std)) : Promise.resolve(null),
     part("the packing room's rates", () => roomFacts(today)),
     part("the prep standards", () => prepFacts(saved(PREP_STANDARD_SETTING))),
+    part("the morning record", () => morningRecordState(today, nowMinutes, saved("building_start_time"))),
   ]);
   return {
     date: today,
-    nowMinutes: londonMinuteOfDay(now),
+    nowMinutes,
     dayBreaks: standardDayBreaks(std),
     cleanDownMinutes: cleanDownMinutes(saved(CLEAN_DOWN_SETTING)),
-    line, room, prep, problems,
+    line, room, prep,
+    morningRecord: morningRecord ?? { open: false, missing: [] },
+    problems,
   };
 }
