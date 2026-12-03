@@ -23,6 +23,11 @@
  * photo of the invoice or delivery note fills in who and what
  * (components/deliveries/one-off-delivery.tsx). With nothing from the items
  * list on it, step 2 is skipped: record it and check it in.
+ * Photo first, typing only when needed (Graeme, 2026-12-03: "we take a photo
+ * of the invoice, it builds the incoming delivery, and we click Save … we
+ * don't have to type anything, but we need the ability to"): a one-off opens
+ * on the photo alone; the name and item boxes appear when the photo couldn't
+ * give the supplier or the items, or on "No paperwork? Type it in".
  *
  * Either way the parent then opens the usual Receive Goods dialog for that
  * order: same use-by, temperature and quantity checks, same stock update.
@@ -169,6 +174,8 @@ export function UnexpectedDeliveryDialog({
   // One-off supplier: the name is typed, not picked. null = not a one-off.
   const [oneOffName, setOneOffName] = useState<string | null>(null);
   const oneOffRef = useRef<HTMLInputElement>(null);
+  // One-off: the typing boxes stay away until they're needed or asked for.
+  const [typeItIn, setTypeItIn] = useState(false);
   // Pages of the paperwork photo, kept (this session only) to save with the
   // delivery once it's recorded.
   const [paperwork, setPaperwork] = useState<PaperworkPage[]>([]);
@@ -187,6 +194,8 @@ export function UnexpectedDeliveryDialog({
       setFilterSupplierId(d?.filterSupplierId ?? null);
       setLines(d?.lines ?? []);
       setOneOffName(d?.oneOffName ?? null);
+      // A list picked up from earlier has no photo with it, so it's typed.
+      setTypeItIn(d?.oneOffName != null);
       setPaperwork([]);
       resumeBasket = (d?.lines.length ?? 0) > 0 || !!d?.oneOffName?.trim();
       loadedDraft.current = true;
@@ -268,7 +277,10 @@ export function UnexpectedDeliveryDialog({
     setOneOffName(n => n ?? "");
     setFilterSupplierId(null);
     setStep("items");
-    setTimeout(() => oneOffRef.current?.focus(), 50);
+  };
+  const startTyping = () => {
+    setTypeItIn(true);
+    setTimeout(() => (oneOffTyped ? searchRef : oneOffRef).current?.focus(), 50);
   };
 
   // The paperwork photo, read: a supplier we know is offered as that
@@ -299,7 +311,11 @@ export function UnexpectedDeliveryDialog({
         ? (reading.supplierName ? "Check the supplier and the list, then record it." : "Type who it's from, check the list, then record it.")
         : "Type what's arrived below — the photo is still saved with the delivery.",
     });
-    if (!reading.supplierName) setTimeout(() => oneOffRef.current?.focus(), 50);
+    // Only what the photo couldn't give needs typing.
+    if (!reading.supplierName || reading.lines.length === 0) {
+      setTypeItIn(true);
+      setTimeout(() => (reading.supplierName ? searchRef : oneOffRef).current?.focus(), 50);
+    }
   };
   const qtyInBasket = (ingredientId: number) => itemLines.find(l => l.ingredientId === ingredientId)?.quantity ?? 0;
 
@@ -325,6 +341,7 @@ export function UnexpectedDeliveryDialog({
     setLines([]);
     setFilterSupplierId(null);
     setOneOffName(null);
+    setTypeItIn(false);
     setPaperwork([]);
     writeDraft(null);
   };
@@ -332,7 +349,7 @@ export function UnexpectedDeliveryDialog({
   const blankMisc = lines.some(l => l.kind === "misc" && !l.description.trim());
   const zeroQty = lines.some(l => !(l.quantity > 0));
   const nextBlocker =
-    lines.length === 0 ? "Add what's arrived first"
+    lines.length === 0 ? (isOneOff && !typeItIn ? "Photo it — or type it in" : "Add what's arrived first")
       : !fromKnown ? (isOneOff ? "Type who it's from" : "Pick who it's from")
         : blankMisc ? "Say what the extra item is"
           : zeroQty ? "Every item needs a quantity"
@@ -352,6 +369,7 @@ export function UnexpectedDeliveryDialog({
     setLines([]);
     setFilterSupplierId(null);
     setOneOffName(null);
+    setTypeItIn(false);
     setPaperwork([]);
     onReceive(orderId);
   };
@@ -821,9 +839,26 @@ export function UnexpectedDeliveryDialog({
                   </select>
                 </label>
 
-                {isOneOff && <OneOffSupplierName value={oneOffName ?? ""} onChange={setOneOffName} inputRef={oneOffRef} />}
-
                 <PaperworkPhotoFill kept={paperwork.length} onRead={fillFromPaperwork} onDiscard={() => setPaperwork([])} />
+
+                {isOneOff && (typeItIn ? (
+                  <OneOffSupplierName value={oneOffName ?? ""} onChange={setOneOffName} inputRef={oneOffRef} />
+                ) : (
+                  <div className="flex items-center gap-3 flex-wrap">
+                    {oneOffTyped && (
+                      <p className="text-base flex-1 min-w-0">
+                        From <span className="font-bold">{oneOffTyped}</span>
+                        <span className="text-muted-foreground"> — read off the photo</span>
+                      </p>
+                    )}
+                    <button type="button" onClick={startTyping}
+                      className="h-12 px-4 rounded-xl border border-border font-semibold inline-flex items-center gap-2 hover:bg-secondary/50">
+                      <PencilLine className="w-4 h-4" /> {oneOffTyped ? "Change or add by hand" : "No paperwork? Type it in"}
+                    </button>
+                  </div>
+                ))}
+
+                {(!isOneOff || typeItIn) && (<>
 
                 <div className="relative">
                   <Search className="w-5 h-5 absolute left-4 top-1/2 -translate-y-1/2 text-muted-foreground" />
@@ -865,6 +900,7 @@ export function UnexpectedDeliveryDialog({
                     {hits.map(h => renderItemCard(h.item, h.matchedOn.includes("partNumber")))}
                   </div>
                 )}
+                </>)}
               </div>
 
               <div className="md:sticky md:top-0 md:self-start min-w-0">{basket}</div>
