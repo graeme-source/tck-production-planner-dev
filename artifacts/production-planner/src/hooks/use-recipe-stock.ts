@@ -3,7 +3,7 @@ import type { ListingStock } from "@/lib/recipe-stock-cells";
 
 /** Fridge + Shopify stock per recipe for the Recipes table (25 Nov 2026).
  *  Server: api-server routes/recipe-stock.ts. Refreshes every minute. */
-export interface RecipeStockRow { recipeId: number; fridgePacks: number | null; listings: ListingStock[] }
+export interface RecipeStockRow { recipeId: number; fridgePacks: number | null; stockedIn?: "fridge" | "freezer"; onHand?: number | null; listings: ListingStock[] }
 export interface RecipeStock { shopifyRead: boolean; byRecipe: Map<number, RecipeStockRow> }
 
 export function useRecipeStock(enabled: boolean) {

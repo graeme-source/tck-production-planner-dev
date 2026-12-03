@@ -11,7 +11,7 @@ import { PageHeader } from "@/components/page-header";
 import { F2fLinksButton } from "@/components/recipes/f2f-links";
 import { RecipeF2fSection } from "@/components/recipes/recipe-f2f-section";
 import { useRecipeStock } from "@/hooks/use-recipe-stock";
-import { fridgeCell, shopifyCell, type StockCell } from "@/lib/recipe-stock-cells";
+import { inStockCell, shopifyCell, type StockCell } from "@/lib/recipe-stock-cells";
 import { SortableTh } from "@/components/sortable-th";
 import { RecipeToolsMenu } from "@/components/recipe-tools-menu";
 import { Plus, Trash2, ChefHat, FlaskConical, X, Edit2, Loader2, TrendingUp, Package, Wrench, ChevronDown, ChevronRight, BarChart2, Beaker, AlertTriangle, ClipboardList, Copy, Check, QrCode, Filter, Scale, LayoutGrid, Table2, Archive, ArchiveRestore, Rocket } from "lucide-react";
@@ -2124,7 +2124,7 @@ export default function Recipes() {
   const stock = useRecipeStock(viewMode === "table");
   const stockCells = (id: number): { fridge: StockCell; shopify: StockCell } => {
     const row = stock.data?.byRecipe.get(id);
-    return { fridge: fridgeCell(row?.fridgePacks), shopify: shopifyCell(row?.listings, stock.data?.shopifyRead ?? false) };
+    return { fridge: inStockCell(row, stock.data?.shopifyRead ?? false), shopify: shopifyCell(row?.listings, stock.data?.shopifyRead ?? false) };
   };
   const sortValue = (r: RecipeItem, key: SortKey): number | string => {
     const rrp = Number(r.rrp) || 0;
@@ -2460,7 +2460,7 @@ export default function Recipes() {
                 {sortTh("Recipe", "name")}
                 {/* Category column hidden at Graeme's request (25 Nov 2026);
                     the two stock columns sit here instead. */}
-                {sortTh("In fridge", "fridge", "right")}
+                {sortTh("In stock", "fridge", "right")}
                 {sortTh("On Shopify", "shopify", "right")}
                 {sortTh("RRP", "rrp", "right")}
                 {sortTh("Total pack cost", "packCost", "right")}
@@ -2501,7 +2501,7 @@ export default function Recipes() {
                       return (
                         <>
                           <td className={cn("py-2.5 px-3 text-right tabular-nums whitespace-nowrap", tone(sc.fridge))} title={sc.fridge.title}>
-                            {stock.isLoading ? <span className="text-muted-foreground">…</span> : sc.fridge.text}
+                            {stock.isLoading ? <span className="text-muted-foreground">…</span> : <>{sc.fridge.text}{sc.fridge.place && <span className="ml-1.5 text-[10px] font-medium uppercase tracking-wide text-sky-600">{sc.fridge.place}</span>}</>}
                           </td>
                           <td className={cn("py-2.5 px-3 text-right tabular-nums whitespace-nowrap", tone(sc.shopify))} title={sc.shopify.title}>
                             {stock.isLoading ? <span className="text-muted-foreground">…</span> : sc.shopify.text}

@@ -15,6 +15,13 @@
  *                product's status — the screen decides what to show
  *                (lib/recipe-stock-cells.ts on the planner).
  *
+ *   stockedIn    "freezer" for recipes whose physical stock is Shopify's
+ *   onHand       on-hand count, not the production fridge — fried chicken
+ *                and anything wrapped straight to Shopify (usesShopifyStock).
+ *                onHand is that count, summed over the recipe's listings
+ *                (Graeme, 3 Dec 2026: "we don't keep it in the fridge … give
+ *                us our on-hand quantity"). Fridge recipes get "fridge".
+ *
  * Read only. Shopify is read at most once a minute; if it can't be reached
  * the last good answer is served, or the listings come back without numbers
  * and the screen says so. Objective C.
@@ -23,6 +30,7 @@ import { Router, type IRouter, type Request, type Response } from "express";
 import { sql } from "drizzle-orm";
 import { db } from "@workspace/db";
 import { shopifyGraphQL } from "../services/shopify";
+import { usesShopifyStock } from "@workspace/production-schedule";
 
 const router: IRouter = Router();
 
@@ -63,7 +71,7 @@ async function readVariants(ids: string[]): Promise<{ map: Map<string, VariantNo
       const data = await shopifyGraphQL<{ nodes: Array<VariantNode | null> }>(
         `query($ids: [ID!]!) { nodes(ids: $ids) { ... on ProductVariant {
           id title inventoryPolicy product { title status publishedAt }
-          inventoryItem { tracked inventoryLevels(first: 10) { nodes { quantities(names: ["available"]) { name quantity } } } }
+          inventoryItem { tracked inventoryLevels(first: 10) { nodes { quantities(names: ["available", "on_hand"]) { name quantity } } } }
         } } }`,
         { ids: chunk.map(id => `gid://shopify/ProductVariant/${id}`) },
       );
@@ -80,7 +88,7 @@ async function readVariants(ids: string[]): Promise<{ map: Map<string, VariantNo
 
 router.get("/", async (_req: Request, res: Response) => {
   try {
-    const [fridge, mappings] = await Promise.all([
+    const [fridge, mappings, freezerRecipes] = await Promise.all([
       db.execute<{ recipe_id: number; packs: string }>(sql`
         SELECT DISTINCT ON (se.recipe_id) se.recipe_id, se.quantity AS packs
           FROM stock_entries se
@@ -89,14 +97,17 @@ router.get("/", async (_req: Request, res: Response) => {
       db.execute<{ recipe_id: number; vid: string; ptitle: string | null; vtitle: string | null }>(sql`
         SELECT recipe_id, shopify_variant_id AS vid, shopify_product_title AS ptitle, shopify_variant_title AS vtitle
           FROM recipe_shopify_mappings WHERE shopify_variant_id IS NOT NULL ORDER BY id`),
+      db.execute<{ id: number; category: string | null; push: boolean | null }>(sql`
+        SELECT id, category, shopify_push_on_wrap AS push FROM recipes`),
     ]);
+    const inFreezer = new Set(freezerRecipes.rows.filter(r => usesShopifyStock(r.category, r.push)).map(r => Number(r.id)));
     const ids = [...new Set(mappings.rows.map(m => String(m.vid)))];
     const { map, ok } = await readVariants(ids);
 
-    const byRecipe = new Map<number, { fridgePacks: number | null; listings: ShopifyListingStock[] }>();
+    const byRecipe = new Map<number, { fridgePacks: number | null; stockedIn: "fridge" | "freezer"; onHand: number | null; listings: ShopifyListingStock[] }>();
     const row = (id: number) => {
       let r = byRecipe.get(id);
-      if (!r) { r = { fridgePacks: null, listings: [] }; byRecipe.set(id, r); }
+      if (!r) { r = { fridgePacks: null, stockedIn: inFreezer.has(id) ? "freezer" : "fridge", onHand: null, listings: [] }; byRecipe.set(id, r); }
       return r;
     };
     for (const f of fridge.rows) row(Number(f.recipe_id)).fridgePacks = Math.max(0, Math.round(Number(f.packs) || 0));
@@ -104,7 +115,11 @@ router.get("/", async (_req: Request, res: Response) => {
       const n = map.get(String(m.vid));
       const levels = n?.inventoryItem?.inventoryLevels?.nodes ?? [];
       const available = n ? levels.reduce((s, l) => s + (l.quantities.find(q => q.name === "available")?.quantity ?? 0), 0) : null;
-      row(Number(m.recipe_id)).listings.push({
+      const r = row(Number(m.recipe_id));
+      if (n && r.stockedIn === "freezer") {
+        r.onHand = (r.onHand ?? 0) + levels.reduce((s, l) => s + (l.quantities.find(q => q.name === "on_hand")?.quantity ?? 0), 0);
+      }
+      r.listings.push({
         variantId: String(m.vid),
         productTitle: n?.product?.title ?? m.ptitle ?? "Shopify product",
         variantTitle: n ? (n.title === "Default Title" ? null : n.title) : m.vtitle,

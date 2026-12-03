@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fridgeCell, shopifyCell, type ListingStock } from "./recipe-stock-cells";
+import { fridgeCell, freezerCell, inStockCell, shopifyCell, type ListingStock } from "./recipe-stock-cells";
 
 // Shaped like the live listings read on 25 Nov 2026.
 const L = (o: Partial<ListingStock>): ListingStock => ({
@@ -54,5 +54,21 @@ describe("On Shopify cell (25 Nov 2026)", () => {
   it("flags oversold (negative) and sold out", () => {
     expect(shopifyCell([L({ available: -2 })], true).tone).toBe("warn");
     expect(shopifyCell([L({ available: 0 })], true).tone).toBe("low");
+  });
+});
+
+describe("In freezer cell (3 Dec 2026)", () => {
+  it("a freezer-stocked recipe shows Shopify's on-hand count, not the fridge", () => {
+    expect(inStockCell({ fridgePacks: null, stockedIn: "freezer", onHand: 60 }, true)).toMatchObject({ text: "60", sortValue: 60, place: "freezer", tone: "normal" });
+    expect(inStockCell({ fridgePacks: 7, stockedIn: "freezer", onHand: 0 }, true)).toMatchObject({ text: "0", tone: "low" });
+  });
+  it("a fridge recipe still shows its fridge count", () => {
+    const c = inStockCell({ fridgePacks: 14, stockedIn: "fridge", onHand: null }, true);
+    expect(c).toMatchObject({ text: "14" });
+    expect(c.place).toBeUndefined();
+  });
+  it("says so when Shopify couldn't be read or nothing is linked", () => {
+    expect(freezerCell(null, false).text).toBe("?");
+    expect(freezerCell(null, true).text).toBe("—");
   });
 });

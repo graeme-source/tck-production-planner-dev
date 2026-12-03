@@ -30,6 +30,8 @@ export interface StockCell {
   sortValue: number | null;
   title: string;
   tone: "normal" | "muted" | "low" | "warn";
+  /** Shown beside the number when the stock isn't in the fridge. */
+  place?: "freezer";
 }
 
 const listingName = (l: ListingStock) => (l.variantTitle ? `${l.productTitle} · ${l.variantTitle}` : l.productTitle);
@@ -55,6 +57,34 @@ export function fridgeCell(packs: number | null | undefined): StockCell {
     title: `${packs} two-pack${packs === 1 ? "" : "s"} in the production fridge (latest count)`,
     tone: packs <= 0 ? "low" : "normal",
   };
+}
+
+/**
+ * Freezer-stocked recipes (fried chicken, anything wrapped straight to
+ * Shopify) aren't in the fridge at all: their stock is Shopify's ON-HAND
+ * count — everything physically in the freezer, including packs already
+ * sold but not yet sent. The On Shopify column beside it is what's still
+ * available to sell (Graeme, 3 Dec 2026).
+ */
+export function freezerCell(onHand: number | null | undefined, shopifyRead: boolean): StockCell {
+  if (onHand == null) {
+    return shopifyRead
+      ? { text: "—", sortValue: null, title: "No Shopify listing linked, so there's no freezer count", tone: "muted", place: "freezer" }
+      : { text: "?", sortValue: null, title: "Couldn't reach Shopify just now", tone: "muted", place: "freezer" };
+  }
+  return {
+    text: String(onHand),
+    sortValue: onHand,
+    title: `${onHand} on hand in the freezer (Shopify's on-hand count — includes any already sold but not yet sent)`,
+    tone: onHand < 0 ? "warn" : onHand === 0 ? "low" : "normal",
+    place: "freezer",
+  };
+}
+
+/** The first stock column: the freezer count for freezer-stocked recipes,
+ *  the fridge count for everything else. */
+export function inStockCell(row: { fridgePacks: number | null; stockedIn?: "fridge" | "freezer"; onHand?: number | null } | undefined, shopifyRead: boolean): StockCell {
+  return row?.stockedIn === "freezer" ? freezerCell(row.onHand, shopifyRead) : fridgeCell(row?.fridgePacks);
 }
 
 export function shopifyCell(listings: readonly ListingStock[] | undefined, shopifyRead: boolean): StockCell {
