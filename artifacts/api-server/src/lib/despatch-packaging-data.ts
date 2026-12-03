@@ -37,6 +37,10 @@ const isBoxUse = (v: unknown): v is BoxUse => BOX_USES.includes(v as BoxUse);
 export interface PackagingStockBasis {
   countedQty: number;
   countedOn: string;
+  /** When the count was made (ISO time). */
+  countedAt: string;
+  /** Each delivery booked in since the count, oldest first. */
+  receipts: Array<{ at: string; qty: number }>;
   receivedSince: number;
   usedSince: number;
   ordersSince: number;
@@ -67,6 +71,8 @@ export interface PackagingItemForecast {
   shortBy: number;
   orderBy: string | null;
   urgency: Projection["urgency"];
+  /** The walk, a day at a time (empty when never counted). */
+  projection: Projection["days"];
   /** The card is pulled or ordered already. */
   cardPulled: boolean;
   /** "1 pallet" / "3 boxes" — whole kanban orders that cover the shortfall. */
@@ -201,7 +207,7 @@ export async function loadDespatchPackagingForecast(now: Date = new Date()): Pro
     if (!exp) {
       return {
         ...common, status: "not_counted" as const, stock: null, basis: null,
-        need: needs.reduce((s, d) => s + d.need, 0), inboundDue: 0, runsOutOn: null, shortBy: 0, orderBy: null, urgency: null, suggestedOrder: null,
+        need: needs.reduce((s, d) => s + d.need, 0), inboundDue: 0, runsOutOn: null, shortBy: 0, orderBy: null, urgency: null, projection: [], suggestedOrder: null,
       };
     }
     const countedOn = londonDateString(new Date(exp.basedOn.at));
@@ -233,11 +239,15 @@ export async function loadDespatchPackagingForecast(now: Date = new Date()): Pro
     return {
       ...common, status: p.status, stock: Math.round(stock),
       basis: {
-        countedQty: Math.round(exp.basedOn.qty), countedOn,
+        countedQty: Math.round(exp.basedOn.qty), countedOn, countedAt: new Date(exp.basedOn.at).toISOString(),
+        receipts: (ledger?.receipts ?? [])
+          .filter(r => r.at > exp.basedOn.at && r.at <= now.getTime())
+          .sort((x, y) => x.at - y.at)
+          .map(r => ({ at: new Date(r.at).toISOString(), qty: Math.round(r.qty) })),
         receivedSince: Math.round(exp.receipts), usedSince: Math.round(used.units + exp.usage), ordersSince: used.orders,
       },
       need: Math.round(p.need), inboundDue: Math.round(p.inboundDue), runsOutOn: p.runsOutOn, shortBy: p.shortBy,
-      orderBy: p.orderBy, urgency: p.urgency, suggestedOrder,
+      orderBy: p.orderBy, urgency: p.urgency, projection: p.days.map(d => ({ ...d, need: Math.round(d.need), arriving: Math.round(d.arriving), left: Math.round(d.left) })), suggestedOrder,
     };
   });
 
