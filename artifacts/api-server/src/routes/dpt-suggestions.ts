@@ -1,3 +1,4 @@
+import { takesDailyBatches } from "@workspace/production-schedule";
 import { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
 import { db, dptSettingsTable, recipesTable, appSettingsTable, usersTable } from "@workspace/db";
 import { eq, sql } from "drizzle-orm";
@@ -93,7 +94,8 @@ router.get("/", requireProductionPlanner, async (req, res) => {
 
     const salesByRecipe = computeSalesPacksByRecipe(orders, mappings);
 
-    const dptRows = await db
+    // Calzone line only — mac cheese has its own calculation (3 Dec 2026).
+    const dptRows = (await db
       .select({
         recipeId: dptSettingsTable.recipeId,
         packsSold: dptSettingsTable.packsSold,
@@ -101,9 +103,10 @@ router.get("/", requireProductionPlanner, async (req, res) => {
         name: recipesTable.name,
         isCurrentSpecial: recipesTable.isCurrentSpecial,
         isCoreMenu: recipesTable.isCoreMenu,
+        category: recipesTable.category,
       })
       .from(dptSettingsTable)
-      .innerJoin(recipesTable, eq(dptSettingsTable.recipeId, recipesTable.id));
+      .innerJoin(recipesTable, eq(dptSettingsTable.recipeId, recipesTable.id))).filter(r => takesDailyBatches(r.category));
 
     const excludedSpecials = dptRows.filter(r => r.isCurrentSpecial).map(r => r.name);
     // Core menu only (Graeme, 2026-08-28): non-core lines (retired tests,

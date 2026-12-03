@@ -36,6 +36,17 @@ export function isMainKitchen(category: string | null | undefined): boolean {
   return kitchenLine(category) !== "separate";
 }
 
+/** True for recipes that share the day's batch budget (Total Daily Batches,
+ *  the Default Production Targets split): the calzone line only. Mac cheese
+ *  is planned by its own calculation — actual orders plus a fixed number of
+ *  extra packs — "independently of the calzone production plan calculation"
+ *  (Graeme, 3 Dec 2026), and the separate facility never takes main-kitchen
+ *  batches. Before this rule a mac cheese with packs sold typed against it
+ *  was handed 2 of the day's 110 batches. */
+export function takesDailyBatches(category: string | null | undefined): boolean {
+  return kitchenLine(category) === "calzone";
+}
+
 /** Plan items the main kitchen makes — for station screens and totals that
  *  read API plan items (which carry `recipeCategory`). */
 export function mainKitchenItems<T extends { recipeCategory?: string | null }>(items: readonly T[]): T[] {

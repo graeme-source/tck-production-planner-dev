@@ -3,6 +3,7 @@ import { db, dptSettingsTable, dptIngredientRequirementsTable, recipesTable, app
 import { eq } from "drizzle-orm";
 import { resolveRecipeIngredients, aggregateIngredients } from "../lib/ingredient-resolver";
 import { cookedToRaw } from "@workspace/units";
+import { takesDailyBatches } from "@workspace/production-schedule";
 
 const router: IRouter = Router();
 
@@ -22,11 +23,14 @@ export async function recalculateDptRequirements() {
       packsSold: dptSettingsTable.packsSold,
       isActive: dptSettingsTable.isActive,
       portionsPerBatch: recipesTable.portionsPerBatch,
+      category: recipesTable.category,
     })
     .from(dptSettingsTable)
     .leftJoin(recipesTable, eq(dptSettingsTable.recipeId, recipesTable.id));
 
-  const activeRows = dptRows.filter(r => r.isActive);
+  // Calzone line only: mac cheese has its own calculation and must not take
+  // a share of the day's batches (Graeme, 3 Dec 2026).
+  const activeRows = dptRows.filter(r => r.isActive && takesDailyBatches(r.category));
 
   // Calculate total packs sold across all active recipes so we can
   // distribute totalDailyBatches proportionally — exactly the same

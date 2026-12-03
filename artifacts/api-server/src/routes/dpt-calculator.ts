@@ -1,6 +1,7 @@
 import { Router, type IRouter } from "express";
 import { db, dptSettingsTable, recipesTable, appSettingsTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
+import { takesDailyBatches } from "@workspace/production-schedule";
 
 const router: IRouter = Router();
 
@@ -11,7 +12,7 @@ router.get("/", async (_req, res) => {
     .where(eq(appSettingsTable.key, "total_daily_batches"));
   const totalDailyBatches = totalBatchesSetting ? Number(totalBatchesSetting.value) : 0;
 
-  const rows = await db
+  const allRows = await db
     .select({
       id: dptSettingsTable.id,
       recipeId: dptSettingsTable.recipeId,
@@ -22,11 +23,14 @@ router.get("/", async (_req, res) => {
       tinSize: recipesTable.tinSize,
       maxBatchesPerTin: recipesTable.maxBatchesPerTin,
       sopUrl: recipesTable.sopUrl,
+      category: recipesTable.category,
     })
     .from(dptSettingsTable)
     .leftJoin(recipesTable, eq(dptSettingsTable.recipeId, recipesTable.id))
     .where(eq(dptSettingsTable.isActive, true));
 
+  // Calzone line only — mac cheese is planned by its own calculation.
+  const rows = allRows.filter(r => takesDailyBatches(r.category));
   const totalPacksSold = rows.reduce((sum, r) => sum + (r.packsSold ?? 0), 0);
 
   const rawItems = rows.map(r => {

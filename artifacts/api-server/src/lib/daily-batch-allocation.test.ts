@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FRIED_CHICKEN_CATEGORY } from "@workspace/production-schedule";
+import { FRIED_CHICKEN_CATEGORY, MAC_CHEESE_CATEGORY } from "@workspace/production-schedule";
 import { allocateDailyBatches, largestRemainderRound, orderFloorBatches, type AllocationRecipe } from "./daily-batch-allocation";
 
 const calzone = (p: Partial<AllocationRecipe>): AllocationRecipe => ({
@@ -80,5 +80,21 @@ describe("allocateDailyBatches", () => {
       calzone({ weight: 0 }),
     ], 3);
     expect(a.suggestedBatches[0]).toBe(0);
+  });
+});
+
+// Regression (Graeme, 3 Dec 2026): a mac cheese with packs sold typed against
+// it was taking 2 of the day's 110 batches. Mac cheese has its own
+// calculation, so it never takes a share of the calzone day.
+describe("mac cheese takes none of the day's batches", () => {
+  it("gives the whole day to the calzone line", () => {
+    const out = allocateDailyBatches([
+      { category: "Calzones", weight: 60, ppb: 5, proj: 0, deficitBatches: 0 },
+      { category: "Calzones", weight: 38, ppb: 5, proj: 0, deficitBatches: 0 },
+      { category: MAC_CHEESE_CATEGORY, weight: 2, ppb: 5, proj: -50, deficitBatches: 10 },
+    ], 110);
+    expect(out.suggestedBatches[2]).toBe(0);
+    expect(out.suggestedBatches[0] + out.suggestedBatches[1]).toBe(110);
+    expect(out.totalDeficitBatches).toBe(0);
   });
 });

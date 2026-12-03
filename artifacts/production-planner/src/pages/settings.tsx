@@ -1,3 +1,4 @@
+import { kitchenLine } from "@workspace/production-schedule";
 import { useDptInUseFilter } from "@/components/dpt-in-use-filter";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { RunRateAllowanceSetting } from "@/components/run-rate-allowance-setting";
@@ -1356,7 +1357,8 @@ function DptSettingsSection() {
   }, [recipes, dptSettings]);
 
   const isLoading = dptLoading || recipesLoading || !totalBatchesLoaded;
-  const allRecipes = [...(recipes ?? [])].sort((a: any, b: any) => a.name.localeCompare(b.name));
+  // Calzone line only: mac cheese is planned from its own settings below.
+  const allRecipes = (recipes ?? []).filter((r: any) => kitchenLine(r.category) !== "mac").sort((a: any, b: any) => a.name.localeCompare(b.name));
 
   const totalPacksSold = Object.values(localPacksSold).reduce((s, v) => s + v, 0);
 
@@ -1431,7 +1433,7 @@ function DptSettingsSection() {
             <BarChart2 className="w-4 h-4 text-primary" /> Default Production Targets
           </h2>
           <p className="text-sm text-muted-foreground mt-0.5">
-            Enter packs sold per recipe. The system calculates each recipe's share of total sales and assigns default batch counts to new production plans.
+            Enter packs sold per recipe. The system calculates each recipe's share of total sales and assigns default batch counts to new production plans. Macaroni cheese isn't here: it takes none of these batches and is planned from its own settings below (orders plus extra packs).
           </p>
         </div>
         <div className="flex items-center gap-2">

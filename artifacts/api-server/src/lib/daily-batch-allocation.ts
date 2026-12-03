@@ -27,8 +27,11 @@
  * facility, so it never takes a share of the day's batches or counts towards
  * the day's deficit. Before this it was handed batches for its open orders —
  * 42 of a 100-batch day on 7 Oct 2026.
+ *
+ * Calzone line only (3 Dec 2026): mac cheese has its own calculation (orders
+ * plus fixed extra packs), so it takes no share of the day either.
  */
-import { isMainKitchen } from "@workspace/production-schedule";
+import { takesDailyBatches } from "@workspace/production-schedule";
 import { solveTargetAllocation, largestRemainderRound, minBatchesForOrders, type PlanMarginSettings } from "@workspace/plan-margin";
 
 // Kept as a re-export: older callers and tests import it from here.
@@ -81,7 +84,7 @@ export function orderFloorBatches(
  *  Edit Plan screens, so the two can never disagree). This wrapper adds the
  *  main-kitchen rule and the deficit totals the response reports. */
 export function allocateDailyBatches(recipes: readonly AllocationRecipe[], totalDailyBatches: number): DailyAllocation {
-  const inKitchen = recipes.map(r => isMainKitchen(r.category));
+  const inKitchen = recipes.map(r => takesDailyBatches(r.category));
   const totalDeficitBatches = recipes.reduce((s, r, i) => s + (inKitchen[i] ? r.deficitBatches : 0), 0);
   const remainingCapacity = Math.max(0, totalDailyBatches - totalDeficitBatches);
   const solved = solveTargetAllocation(recipes.map((r, i) => ({
