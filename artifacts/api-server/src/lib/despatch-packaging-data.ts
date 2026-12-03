@@ -18,6 +18,7 @@ import {
   BOX_USES, boxesByDay, cardOrdersToCover, projectStock, unitsUsed, usedSince, weekVolume, windowDays,
   type BoxUse, type CachedOrder, type IcePacks, type PackagingLink, type Projection, type WeekVolume,
 } from "./despatch-packaging-rules";
+import { stockQuantityForReceipt } from "./goods-in-stock";
 import { kanbanPullLevel, supplierOrderWeekdays } from "./kanban-stock-left";
 import { londonDateString, londonMinuteOfDay } from "./london-time";
 import { ensureOrdersFresh } from "./orders-cache";
@@ -112,8 +113,6 @@ async function loadOrders(today: string): Promise<CachedOrder[]> {
   return rows.rows.map(r => ({ tags: r.tags, cancelledAt: r.cancelled_at, totalWeightGrams: Number(r.total_weight) || 0 }));
 }
 
-const isPackUnit = (unit: string) => /^(packs?|bottles?)$/i.test(unit);
-
 export async function loadDespatchPackagingForecast(now: Date = new Date()): Promise<DespatchPackagingForecast> {
   const today = londonDateString(now);
   const linked = await db
@@ -176,7 +175,10 @@ export async function loadDespatchPackagingForecast(now: Date = new Date()): Pro
       .filter(l => l.ingredientId === i.id && !(l.date && l.date < inboundCutoff))
       .map(l => {
         const remaining = Number(l.ordered) - Number(l.received);
-        return { date: l.date ?? null, qty: isPackUnit(l.unit) ? remaining * pack : remaining };
+        // Counted as exactly what receiving it will add to stock (the goods-in
+        // rule), so an order saved in packs, bottles or pallets is never
+        // under-counted — the check used its own narrower rule until 3 Dec 2026.
+        return { date: l.date ?? null, qty: stockQuantityForReceipt(remaining, { unit: l.unit, packWeight: i.packWeight, ingredientUnit: i.unit }).quantity };
       })
       .filter(l => l.qty > 0);
     const onOrder = inbound.reduce((s, l) => s + l.qty, 0);

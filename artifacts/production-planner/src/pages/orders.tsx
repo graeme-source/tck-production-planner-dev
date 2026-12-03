@@ -2,6 +2,7 @@ import { Fragment, useState, useEffect, useCallback, useRef, type ReactNode } fr
 import { clearIngredientMark, OUTSTANDING_KEY } from "@/components/queued-production/api";
 import { QueuedOrdersReminder } from "@/components/queued-production/orders-reminder";
 import { DespatchPackagingBanner } from "@/components/despatch-packaging/banner";
+import { FORECAST_KEY as PACKAGING_FORECAST_KEY } from "@/components/despatch-packaging/api";
 import { WishListToBuy } from "@/components/wish-list/orders-to-buy";
 import { NewerPlanBanner } from "@/components/newer-plan-banner";
 import { orderingPlan, rememberedPlanId, staleOrderingPlan } from "@/lib/newer-plan";
@@ -1585,6 +1586,9 @@ export default function Orders() {
       if (result?.combinedIntoOrderId) toast({ title: `Combined into PO #${result.combinedIntoOrderId}` });
       queryClient.invalidateQueries({ queryKey: ["purchase-orders-for-plan"] });
       queryClient.invalidateQueries({ queryKey: ["order-calculate"] });
+      // What's on order has changed: the big-week packaging check re-reads
+      // straight away, so a warning the order has solved goes (3 Dec 2026).
+      queryClient.invalidateQueries({ queryKey: PACKAGING_FORECAST_KEY });
       // Drop the placed supplier's editable lines + locally-added-kanban
       // tracking so the merge in the calc useEffect doesn't keep showing
       // already-placed lines as still-pending. Other suppliers' state is
@@ -2048,6 +2052,9 @@ export default function Orders() {
     onSuccess: (_data, poId) => {
       queryClient.invalidateQueries({ queryKey: ["purchase-orders-for-plan"] });
       queryClient.invalidateQueries({ queryKey: ["order-calculate"] });
+      // What's on order has changed: the big-week packaging check re-reads
+      // straight away, so a warning the order has solved goes (3 Dec 2026).
+      queryClient.invalidateQueries({ queryKey: PACKAGING_FORECAST_KEY });
       const supplierId = deleteOrderConfirm?.supplierId;
       if (supplierId != null) {
         // Drop the local edit state for the deleted PO's supplier so the

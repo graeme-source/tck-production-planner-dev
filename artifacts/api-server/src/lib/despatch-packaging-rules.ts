@@ -26,8 +26,11 @@ import { addDaysIso } from "./team-efficiency-labour";
 export const WINDOW_DAYS = 7;
 /** The same weekday over this many earlier weeks is "usual". */
 export const USUAL_WEEKS = 8;
-/** This much above usual and the banner calls the week unusually busy. */
-export const BUSY_RATIO = 1.25;
+/** This much above usual and the week is "higher than normal" — the only
+ *  time the Orders page warns (Graeme, 3 Dec 2026: "We don't need to know if
+ *  it's just slightly larger, because our normal Kanban accounts for that …
+ *  any increase of more than, I don't know, 15%"). */
+export const BUSY_RATIO = 1.15;
 
 /** Which outgoing orders use a supply. */
 export type BoxUse = "small" | "large" | "every";
@@ -124,14 +127,18 @@ export interface WeekVolume {
   booked: number;
   /** What the same seven weekdays usually send. */
   usual: number;
-  /** Booked is well above usual. */
+  /** The week is well above usual: what's booked — or the usual number on
+   *  days whose bookings are still coming in — is BUSY_RATIO over the usual
+   *  week. (Bookings alone would hide a surge early in the week, while the
+   *  later days' orders haven't been placed yet.) */
   busy: boolean;
 }
 
 export function weekVolume(days: readonly WindowDay[]): WeekVolume {
   const booked = days.reduce((s, d) => s + total(d.booked), 0);
-  const usual = Math.round(days.reduce((s, d) => s + total(d.usual), 0));
-  return { booked, usual, busy: usual > 0 && booked >= usual * BUSY_RATIO };
+  const usual = days.reduce((s, d) => s + total(d.usual), 0);
+  const expected = days.reduce((s, d) => s + total(d.expected), 0);
+  return { booked, usual: Math.round(usual), busy: usual > 0 && expected >= usual * BUSY_RATIO - 1e-9 };
 }
 
 /** How many of a supply that many boxes use. */
@@ -170,6 +177,12 @@ export type ProjectionStatus =
   | "ok"
   /** It runs low, but the kanban card gets more in before it's gone. */
   | "kanban_covers"
+  /** It runs short for a time, but what is ALREADY on order puts it right
+   *  no later than a new order placed now could arrive — so there is nothing
+   *  more to order (Graeme, 3 Dec 2026: "If we have indeed ordered an extra
+   *  pallet … it should know that, actually, you've already done that. It
+   *  doesn't warn us about something we've already solved"). */
+  | "on_order_covers"
   /** It runs out before the kanban could get more in: order early. */
   | "order_early";
 
@@ -195,8 +208,11 @@ export interface Projection {
  * delivery could come). When the stock goes negative, it asks whether the
  * kanban would have saved it: the card is pulled the day stock reaches its
  * level, ordered on the supplier's next order day, and arrives a lead time
- * later. Only when that is too late — or the card is already pulled and what
- * is on order still isn't enough — is it "order_early".
+ * later. Then it asks whether what is already on order has solved it: stock
+ * is back above zero by the time a new order placed now could arrive, and
+ * stays there. Only when neither is true — the card is too late, and what is
+ * on order isn't enough or comes later than a new order would — is it
+ * "order_early".
  */
 export function projectStock(a: {
   today: string;
@@ -246,10 +262,19 @@ export function projectStock(a: {
     for (let i = 0; i < 21 && !canOrderOnDay(rules, orderDay); i++) orderDay = addDaysIso(orderDay, 1);
     kanbanCovers = deliveredOn(orderDay, a.supplier.leadTimeDays) <= runsOutOn;
   }
+  // Already on order: the last day it is short, and the delivery that ends it.
+  let onOrderCovers = false;
+  const lastShort = days.reduce((last, d, i) => (d.left < 0 ? i : last), -1);
+  if (lastShort < days.length - 1) {
+    const restoredOn = days[lastShort + 1].date;
+    let orderDay = a.today;
+    for (let i = 0; i < 21 && !canOrderOnDay(rules, orderDay); i++) orderDay = addDaysIso(orderDay, 1);
+    onOrderCovers = restoredOn <= deliveredOn(orderDay, a.supplier.leadTimeDays);
+  }
   const by = orderByDate({ ...rules, leadTimeDays: a.supplier.leadTimeDays, daysLeft: runOut });
   return {
     ...base,
-    status: kanbanCovers ? "kanban_covers" : "order_early",
+    status: kanbanCovers ? "kanban_covers" : onOrderCovers ? "on_order_covers" : "order_early",
     runsOutOn,
     shortBy: Math.ceil(-lowest - 1e-9),
     orderBy: by.orderBy,

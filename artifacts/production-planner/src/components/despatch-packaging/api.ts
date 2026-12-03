@@ -15,7 +15,7 @@ export interface PackagingItemForecast {
   supplierName: string | null;
   box: BoxUse;
   iceRule: boolean;
-  status: "ok" | "kanban_covers" | "order_early" | "not_counted";
+  status: "ok" | "kanban_covers" | "on_order_covers" | "order_early" | "not_counted";
   stock: number | null;
   basis: { countedQty: number; countedOn: string; receivedSince: number; usedSince: number; ordersSince: number } | null;
   need: number;
