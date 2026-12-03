@@ -1,13 +1,14 @@
 /**
- * Finish times — the pure half of "what time will each station finish at the
- * standard rate?" (Graeme, 3 Dec 2026; Objective G). The rule itself is
+ * Finish times — the pure half of "what time will each station finish?"
+ * (Graeme, 3 Dec 2026; Objective G). The rule itself is
  * @workspace/production-schedule finish-time.ts; this file shapes the facts
  * the founder's dashboard tiles work from. services/finish-times.ts reads
  * the data.
  *
  * Independent of every KPI score and of shift hours on purpose: Graeme wants
- * one plain reading — "at the standard rate, we're due to finish at 3:15" —
- * to check against the day, before it is shown to the team.
+ * one plain reading — "we're due to finish at 3:15" — to check against the
+ * day, before it is shown to the team. (The line's time runs at today's run
+ * rate; the packing room and prep at their standards.)
  */
 import type { FinishBreak } from "@workspace/production-schedule";
 import type { StandardBreakConfig } from "./run-rate";
@@ -15,12 +16,12 @@ import type { StandardBreakConfig } from "./run-rate";
 // ── Clean-down ──────────────────────────────────────────────────────────────
 
 /** Minutes to clean a station down once its last batch is done, by station
- *  key. Graeme, 3 Dec 2026: 45 minutes on building, an hour on dough
- *  sheeting; prep varies too much to set one. Overridden by app_settings
- *  'finish_time_clean_down_minutes' (JSON, same shape). */
+ *  key. Graeme, 3 Dec 2026: 45 minutes on building; prep varies too much to
+ *  set one. (Dough sheeting had an hour of its own, until he had the whole
+ *  line — sheeting, building, ovens — show building's one time.) Overridden
+ *  by app_settings 'finish_time_clean_down_minutes' (JSON, same shape). */
 export const DEFAULT_CLEAN_DOWN_MINUTES: Readonly<Record<string, number>> = {
   building: 45,
-  dough_sheeting: 60,
 };
 
 export const CLEAN_DOWN_SETTING = "finish_time_clean_down_minutes";

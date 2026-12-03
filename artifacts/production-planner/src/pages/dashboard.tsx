@@ -512,9 +512,9 @@ export default function Dashboard() {
   const { data: prepProgress } = usePrepProgress(prepPlanId);
 
 
-  // "Est. finish" on the tiles that have one — what time each station
-  // finishes at the standard rate (Graeme, 3 Dec 2026: "a little estimated
-  // finish time on the actual relevant dashboard items, not a new panel").
+  // "Est. finish" on the tiles that have one (Graeme, 3 Dec 2026: "a little
+  // estimated finish time on the actual relevant dashboard items, not a new
+  // panel"). Sheeting, building and the ovens share the line's one time.
   // Founder only while he checks the numbers: null for everyone else.
   const finish = useTileFinishTimes({
     todayPlanId,
@@ -646,6 +646,7 @@ export default function Dashboard() {
     ovens: (
       <StatCard
         kpi={coreStatus.ovens}
+        finish={finish.ovens}
         title="Ovens"
         value={batchesLoading ? "…" : formatProgressValue(totalBatches?.ovensDone ?? 0, (totalBatches?.calzoneBatches ?? 0) + (totalBatches?.macPacks ?? 0))}
         icon={Flame}

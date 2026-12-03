@@ -1,7 +1,7 @@
 /**
  * GET /api/finish-times/today?planId= — the facts behind the "Est. finish"
  * line on the dashboard's Core Production tiles: what time each station
- * finishes at the standard rate (Graeme, 3 Dec 2026; Objective G).
+ * finishes (Graeme, 3 Dec 2026; Objective G).
  *
  * FOUNDER ONLY for now — "show these numbers only to me to start with … so I
  * can assess them and get them accurate before we publish them to the rest

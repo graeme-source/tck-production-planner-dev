@@ -12,14 +12,14 @@ const std: StandardBreakConfig = {
 };
 
 describe("cleanDownMinutes", () => {
-  it("starts from Graeme's figures: 45 on building, an hour on dough sheeting", () => {
-    expect(cleanDownMinutes(null)).toEqual({ building: 45, dough_sheeting: 60 });
+  it("starts from Graeme's figure: 45 on building, which the whole line's time uses", () => {
+    expect(cleanDownMinutes(null)).toEqual({ building: 45 });
   });
   it("takes saved values over the defaults and ignores nonsense", () => {
-    expect(cleanDownMinutes('{"building":30,"packing":20,"dough_sheeting":-5,"prep":"lots"}'))
-      .toEqual({ building: 30, dough_sheeting: 60, packing: 20 });
-    expect(cleanDownMinutes("not json")).toEqual({ building: 45, dough_sheeting: 60 });
-    expect(cleanDownMinutes("[1,2]")).toEqual({ building: 45, dough_sheeting: 60 });
+    expect(cleanDownMinutes('{"building":30,"packing":20,"wrapping":-5,"prep":"lots"}'))
+      .toEqual({ building: 30, packing: 20 });
+    expect(cleanDownMinutes("not json")).toEqual({ building: 45 });
+    expect(cleanDownMinutes("[1,2]")).toEqual({ building: 45 });
   });
 });
 

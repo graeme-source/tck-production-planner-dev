@@ -1,13 +1,19 @@
 // ── Finish times: the "Est. finish" on the dashboard's tiles ───────────────
 //
-// "It basically just tells us what time we will finish if we go at the
-// standard rate" (Graeme, 3 Dec 2026; Objective G). One time per station,
+// What time each station is due to finish (Graeme, 3 Dec 2026; Objective G),
 // shown small on its own Core Production tile — "I just need a little
 // estimated finish time on the actual relevant dashboard items, not a new
 // panel" — with the working kept to the tile's tooltip:
 //
-//   left ÷ the standard rate, from now, plus the breaks still to come,
+//   left ÷ the rate, from now, plus the breaks still to come,
 //   plus the clean-down where the station has one
+//
+// The production line is ONE time, shown on Sheeting, Building and Ovens
+// alike — "they pretty much will finish at the same time. We'll just do
+// building as the measurement" — and it runs at TODAY's run rate, not the
+// standard: "do it based on whatever the run rate is today, and then apply
+// that run rate to the rest of the batches". The standard only stands in
+// until today's rate can be measured.
 //
 // Nothing here looks at shift hours or any KPI score. The rule is
 // @workspace/production-schedule finish-time.ts; the facts come from
@@ -31,7 +37,6 @@ export interface FinishTimesFacts {
     standardPerHour: number;
     todayPerHour: number | null;
     building: StationCount;
-    doughSheeting: StationCount;
     breaksAhead: FinishBreak[];
   } | null;
   room: {
@@ -62,10 +67,10 @@ export interface TileFinish {
   detail: string;
 }
 
-export type FinishTileKey = "prep" | "packing" | "wrapping" | "dough_sheeting" | "building";
+export type FinishTileKey = "prep" | "packing" | "wrapping" | "dough_sheeting" | "building" | "ovens";
 
 export const NO_TILE_FINISHES: Record<FinishTileKey, TileFinish | null> = {
-  prep: null, packing: null, wrapping: null, dough_sheeting: null, building: null,
+  prep: null, packing: null, wrapping: null, dough_sheeting: null, building: null, ovens: null,
 };
 
 const rate = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
@@ -77,6 +82,7 @@ const withBreaks = (labels: string[]) => (labels.length ? `, ${labels.join(" and
 function stationFinish(
   count: StationCount, unit: string, perHour: number | null | undefined,
   clockMinutes: number, breaks: readonly FinishBreak[], cleanDown: number | undefined,
+  rateNote = "",
 ): TileFinish | null {
   if (!(count.total > 0) || !(count.left > 0)) return null;
   const work = minutesAtRate(count.left, perHour);
@@ -84,7 +90,7 @@ function stationFinish(
   const f = finishFrom({ clockMinutes, workMinutes: work, breaks });
   if (!f) return null;
   const clean = cleanDown != null && cleanDown > 0 ? cleanDown : 0;
-  const detail = `${count.left} ${unit} left at ${rate(perHour!)} an hour: done ${formatClock(f.finishMinutes)}`
+  const detail = `${count.left} ${unit} left at ${rate(perHour!)} an hour${rateNote}: done ${formatClock(f.finishMinutes)}`
     + withBreaks(f.breaksAdded.map(b => b.label))
     + (clean ? `, cleaned down ${formatClock(f.finishMinutes + clean)} (${clean} min)` : "");
   return tile(f.finishMinutes + clean, detail);
@@ -95,6 +101,27 @@ export interface RoomCounts {
   packsTotal: number | null;
   ordersPacked: number | null;
   ordersTotal: number | null;
+}
+
+// ── The production line ─────────────────────────────────────────────────────
+
+type Line = NonNullable<FinishTimesFacts["line"]>;
+
+/** The rate the rest of the line's day is timed at: today's run rate once it
+ *  can be measured, the standard until then. */
+function lineRate(l: Line): { perHour: number; note: string } {
+  return l.todayPerHour != null && l.todayPerHour > 0
+    ? { perHour: l.todayPerHour, note: " (today's run rate)" }
+    : { perHour: l.standardPerHour, note: " (the standard, until today's run rate is in)" };
+}
+
+/** The line's one finish time: the batches still to build at today's run
+ *  rate, the breaks it hasn't taken, then building's clean-down. */
+function lineFinish(facts: FinishTimesFacts): TileFinish | null {
+  const l = facts.line;
+  if (!l) return null;
+  const r = lineRate(l);
+  return stationFinish(l.building, "batches", r.perHour, l.clockMinutes, l.breaksAhead, facts.cleanDownMinutes.building, r.note);
 }
 
 const countOf = (done: number | null, total: number | null): StationCount | null =>
@@ -161,10 +188,8 @@ export function tileFinishTimes(
 ): Record<FinishTileKey, TileFinish | null> {
   const out = { ...NO_TILE_FINISHES };
   const l = facts.line;
-  if (l) {
-    out.building = stationFinish(l.building, "batches", l.standardPerHour, l.clockMinutes, l.breaksAhead, facts.cleanDownMinutes.building);
-    out.dough_sheeting = stationFinish(l.doughSheeting, "batches", l.standardPerHour, l.clockMinutes, l.breaksAhead, facts.cleanDownMinutes.dough_sheeting);
-  }
+  // Sheeting, building and the ovens finish together: building's time on all three.
+  out.building = out.dough_sheeting = out.ovens = lineFinish(facts);
   const r = facts.room;
   if (r) {
     // The room has no signal like the line's: a break whose time hasn't come is still to come.
@@ -176,7 +201,7 @@ export function tileFinishTimes(
       const wrap = stationFinish(packs, "packs", r.wrappingPerHour, facts.nowMinutes, breaks, facts.cleanDownMinutes.wrapping);
       // Wrapping can't finish before the line has built its last batch.
       const lastBuilt = l && l.building.left > 0
-        ? finishFrom({ clockMinutes: l.clockMinutes, workMinutes: minutesAtRate(l.building.left, l.standardPerHour) ?? NaN, breaks: l.breaksAhead })
+        ? finishFrom({ clockMinutes: l.clockMinutes, workMinutes: minutesAtRate(l.building.left, lineRate(l).perHour) ?? NaN, breaks: l.breaksAhead })
         : null;
       out.wrapping = wrap && lastBuilt && lastBuilt.finishMinutes > wrap.minutes
         ? tile(lastBuilt.finishMinutes, `${wrap.detail} — but the line's last batch isn't built until ${formatClock(lastBuilt.finishMinutes)}`)

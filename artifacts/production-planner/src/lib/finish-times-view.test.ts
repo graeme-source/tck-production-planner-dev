@@ -13,7 +13,6 @@ const facts = (over: Partial<FinishTimesFacts> = {}): FinishTimesFacts => ({
   line: {
     planId: 1, started: true, clockMinutes: 11 * 60, standardPerHour: 20, todayPerHour: 18,
     building: { done: 50, total: 110, left: 60 },
-    doughSheeting: { done: 90, total: 110, left: 20 },
     breaksAhead: [lunch],
   },
   room: { wrappingPerHour: 115, packingPerHour: 55, todayWrappingPerHour: 100, todayPackingPerHour: null },
@@ -37,32 +36,55 @@ const work = (over: Partial<PrepWork> = {}): PrepWork => ({
 });
 
 describe("the production line's tiles", () => {
-  it("building: 60 batches at 20 an hour from 11:00, lunch still to come, then 45 minutes to clean down", () => {
-    const t = tileFinishTimes(facts(), none, null);
-    // 14:00 + 42 for lunch = 14:42, cleaned down 15:27.
-    expect(t.building!.time).toBe("15:27");
-    expect(t.building!.detail).toBe("60 batches left at 20 an hour: done 14:42, lunch still to come, cleaned down 15:27 (45 min)");
+  it("building: 60 batches at TODAY's run rate from 11:00, lunch still to come, then 45 minutes to clean down", () => {
+    // Regression (3 Dec 2026): the time used the standard 20 an hour while the
+    // line was running at 22.7 — "do it based on whatever the run rate is today".
+    const f = facts();
+    const t = tileFinishTimes({ ...f, line: { ...f.line!, todayPerHour: 24 } }, none, null);
+    // 60 ÷ 24 = 2h30: 13:30 + 42 for lunch = 14:12, cleaned down 14:57.
+    expect(t.building!.time).toBe("14:57");
+    expect(t.building!.detail).toBe("60 batches left at 24 an hour (today's run rate): done 14:12, lunch still to come, cleaned down 14:57 (45 min)");
   });
 
-  it("dough sheeting: its own batches left and its hour of clean-down", () => {
-    // 20 left is 12:00, before lunch; cleaned down 13:00.
-    expect(tileFinishTimes(facts(), none, null).dough_sheeting!.time).toBe("13:00");
+  it("a slower day finishes later than the standard would say", () => {
+    // 60 ÷ 18 = 3h20: 14:20 + 42 = 15:02, cleaned down 15:47.
+    expect(tileFinishTimes(facts(), none, null).building!.time).toBe("15:47");
+  });
+
+  it("sheeting and the ovens show building's time — the line finishes together", () => {
+    // Regression (3 Dec 2026): sheeting said 15:38 and building 15:17, and the ovens had none.
+    const t = tileFinishTimes(facts(), none, null);
+    expect(t.dough_sheeting).toEqual(t.building);
+    expect(t.ovens).toEqual(t.building);
+  });
+
+  it("uses the standard until today's run rate can be measured", () => {
+    const f = facts();
+    const t = tileFinishTimes({ ...f, line: { ...f.line!, todayPerHour: null } }, none, null);
+    // 60 ÷ 20 = 3h: 14:00 + 42 = 14:42, cleaned down 15:27.
+    expect(t.building!.time).toBe("15:27");
+    expect(t.building!.detail).toContain("at 20 an hour (the standard, until today's run rate is in)");
   });
 
   it("drops lunch once the line has taken it, and carries on from the end of a break being taken", () => {
     const f = facts();
-    const after = tileFinishTimes({ ...f, nowMinutes: 13 * 60, line: { ...f.line!, clockMinutes: 13 * 60, breaksAhead: [] } }, none, null);
+    const line = { ...f.line!, todayPerHour: 20 };
+    const after = tileFinishTimes({ ...f, nowMinutes: 13 * 60, line: { ...line, clockMinutes: 13 * 60, breaksAhead: [] } }, none, null);
     expect(after.building!.time).toBe("16:45");
-    const onBreak = tileFinishTimes({ ...f, line: { ...f.line!, clockMinutes: 11 * 60 + 20, breaksAhead: [] } }, none, null);
+    const onBreak = tileFinishTimes({ ...f, line: { ...line, clockMinutes: 11 * 60 + 20, breaksAhead: [] } }, none, null);
     expect(onBreak.building!.time).toBe("15:05");
   });
 
-  it("shows no time once a station is finished, or with no plan on the line", () => {
+  it("shows no time once building is finished, or with no plan on the line", () => {
     const f = facts();
-    expect(tileFinishTimes({ ...f, line: { ...f.line!, building: { done: 110, total: 110, left: 0 } } }, none, null).building).toBeNull();
+    const done = tileFinishTimes({ ...f, line: { ...f.line!, building: { done: 110, total: 110, left: 0 } } }, none, null);
+    expect(done.building).toBeNull();
+    expect(done.dough_sheeting).toBeNull();
+    expect(done.ovens).toBeNull();
     const noPlan = tileFinishTimes(facts({ line: null }), none, null);
     expect(noPlan.building).toBeNull();
     expect(noPlan.dough_sheeting).toBeNull();
+    expect(noPlan.ovens).toBeNull();
   });
 });
 
@@ -74,9 +96,9 @@ describe("the packing room's tiles", () => {
   });
 
   it("wrapping: packs left at 115 an hour — but never before the line's last batch is built", () => {
-    // 230 packs is 2 hours: 13:42 with lunch. The line builds until 14:42.
+    // 230 packs is 2 hours: 13:42 with lunch. The line, at today's 18 an hour, builds until 15:02.
     const t = tileFinishTimes(facts(), counts, null);
-    expect(t.wrapping!.time).toBe("14:42");
+    expect(t.wrapping!.time).toBe("15:02");
     // With the line finished, wrapping's own time stands.
     const f = facts();
     const lineDone = tileFinishTimes({ ...f, line: { ...f.line!, building: { done: 110, total: 110, left: 0 } } }, counts, null);

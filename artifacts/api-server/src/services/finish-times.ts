@@ -1,7 +1,6 @@
 /**
  * Finish times — the database half (Graeme, 3 Dec 2026; Objective G). Reads
- * the facts the founder's dashboard tiles turn into "at the standard rate
- * we finish at 15:15": what's left on the building line, the breaks not yet
+ * the facts the founder's dashboard tiles turn into "we finish at 15:15": what's left on the building line, the breaks not yet
  * taken, the standard rates and today's own pace, the clean-down allowances,
  * and the prep standards. Rules: lib/finish-times.ts and
  * @workspace/production-schedule finish-time.ts.
@@ -14,8 +13,8 @@
  * Each part is read on its own: Planday or Shopify being down loses that
  * part (named in `problems`), not every tile's time. Read only.
  */
-import { db, appSettingsTable, batchCompletionsTable } from "@workspace/db";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { db, appSettingsTable } from "@workspace/db";
+import { inArray } from "drizzle-orm";
 import { BUILDING_TARGET_BATCHES_PER_HOUR, type FinishBreak } from "@workspace/production-schedule";
 import { buildLiveSchedule } from "../lib/live-schedule";
 import { getStandardBreakConfig } from "../lib/batches-per-hour";
@@ -38,10 +37,10 @@ export interface LineFacts {
   clockMinutes: number;
   /** The standard: batches an hour, both tables together. */
   standardPerHour: number;
-  /** Today's team run rate so far; null until it can be measured. */
+  /** Today's team run rate so far — what the rest of the line's day is timed
+   *  at; null until it can be measured (the standard stands in). */
   todayPerHour: number | null;
   building: StationCount;
-  doughSheeting: StationCount;
   /** Breaks the line hasn't taken yet, at their standard cost. */
   breaksAhead: FinishBreak[];
 }
@@ -82,15 +81,6 @@ export interface FinishTimesFacts {
 async function lineFacts(planId: number, now: Date, std: Awaited<ReturnType<typeof getStandardBreakConfig>>): Promise<LineFacts | null> {
   const live = await buildLiveSchedule(planId, now);
   if (!live || !live.isToday) return null;
-  const itemIds = live.recipes.map(r => r.planItemId);
-  const sheeted = itemIds.length
-    ? await db
-        .select({ planItemId: batchCompletionsTable.planItemId, n: sql<number>`count(*)::int` })
-        .from(batchCompletionsTable)
-        .where(and(inArray(batchCompletionsTable.planItemId, itemIds), eq(batchCompletionsTable.stationType, "dough_sheeting")))
-        .groupBy(batchCompletionsTable.planItemId)
-    : [];
-  const sheetedById = new Map(sheeted.map(r => [r.planItemId, Number(r.n) || 0]));
   const todayPerHour = await teamRunRateForPlan(planId, { now })
     .then(d => d.result.batchesPerHour)
     .catch(() => null);
@@ -103,7 +93,6 @@ async function lineFacts(planId: number, now: Date, std: Awaited<ReturnType<type
     // A recipe the builders have moved on from has nothing left, however
     // many batches it was short — the live schedule's own rule.
     building: stationCount(live.recipes.map(r => ({ target: r.batches, done: r.batches - r.remaining }))),
-    doughSheeting: stationCount(live.recipes.map(r => ({ target: r.batches, done: sheetedById.get(r.planItemId) ?? 0 }))),
     breaksAhead: lineBreaksAhead(live.breaksNotTaken, std),
   };
 }

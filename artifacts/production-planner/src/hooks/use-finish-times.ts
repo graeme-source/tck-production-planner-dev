@@ -9,8 +9,9 @@ const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 
 /**
  * The "Est. finish" time for each Core Production tile that has one
- * (Graeme, 3 Dec 2026; Objective G): prep, packing, wrapping, sheeting and
- * building, each at its standard rate. Sums: lib/finish-times-view.ts.
+ * (Graeme, 3 Dec 2026; Objective G): prep, packing and wrapping at their
+ * standard rates; sheeting, building and the ovens on one time, the line's,
+ * at today's run rate. Sums: lib/finish-times-view.ts.
  *
  * FOUNDER ONLY for now — "show these numbers only to me to start with … so I
  * can assess them and get them accurate before we publish them to the rest
