@@ -16,6 +16,7 @@
  */
 import { useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { FriedChickenCoverReport } from "./cover-report";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import {
   Drumstick, Loader2, Minus, Plus, AlertTriangle, RotateCcw, Check, Droplets,
@@ -251,6 +252,8 @@ export function AddFriedChickenDialog({
         </DialogHeader>
 
         <div className="space-y-4">
+          <FriedChickenCoverReport rawKg={debouncedKg} enabled={open} />
+
           {/* The one number that drives everything else. */}
           <div className="rounded-2xl border-2 border-border bg-secondary/20 p-4 flex items-end gap-4 flex-wrap">
             <div>

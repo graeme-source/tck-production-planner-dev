@@ -22,7 +22,8 @@
  * routes/production-plans.ts.
  */
 import { Router, type IRouter, type Request, type Response } from "express";
-import { getVariantOnHandQuantities } from "../services/shopify";
+import { getVariantOnHandQuantities, getVariantOnHand } from "../services/shopify";
+import { coverReport } from "../lib/fried-chicken-cover";
 import { freezerSetFromShopify } from "../lib/despatch-stock-place";
 import { adjustRecipeFreezerStock } from "../lib/fridge-stock";
 import {
@@ -213,6 +214,44 @@ router.get("/suggestion", async (req: Request, res: Response) => {
   } catch (err) {
     console.error("[fried-chicken] suggestion failed:", err);
     res.status(500).json({ error: "Couldn't work out a suggestion" });
+  }
+});
+
+// GET /fried-chicken/cover?rawKg=75 — the Monday question: how many weeks of
+// sales is in the freezer now, and how many after a run of this size
+// (lib/fried-chicken-cover.ts). Stock is Shopify's ON-HAND count — what is
+// physically in the freezer — the same figure the Recipes table shows.
+router.get("/cover", async (req: Request, res: Response) => {
+  try {
+    const defaultKg = Number(await setting("fried_chicken_default_raw_kg", "75")) || 75;
+    const rawKg = Number(req.query.rawKg) > 0 ? Number(req.query.rawKg) : defaultKg;
+    const windowDays = Number(await setting("fried_chicken_sales_window_days", "30")) || 30;
+    const minWeeks = Number(await setting("fried_chicken_min_cover_weeks", "3")) || 3;
+
+    const variants = await loadVariants();
+    const linked = variants.filter(v => v.variantId);
+    let stockSource: "on_hand" | "available" = "available";
+    if (linked.length > 0) {
+      const onHand = await getVariantOnHand(linked.map(v => v.variantId!));
+      if (linked.some(v => v.variantId! in onHand.map)) {
+        stockSource = "on_hand";
+        for (const v of linked) v.stockPacks = onHand.map[v.variantId!] ?? v.stockPacks;
+      }
+    }
+    const alloc = allocateFriedChickenPacks(
+      variants.map(v => ({ key: String(v.recipeId), dptShare: v.dptShare, kgPerPack: v.kgPerPack, stockPacks: v.stockPacks })),
+      rawKg,
+    );
+    const packsOf = new Map(alloc.variants.map(a => [a.key, a.packs]));
+    const report = coverReport(
+      variants.map(v => ({ recipeId: v.recipeId, name: v.name, stockPacks: v.stockPacks, soldInWindow: v.soldLast30, runPacks: packsOf.get(String(v.recipeId)) ?? 0 })),
+      windowDays,
+      minWeeks,
+    );
+    res.json({ rawKg, defaultKg, windowDays, stockSource, totalRunPacks: alloc.totalPacks, unmapped: variants.filter(v => !v.variantId).map(v => v.name), ...report });
+  } catch (err) {
+    console.error("[fried-chicken] cover failed:", err);
+    res.status(500).json({ error: "Couldn't work out the fried chicken cover" });
   }
 });
 

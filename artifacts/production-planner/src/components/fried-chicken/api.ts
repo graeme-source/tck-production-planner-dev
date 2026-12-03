@@ -45,6 +45,40 @@ export function useFriedChickenSuggestion(rawKg: number | null, enabled: boolean
   });
 }
 
+/** Weeks of sales in the freezer now, and after a run (server:
+ *  lib/fried-chicken-cover.ts). */
+export interface CoverVariant {
+  recipeId: number;
+  name: string;
+  stockPacks: number;
+  weeklySales: number;
+  weeksNow: number | null;
+  runPacks: number;
+  stockAfterRun: number;
+  weeksAfterRun: number | null;
+}
+export interface FriedChickenCover {
+  rawKg: number;
+  windowDays: number;
+  stockSource: "on_hand" | "available";
+  totalRunPacks: number;
+  unmapped: string[];
+  variants: CoverVariant[];
+  shortestNow: { name: string; weeks: number } | null;
+  shortestAfterRun: { name: string; weeks: number } | null;
+  verdict: "can_skip" | "make" | "no_sales";
+  minWeeks: number;
+}
+
+export function useFriedChickenCover(rawKg: number | null, enabled: boolean) {
+  return useQuery<FriedChickenCover>({
+    queryKey: ["fried-chicken", "cover", rawKg],
+    queryFn: () => friedChickenFetch<FriedChickenCover>(rawKg && rawKg > 0 ? `/cover?rawKg=${encodeURIComponent(rawKg)}` : "/cover"),
+    enabled,
+    staleTime: 60_000,
+  });
+}
+
 /** One line on the sheet. `children` is present on a mix that is made in bulk
  *  (the Marinade Spice Mix) — the total is what you need, the breakdown is
  *  what you need only when you're making more of it. */
