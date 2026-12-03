@@ -12,12 +12,37 @@
  * Consider ordering extra of these items, and then just list the items").
  * It only speaks up in a week 15% or more over usual — a slightly bigger
  * week is what the kanban's own safety stock is for — and never names an
- * item whose extra is already on order.
+ * item whose extra is already on order. The sums behind a name are one tap
+ * away ("Why?"), hidden until asked for (lib/packaging-why.ts).
  */
 import { useState } from "react";
+import { format, parseISO } from "date-fns";
 import { PackageSearch, Settings2, TriangleAlert } from "lucide-react";
-import { usePackagingForecast } from "./api";
+import { packagingWhy } from "@/lib/packaging-why";
+import { usePackagingForecast, type PackagingItemForecast } from "./api";
 import { PackagingSetupDialog } from "./setup-dialog";
+
+const day = (iso: string) => format(parseISO(iso), "EEE d MMM");
+
+/** One listed item: its name, and the sums it was listed on when asked. */
+function EarlyItem({ item }: { item: PackagingItemForecast }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <li>
+      <b>{item.name}</b>
+      {item.onOrder > 0 && <span className="text-muted-foreground"> (some is on order, but not enough or not soon enough)</span>}
+      <button type="button" onClick={() => setOpen(o => !o)} aria-expanded={open}
+        className="ml-2 min-h-[44px] sm:min-h-0 px-1 text-sm underline underline-offset-2 text-muted-foreground hover:text-foreground">
+        {open ? "Hide" : "Why?"}
+      </button>
+      {open && (
+        <div className="text-sm text-muted-foreground space-y-0.5 pb-1">
+          {packagingWhy(item, day).map(line => <p key={line}>{line}</p>)}
+        </div>
+      )}
+    </li>
+  );
+}
 
 export function DespatchPackagingBanner({ canManage }: { canManage: boolean }) {
   const { data, error } = usePackagingForecast(canManage);
@@ -68,12 +93,7 @@ export function DespatchPackagingBanner({ canManage }: { canManage: boolean }) {
             Orders are higher than normal. Consider ordering extra of {early.length === 1 ? "this" : "these"}:
           </p>
           <ul className="list-disc pl-9 space-y-1 text-base">
-            {early.map(i => (
-              <li key={i.ingredientId}>
-                <b>{i.name}</b>
-                {i.onOrder > 0 && <span className="text-muted-foreground"> (some is on order, but not enough or not soon enough)</span>}
-              </li>
-            ))}
+            {early.map(i => <EarlyItem key={i.ingredientId} item={i} />)}
           </ul>
         </div>
       )}
