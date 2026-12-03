@@ -53,6 +53,9 @@ export interface CachedOrder {
   tags: string | null;
   cancelledAt: string | null;
   totalWeightGrams: number;
+  /** When it was packed: its first Shopify fulfilment, epoch ms. Null or
+   *  absent = not packed yet (or packed before the mirror kept the time). */
+  packedAt?: number | null;
 }
 
 /**
@@ -149,18 +152,46 @@ export function unitsUsed(link: PackagingLink, boxes: BoxCount, ice: IcePacks | 
   return (small + large) * link.perOrder;
 }
 
-/** Used since the last count: every despatch day after the count's day, up
- *  to yesterday (today's is in the window). */
-export function usedSince(countDay: string, today: string, byDay: ReadonlyMap<string, BoxCount>, link: PackagingLink, ice: IcePacks | null): { units: number; orders: number } {
-  let units = 0;
-  let orders = 0;
-  for (let d = addDaysIso(countDay, 1); d < today; d = addDaysIso(d, 1)) {
-    const b = byDay.get(d);
-    if (!b) continue;
-    units += unitsUsed(link, b, ice);
-    orders += (link.box === "large" ? 0 : b.small) + (link.box === "small" ? 0 : b.large);
+/**
+ * What has left the shelf since the count, and what today still has to pack.
+ *
+ * A box leaves the shelf when its order is packed, so an order with a packing
+ * time is "used since the count" exactly when it was packed after the count —
+ * whatever day that was. A count made this afternoon, after today's packing,
+ * already has today's boxes out of it; only the orders still to pack are
+ * today's need. (Graeme, 3 Dec 2026: "540 boxes in stock as of now, after
+ * today's despatch" — the old rule went by whole days and took all of today's
+ * orders off a second time.)
+ *
+ * An order with no packing time: today's is still to pack; an earlier day's
+ * is taken as boxed on its despatch day, so it counts when that day is after
+ * the count's day.
+ */
+export function boxesSinceCount(
+  orders: readonly CachedOrder[],
+  thresholdGrams: number,
+  count: { at: number; day: string },
+  today: string,
+): { used: BoxCount; toPackToday: BoxCount } {
+  const used: BoxCount = { small: 0, large: 0 };
+  const toPackToday: BoxCount = { small: 0, large: 0 };
+  for (const o of orders) {
+    const b = boxedOrder(o, thresholdGrams);
+    if (!b || b.day > today) continue;
+    if (o.packedAt != null) {
+      if (o.packedAt > count.at) used[b.box] += 1;
+    } else if (b.day === today) {
+      toPackToday[b.box] += 1;
+    } else if (b.day > count.day) {
+      used[b.box] += 1;
+    }
   }
-  return { units, orders };
+  return { used, toPackToday };
+}
+
+/** How many orders in that many boxes use the supply. */
+export function ordersUsing(link: PackagingLink, boxes: BoxCount): number {
+  return (link.box === "large" ? 0 : boxes.small) + (link.box === "small" ? 0 : boxes.large);
 }
 
 export interface SupplierRules {

@@ -15,7 +15,7 @@ import {
 import { formatCount, kanbanOrderPacks, packNoun, unitWord } from "@workspace/units";
 import { computeIcePacksToday } from "../routes/ice-packs";
 import {
-  BOX_USES, boxesByDay, cardOrdersToCover, projectStock, unitsUsed, usedSince, weekVolume, windowDays,
+  BOX_USES, boxesByDay, boxesSinceCount, cardOrdersToCover, ordersUsing, projectStock, unitsUsed, weekVolume, windowDays,
   type BoxUse, type CachedOrder, type IcePacks, type PackagingLink, type Projection, type WeekVolume,
 } from "./despatch-packaging-rules";
 import { stockQuantityForReceipt } from "./goods-in-stock";
@@ -115,13 +115,20 @@ async function loadThresholdGrams(): Promise<number> {
 async function loadOrders(today: string): Promise<CachedOrder[]> {
   // Created well before the earliest despatch day we count (pre-orders).
   const createdFrom = addDaysIso(today, -(HISTORY_DAYS + 90));
-  const rows = await db.execute<{ tags: string | null; cancelled_at: string | null; total_weight: number | null }>(sql`
+  // packed_ms: the first fulfilment that wasn't cancelled — when it was boxed.
+  const rows = await db.execute<{ tags: string | null; cancelled_at: string | null; total_weight: number | null; packed_ms: number | null }>(sql`
     SELECT payload->>'tags' AS tags, payload->>'cancelled_at' AS cancelled_at,
-           (payload->>'total_weight')::float8 AS total_weight
+           (payload->>'total_weight')::float8 AS total_weight,
+           (SELECT (extract(epoch FROM min((f->>'created_at')::timestamptz)) * 1000)::float8
+              FROM jsonb_array_elements(CASE WHEN jsonb_typeof(payload->'fulfillments') = 'array' THEN payload->'fulfillments' ELSE '[]'::jsonb END) f
+             WHERE COALESCE(f->>'status', '') <> 'cancelled' AND f->>'created_at' IS NOT NULL) AS packed_ms
       FROM shopify_orders_cache
      WHERE created_at >= ${createdFrom}::date
   `);
-  return rows.rows.map(r => ({ tags: r.tags, cancelledAt: r.cancelled_at, totalWeightGrams: Number(r.total_weight) || 0 }));
+  return rows.rows.map(r => {
+    const packed = r.packed_ms == null ? NaN : Number(r.packed_ms);
+    return { tags: r.tags, cancelledAt: r.cancelled_at, totalWeightGrams: Number(r.total_weight) || 0, packedAt: Number.isFinite(packed) ? packed : null };
+  });
 }
 
 export async function loadDespatchPackagingForecast(now: Date = new Date()): Promise<DespatchPackagingForecast> {
@@ -211,10 +218,14 @@ export async function loadDespatchPackagingForecast(now: Date = new Date()): Pro
       };
     }
     const countedOn = londonDateString(new Date(exp.basedOn.at));
-    const used = usedSince(countedOn, today, byDay, link, icePacks);
+    const since = boxesSinceCount(orders, thresholdGrams, { at: exp.basedOn.at, day: countedOn }, today);
+    const used = { units: unitsUsed(link, since.used, icePacks), orders: ordersUsing(link, since.used) };
     const stock = Math.max(0, exp.expected - used.units);
+    // Today's need is what is still to pack: the boxes already packed today
+    // are out of the stock figure above.
+    const toPack = needs.map((d, n) => (n === 0 ? { date: d.date, need: unitsUsed(link, since.toPackToday, icePacks) } : d));
     const p = projectStock({
-      today, days: needs, stock, inbound,
+      today, days: toPack, stock, inbound,
       kanbanLevel: common.kanbanLevel,
       cardWaiting: i.kanbanEnabled && !cardPulled,
       supplier: {
