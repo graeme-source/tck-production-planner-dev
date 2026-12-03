@@ -157,7 +157,8 @@ describe("the tools: read-only, compact, totals only", () => {
   it("get_packaging_check: stock, what's on order and the week's need, per supply", async () => {
     const item = (over: Record<string, unknown>) => ({
       ingredientId: 1, name: "Small courier boxes", unit: "boxes", supplierName: "Box Supplier Ltd", box: "small", iceRule: false,
-      status: "order_early", stock: 310, basis: { countedQty: 500, countedOn: "2026-11-20", receivedSince: 360, usedSince: 550, ordersSince: 550 },
+      status: "order_early", stock: 310, basis: { countedQty: 500, countedOn: "2026-11-20", countedAt: "2026-11-20T15:00:00.000Z", receipts: [{ at: "2026-12-03T10:00:00.000Z", qty: 360 }], receivedSince: 360, usedSince: 550, ordersSince: 550 },
+      projection: [{ date: "2026-12-03", need: 180, arriving: 0, left: 130 }],
       need: 900, inboundDue: 360, onOrder: 360, inbound: [{ date: "2026-12-04", qty: 360 }], kanbanLevel: 200, leadTimeDays: 2,
       runsOutOn: "2026-12-08", shortBy: 230, orderBy: "2026-12-04", urgency: "soon", cardPulled: true, suggestedOrder: "1 pallet", ...over,
     });
@@ -171,7 +172,8 @@ describe("the tools: read-only, compact, totals only", () => {
     expect(out.items[0]).toMatchObject({
       name: "Small courier boxes", stock_worked_out: 310, needed_next_7_days: 900, on_order: 360,
       on_order_lines: [{ date: "2026-12-04", qty: 360 }], kanban_level: 200, card_pulled_or_ordered: true, listed_on_orders_page: true,
-      stock_basis: { counted: 500, counted_on: "2026-11-20", delivered_since: 360, used_since: 550, orders_since: 550 },
+      stock_basis: { counted: 500, counted_on: "2026-11-20", counted_at: "2026-11-20T15:00:00.000Z", delivered_since: 360, deliveries_booked_in_since: [{ at: "2026-12-03T10:00:00.000Z", qty: 360 }], used_since: 550, orders_since: 550 },
+      day_by_day: [{ date: "2026-12-03", need: 180, arriving: 0, left: 130 }],
     });
     expect(out.items[1]).toMatchObject({ name: "Large courier boxes", status: "on_order_covers", listed_on_orders_page: false });
     noPersonalData(out);

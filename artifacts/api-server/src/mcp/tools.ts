@@ -371,7 +371,7 @@ export const TOOLS: ToolDef[] = [
     // put right. Supplies and counts only: nothing about customers.
     name: "get_packaging_check",
     title: "Packaging stock against the next 7 days' orders",
-    description: "The Orders page's big-week packaging check with its working, live. For each supply flagged as used per order (courier boxes, insulation, ice packs): the worked-out stock on the shelf and the stock count it comes from, what is on order and when each delivery is due, what the next 7 days' booked orders need, the kanban card's level and state, and whether the page lists it as running short. Also the week's booked orders against the usual, day by day.",
+    description: "The Orders page's big-week packaging check with its working, live. For each supply flagged as used per order (courier boxes, insulation, ice packs): the worked-out stock on the shelf, the stock count it comes from and each delivery booked in since, what is on order and when each delivery is due, what the next 7 days' booked orders need, the kanban card's level and state, the stock day by day, and whether the page lists it as running short. Also the week's booked orders against the usual, day by day.",
     input: {},
     async run() {
       // Loaded on demand: it pulls in the orders mirror and the stock ledger.
@@ -390,10 +390,10 @@ export const TOOLS: ToolDef[] = [
           name: i.name, unit: i.unit, supplier: i.supplierName, used_by: i.box, ice_rule: i.iceRule,
           status: i.status, listed_on_orders_page: listed.includes(i),
           stock_worked_out: i.stock,
-          stock_basis: i.basis && { counted: i.basis.countedQty, counted_on: i.basis.countedOn, delivered_since: i.basis.receivedSince, used_since: i.basis.usedSince, orders_since: i.basis.ordersSince },
+          stock_basis: i.basis && { counted: i.basis.countedQty, counted_on: i.basis.countedOn, counted_at: i.basis.countedAt, delivered_since: i.basis.receivedSince, deliveries_booked_in_since: i.basis.receipts, used_since: i.basis.usedSince, orders_since: i.basis.ordersSince },
           needed_next_7_days: i.need,
           on_order: i.onOrder, on_order_due_in_7_days: i.inboundDue, on_order_lines: i.inbound,
-          runs_out_on: i.runsOutOn, short_by: i.shortBy, order_by: i.orderBy,
+          runs_out_on: i.runsOutOn, short_by: i.shortBy, order_by: i.orderBy, day_by_day: i.projection,
           kanban_level: i.kanbanLevel, card_pulled_or_ordered: i.cardPulled, lead_time_days: i.leadTimeDays,
         })),
       };
