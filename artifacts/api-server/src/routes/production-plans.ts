@@ -1,3 +1,4 @@
+import { bestProductForRecipe } from "../lib/shopify-name-claim";
 import { Router, type IRouter } from "express";
 import { db, productionPlansTable, productionPlanItemsTable, recipesTable, batchCompletionsTable, stationBreaksTable, stationChangeoversTable, recipeIngredientsTable, ingredientsTable, recipeSubRecipesTable, subRecipesTable, subRecipeIngredientsTable, subRecipeSubRecipesTable, dispatchOrdersTable, appSettingsTable, prepCompletionsTable, prepDeferralsTable, prepTinOverridesTable, dailyStockChecksTable, usersTable, recipeMeatMarinadesTable, stockEntriesTable, fridgeStockBatchesTable, dptSettingsTable, purchaseOrdersTable, purchaseOrderLinesTable, suppliersTable, batchWeightRecordsTable, temperatureRecordsTable, productionPlanExtraDoughTable, queuedProductionTable, recipePackSizeOrOne } from "@workspace/db";
 import { eq, and, desc, sql, gt, gte, lte, asc, inArray, notInArray, sum as drizzleSum, ne, isNotNull, isNull } from "drizzle-orm";
@@ -1153,22 +1154,11 @@ export async function calculatePlanData(planDate: string) {
   }
 
   // Match recipe to the BEST Shopify product — pick the closest-length match
+  // The rule lives in lib/shopify-name-claim.ts (3 Dec 2026): a product goes
+  // to the recipe whose name fits it best, never to two recipes at once.
+  const allRecipeNorms = dptRows.map(r => normalizeForMatch(r.recipeName ?? ""));
   function bestShopifyMatch(recipeNorm: string, salesMap: Record<string, number>): { product: string | null; qty: number } {
-    let bestProduct: string | null = null;
-    let bestQty = 0;
-    let bestLenDiff = Infinity;
-    for (const [productTitle, qty] of Object.entries(salesMap)) {
-      const productNorm = normalizeForMatch(productTitle);
-      if (productNorm.includes(recipeNorm) || recipeNorm.includes(productNorm)) {
-        const lenDiff = Math.abs(productNorm.length - recipeNorm.length);
-        if (lenDiff < bestLenDiff) {
-          bestLenDiff = lenDiff;
-          bestProduct = productTitle;
-          bestQty = qty;
-        }
-      }
-    }
-    return { product: bestProduct, qty: bestQty };
+    return bestProductForRecipe(recipeNorm, salesMap, allRecipeNorms);
   }
 
   // Prefer variant-ID-based matching when recipe has a Shopify mapping
