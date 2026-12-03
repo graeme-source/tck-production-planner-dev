@@ -2158,8 +2158,8 @@ export default function Recipes() {
   };
   // Sortable <th> (shared with Product Labels and People). Numeric columns
   // right-align and default to descending.
-  const sortTh = (label: string, key: SortKey, align: "left" | "right" = "left") => (
-    <SortableTh label={label} sortKey={key} activeKey={sortKey} dir={sortDir} onSort={toggleSort} align={align} />
+  const sortTh = (label: string, key: SortKey, align: "left" | "right" = "left", sub?: string) => (
+    <SortableTh label={label} sub={sub} sortKey={key} activeKey={sortKey} dir={sortDir} onSort={toggleSort} align={align} />
   );
 
   return (
@@ -2460,8 +2460,8 @@ export default function Recipes() {
                 {sortTh("Recipe", "name")}
                 {/* Category column hidden at Graeme's request (25 Nov 2026);
                     the two stock columns sit here instead. */}
-                {sortTh("In stock", "fridge", "right")}
-                {sortTh("On Shopify", "shopify", "right")}
+                {sortTh("In stock", "fridge", "right", "What we've got in stock")}
+                {sortTh("Available to sell on Shopify", "shopify", "right")}
                 {sortTh("RRP", "rrp", "right")}
                 {sortTh("Total pack cost", "packCost", "right")}
                 {sortTh("RRP/kg", "rrpKg", "right")}

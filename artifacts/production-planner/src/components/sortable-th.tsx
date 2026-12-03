@@ -6,8 +6,10 @@
 import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-export function SortableTh<K extends string>({ label, sortKey, activeKey, dir, onSort, align = "left", className }: {
+export function SortableTh<K extends string>({ label, sortKey, activeKey, dir, onSort, align = "left", className, sub }: {
   label: string;
+  /** A plain-words line under the label (not capitalised). */
+  sub?: string;
   sortKey: K;
   activeKey: K;
   dir: "asc" | "desc";
@@ -33,6 +35,7 @@ export function SortableTh<K extends string>({ label, sortKey, activeKey, dir, o
           ? (dir === "asc" ? <ArrowUp className="w-3 h-3" /> : <ArrowDown className="w-3 h-3" />)
           : <ArrowUpDown className="w-3 h-3 opacity-40" />}
       </span>
+      {sub && <span className="block text-[10px] font-normal normal-case tracking-normal text-muted-foreground">{sub}</span>}
     </th>
   );
 }
