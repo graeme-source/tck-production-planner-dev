@@ -1,15 +1,21 @@
 /**
  * The invoice photographed at goods-in (Graeme, 1 Dec 2026) — the database
- * half. The photo goes into the Finance invoice library like any upload
- * (source "Photographed at the front door by …"), linked to the purchase
- * order; its lines are read straight away with the supplier already known,
+ * half. Its lines are read straight away with the supplier already known,
  * and compared with the order (lib/goods-in-invoice.ts). Objectives D and I.
+ *
+ * Where the photo is kept is a switch (lib/goods-in-invoice-hold.ts; Graeme,
+ * 3 Dec 2026). Held — the default — it stays with the delivery only
+ * (goods_in_invoice_photos) and Finance never sees it. Switched on, it goes
+ * into the Finance invoice library like any upload (source "Photographed at
+ * the front door by …"), linked to the purchase order.
  */
 import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
-import { db, finInvoiceLinesTable, finInvoicesTable, purchaseOrdersTable, suppliersTable } from "@workspace/db";
+import { appSettingsTable, db, finInvoiceLinesTable, finInvoicesTable, goodsInInvoicePhotosTable, purchaseOrdersTable, suppliersTable } from "@workspace/db";
 import { addInvoiceFile, kickInvoiceReader, logFinEvent } from "./finance/invoice-store";
+import { sha256Of } from "./finance/invoice-library";
 import { readInvoiceLines, readLinesFromFile, supplierById } from "./finance/delivery-match-store";
 import { checkInvoiceAgainstOrder, type InvoiceCheck, type OrderLineForCheck } from "./goods-in-invoice";
+import { GOODS_IN_INVOICE_TO_FINANCE_SETTING, latestScan, scansGoToFinance } from "./goods-in-invoice-hold";
 import { londonDateString } from "./london-time";
 
 export interface GoodsInInvoiceView {
@@ -20,8 +26,19 @@ export interface GoodsInInvoiceView {
     /** done | failed | pending — whether its lines could be read. */
     linesStatus: string | null;
     createdAt: string;
+    /** Kept with the delivery only — not in the Finance invoice library. */
+    held: boolean;
   } | null;
   check: InvoiceCheck | null;
+  /** Whether a new scan goes to Finance (the switch) or is held with the delivery. */
+  toFinance: boolean;
+}
+
+/** The switch: do delivery scans go into the Finance invoice library? */
+export async function goodsInScansGoToFinance(): Promise<boolean> {
+  const [row] = await db.select({ value: appSettingsTable.value }).from(appSettingsTable)
+    .where(eq(appSettingsTable.key, GOODS_IN_INVOICE_TO_FINANCE_SETTING)).limit(1);
+  return scansGoToFinance(row?.value);
 }
 
 async function orderLines(poId: number): Promise<OrderLineForCheck[]> {
@@ -38,15 +55,33 @@ async function orderLines(poId: number): Promise<OrderLineForCheck[]> {
   return rows.map((r) => ({ ...r, quantityOrdered: Number(r.quantityOrdered) || 0, quantityReceived: r.quantityReceived != null ? Number(r.quantityReceived) : null, packWeight: Number(r.packWeight) || 0, palletSize: r.palletSize != null ? Number(r.palletSize) : null }));
 }
 
-/** The latest invoice photographed for this order, checked against it. */
+/** The latest invoice photographed for this order — held with the delivery
+ *  or in Finance, whichever is newer — checked against it. */
 export async function goodsInInvoiceView(poId: number): Promise<GoodsInInvoiceView> {
-  const [inv] = await db.select({
-    id: finInvoicesTable.id, supplierName: finInvoicesTable.supplierName, invoiceNumber: finInvoicesTable.invoiceNumber,
-    linesStatus: finInvoicesTable.linesStatus, createdAt: finInvoicesTable.createdAt,
-  }).from(finInvoicesTable).where(eq(finInvoicesTable.purchaseOrderId, poId)).orderBy(desc(finInvoicesTable.id)).limit(1);
-  if (!inv) return { invoice: null, check: null };
-  const invoice = { ...inv, createdAt: inv.createdAt.toISOString() };
-  if (inv.linesStatus !== "done") return { invoice, check: null };
+  const [toFinance, [heldRow], [inv]] = await Promise.all([
+    goodsInScansGoToFinance(),
+    db.select({
+      id: goodsInInvoicePhotosTable.id, supplierName: goodsInInvoicePhotosTable.supplierName,
+      linesStatus: goodsInInvoicePhotosTable.linesStatus, lines: goodsInInvoicePhotosTable.lines, createdAt: goodsInInvoicePhotosTable.createdAt,
+    }).from(goodsInInvoicePhotosTable).where(eq(goodsInInvoicePhotosTable.purchaseOrderId, poId)).orderBy(desc(goodsInInvoicePhotosTable.id)).limit(1),
+    db.select({
+      id: finInvoicesTable.id, supplierName: finInvoicesTable.supplierName, invoiceNumber: finInvoicesTable.invoiceNumber,
+      linesStatus: finInvoicesTable.linesStatus, createdAt: finInvoicesTable.createdAt,
+    }).from(finInvoicesTable).where(eq(finInvoicesTable.purchaseOrderId, poId)).orderBy(desc(finInvoicesTable.id)).limit(1),
+  ]);
+  const shown = latestScan(
+    heldRow ? { id: heldRow.id, createdAt: heldRow.createdAt, held: true } : null,
+    inv ? { id: inv.id, createdAt: inv.createdAt, held: false } : null,
+  );
+  if (!shown) return { invoice: null, check: null, toFinance };
+  if (shown.held && heldRow) {
+    const invoice = { id: heldRow.id, supplierName: heldRow.supplierName, invoiceNumber: null, linesStatus: heldRow.linesStatus, createdAt: heldRow.createdAt.toISOString(), held: true };
+    if (heldRow.linesStatus !== "done" || !heldRow.lines) return { invoice, check: null, toFinance };
+    return { invoice, check: checkInvoiceAgainstOrder(await orderLines(poId), heldRow.lines), toFinance };
+  }
+  if (!inv) return { invoice: null, check: null, toFinance };
+  const invoice = { ...inv, createdAt: inv.createdAt.toISOString(), held: false };
+  if (inv.linesStatus !== "done") return { invoice, check: null, toFinance };
   const lines = await db.select().from(finInvoiceLinesTable).where(eq(finInvoiceLinesTable.invoiceId, inv.id)).orderBy(asc(finInvoiceLinesTable.position));
   const check = checkInvoiceAgainstOrder(await orderLines(poId), lines.map((l) => ({
     description: l.description,
@@ -56,20 +91,54 @@ export async function goodsInInvoiceView(poId: number): Promise<GoodsInInvoiceVi
     ingredientId: l.ingredientId,
     nativePerUnit: l.nativePerUnit != null ? Number(l.nativePerUnit) : null,
   })));
-  return { invoice, check };
+  return { invoice, check, toFinance };
 }
 
-/** Save the photo to Finance, read its lines now, and return the check. */
+/** Keep the photo with the delivery only (Finance never sees it), and read
+ *  its lines now. A repeat of the same photo keeps the first copy. */
+async function holdPhotographedInvoice(
+  po: { id: number; supplierId: number; supplierName: string },
+  file: { bytes: Uint8Array; mime: string }, name: string, userId: number,
+): Promise<void> {
+  const bytes = Buffer.from(file.bytes);
+  const sha256 = sha256Of(file.bytes);
+  const [made] = await db.insert(goodsInInvoicePhotosTable).values({
+    purchaseOrderId: po.id, fileBlob: bytes, fileMime: file.mime, fileName: name, fileSizeBytes: bytes.length,
+    sha256, supplierName: po.supplierName, uploadedBy: userId, linesStatus: "pending",
+  }).onConflictDoNothing({ target: [goodsInInvoicePhotosTable.purchaseOrderId, goodsInInvoicePhotosTable.sha256] })
+    .returning({ id: goodsInInvoicePhotosTable.id });
+  const [row] = made ? [{ id: made.id, linesStatus: "pending" }] : await db
+    .select({ id: goodsInInvoicePhotosTable.id, linesStatus: goodsInInvoicePhotosTable.linesStatus })
+    .from(goodsInInvoicePhotosTable)
+    .where(and(eq(goodsInInvoicePhotosTable.purchaseOrderId, po.id), eq(goodsInInvoicePhotosTable.sha256, sha256)));
+  if (!row || row.linesStatus === "done") return;
+  try {
+    const lines = await readLinesFromFile({ bytes, mime: file.mime }, { supplierId: po.supplierId, supplierName: po.supplierName });
+    await db.update(goodsInInvoicePhotosTable).set({ lines, linesStatus: "done" }).where(eq(goodsInInvoicePhotosTable.id, row.id));
+  } catch (err) {
+    // The photo is kept either way; the delivery says it couldn't be read.
+    console.warn("[goods-in invoice] held scan couldn't be read:", err instanceof Error ? err.message : err);
+    await db.update(goodsInInvoicePhotosTable).set({ linesStatus: "failed" }).where(eq(goodsInInvoicePhotosTable.id, row.id));
+  }
+}
+
+/** Save the photo — with the delivery, or to Finance once that's switched
+ *  on — read its lines now, and return the check. */
 export async function savePhotographedInvoice(poId: number, file: { bytes: Uint8Array; mime: string }, userId: number): Promise<GoodsInInvoiceView | null> {
   const [po] = await db.select({ id: purchaseOrdersTable.id, supplierId: purchaseOrdersTable.supplierId, supplierName: suppliersTable.name })
     .from(purchaseOrdersTable).innerJoin(suppliersTable, eq(suppliersTable.id, purchaseOrdersTable.supplierId))
     .where(eq(purchaseOrdersTable.id, poId));
   if (!po) return null;
   const ext = file.mime === "application/pdf" ? "pdf" : file.mime === "image/png" ? "png" : file.mime === "image/webp" ? "webp" : "jpg";
+  const name = `${po.supplierName} invoice — goods-in ${londonDateString(new Date())}.${ext}`;
+  if (!(await goodsInScansGoToFinance())) {
+    await holdPhotographedInvoice(po, file, name, userId);
+    return goodsInInvoiceView(poId);
+  }
   const { id, duplicate } = await addInvoiceFile({
     bytes: file.bytes,
     mime: file.mime,
-    name: `${po.supplierName} invoice — goods-in ${londonDateString(new Date())}.${ext}`,
+    name,
     source: "upload",
     uploadedBy: userId,
     supplierName: po.supplierName,
@@ -85,10 +154,14 @@ export async function savePhotographedInvoice(poId: number, file: { bytes: Uint8
   return goodsInInvoiceView(poId);
 }
 
-/** The photo itself, only when it belongs to this order. */
-export async function goodsInInvoiceFile(poId: number, invoiceId: number): Promise<{ bytes: Buffer; mime: string } | null> {
-  const [inv] = await db.select({ blob: finInvoicesTable.fileBlob, mime: finInvoicesTable.fileMime })
-    .from(finInvoicesTable).where(and(eq(finInvoicesTable.id, invoiceId), eq(finInvoicesTable.purchaseOrderId, poId)));
+/** The photo itself, only when it belongs to this order. `held` says which
+ *  store the id is from (the two number their photos separately). */
+export async function goodsInInvoiceFile(poId: number, invoiceId: number, held = false): Promise<{ bytes: Buffer; mime: string } | null> {
+  const [inv] = held
+    ? await db.select({ blob: goodsInInvoicePhotosTable.fileBlob, mime: goodsInInvoicePhotosTable.fileMime })
+        .from(goodsInInvoicePhotosTable).where(and(eq(goodsInInvoicePhotosTable.id, invoiceId), eq(goodsInInvoicePhotosTable.purchaseOrderId, poId)))
+    : await db.select({ blob: finInvoicesTable.fileBlob, mime: finInvoicesTable.fileMime })
+        .from(finInvoicesTable).where(and(eq(finInvoicesTable.id, invoiceId), eq(finInvoicesTable.purchaseOrderId, poId)));
   if (!inv) return null;
   return { bytes: Buffer.isBuffer(inv.blob) ? inv.blob : Buffer.from(inv.blob as any), mime: inv.mime };
 }

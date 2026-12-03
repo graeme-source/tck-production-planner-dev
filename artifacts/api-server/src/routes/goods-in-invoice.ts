@@ -1,10 +1,12 @@
-// The invoice photographed at goods-in (Graeme, 1 Dec 2026): saved to the
-// Finance invoice library, read by Claude, and checked against the delivery
-// so the team can take the invoice's numbers as what arrived. Same access as
-// the rest of /api/deliveries. Objectives D and I.
+// The invoice photographed at goods-in (Graeme, 1 Dec 2026): saved, read by
+// Claude, and checked against the delivery so the team can take the invoice's
+// numbers as what arrived. Kept with the delivery only until Graeme switches
+// on sending scans to the Finance invoice library (3 Dec 2026;
+// lib/goods-in-invoice-hold.ts). Same access as the rest of /api/deliveries.
+// Objectives D and I.
 import { Router, type IRouter } from "express";
 import { z } from "zod";
-import { validate } from "../middleware/validate";
+import { validate, validateQuery } from "../middleware/validate";
 import { invoicePagesUpload, uploadedPages } from "../middleware/upload";
 import { combineInvoicePages } from "../lib/invoice-pages";
 import { goodsInInvoiceFile, goodsInInvoiceView, savePhotographedInvoice, testPhotographedInvoice } from "../lib/goods-in-invoice-store";
@@ -77,11 +79,12 @@ router.post("/:id/invoice-photo-test", invoicePagesUpload(MAX_MB, MAX_PAGES), va
 });
 
 // GET /:id/invoice-photo/:invoiceId — the photo, for the thumbnail.
-router.get("/:id/invoice-photo/:invoiceId", async (req, res) => {
+// ?held=1 for a scan kept with the delivery rather than in Finance.
+router.get("/:id/invoice-photo/:invoiceId", validateQuery(z.object({ held: z.enum(["1"]).optional() })), async (req, res) => {
   const poId = poIdOf(req.params.id);
   const invoiceId = poIdOf(req.params.invoiceId);
   if (!poId || !invoiceId) { res.status(400).json({ error: "Invalid id" }); return; }
-  const file = await goodsInInvoiceFile(poId, invoiceId);
+  const file = await goodsInInvoiceFile(poId, invoiceId, (res.locals["query"] as { held?: "1" }).held === "1");
   if (!file) { res.status(404).json({ error: "Not found" }); return; }
   res.setHeader("Content-Type", file.mime);
   res.setHeader("Cache-Control", "private, max-age=3600");

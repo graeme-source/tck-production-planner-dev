@@ -9,6 +9,7 @@ import {
   date,
   jsonb,
   customType,
+  uniqueIndex,
 } from "drizzle-orm/pg-core";
 
 // Finance / VAT invoice reconciliation (docs/vat-reconciliation/PLAN.md).
@@ -265,6 +266,38 @@ export const finInvoicesTable = pgTable("fin_invoices", {
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
+
+/** One line read from a delivery scan, as stored on goods_in_invoice_photos.lines. */
+export interface GoodsInInvoiceLine {
+  position: number;
+  code: string | null;
+  description: string;
+  quantity: number | null;
+  unit: string | null;
+  unitPrice: number | null;
+  lineTotal: number | null;
+  isCharge: boolean;
+  ingredientId: number | null;
+  nativePerUnit: number | null;
+}
+
+// An invoice photographed on a delivery and held WITH the delivery, out of
+// the invoice library (migration 0420; Graeme, 3 Dec 2026). New scans land
+// here until app setting goods_in_invoice_to_finance is 'on'.
+export const goodsInInvoicePhotosTable = pgTable("goods_in_invoice_photos", {
+  id: serial("id").primaryKey(),
+  purchaseOrderId: integer("purchase_order_id").notNull(),
+  fileBlob: bytea("file_blob").notNull(),
+  fileMime: text("file_mime").notNull(),
+  fileName: text("file_name").notNull(),
+  fileSizeBytes: integer("file_size_bytes").notNull(),
+  sha256: text("sha256").notNull(),
+  supplierName: text("supplier_name"),
+  uploadedBy: integer("uploaded_by"),
+  linesStatus: text("lines_status").notNull().default("pending"), // pending | done | failed
+  lines: jsonb("lines").$type<GoodsInInvoiceLine[]>(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (t) => [uniqueIndex("ux_goods_in_invoice_photos_po_sha").on(t.purchaseOrderId, t.sha256)]);
 
 // Who did what, when, to a finance record ('invoice' | 'line').
 export const finEventsTable = pgTable("fin_events", {
