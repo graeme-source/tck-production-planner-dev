@@ -3,17 +3,15 @@
  * line on the dashboard's Core Production tiles: what time each station
  * finishes (Graeme, 3 Dec 2026; Objective G).
  *
- * FOUNDER ONLY for now — "show these numbers only to me to start with … so I
- * can assess them and get them accurate before we publish them to the rest
- * of the team". Opening it to the team is a change to this guard and to the
- * dashboard hook's own check (hooks/use-finish-times.ts), nothing else.
+ * For every signed-in user (the router's own sign-in guard). It was Graeme's
+ * alone while he checked the numbers; on 3 Dec 2026 he had it opened: "push
+ * these estimated finish times on the dashboard to all users".
  *
  * Read only. Logic: services/finish-times.ts, lib/finish-times.ts and
  * @workspace/production-schedule finish-time.ts (pure, tested).
  */
 import { Router, type IRouter, type Request, type Response } from "express";
 import { z } from "zod";
-import { requireFounder } from "../middleware/founder-access";
 import { validateQuery } from "../middleware/validate";
 import { finishTimesFacts } from "../services/finish-times";
 
@@ -24,7 +22,7 @@ const query = z.object({
   planId: z.coerce.number().int().positive().optional(),
 });
 
-router.get("/today", requireFounder, validateQuery(query), async (_req: Request, res: Response) => {
+router.get("/today", validateQuery(query), async (_req: Request, res: Response) => {
   const { planId } = res.locals["query"] as z.infer<typeof query>;
   try {
     res.json(await finishTimesFacts(planId ?? null));

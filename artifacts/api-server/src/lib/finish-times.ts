@@ -2,13 +2,13 @@
  * Finish times — the pure half of "what time will each station finish?"
  * (Graeme, 3 Dec 2026; Objective G). The rule itself is
  * @workspace/production-schedule finish-time.ts; this file shapes the facts
- * the founder's dashboard tiles work from. services/finish-times.ts reads
+ * the dashboard's tiles work from. services/finish-times.ts reads
  * the data.
  *
- * Independent of every KPI score and of shift hours on purpose: Graeme wants
- * one plain reading — "we're due to finish at 3:15" — to check against the
- * day, before it is shown to the team. (The line's time runs at today's run
- * rate; the packing room and prep at their standards.)
+ * Independent of every KPI score and of shift hours on purpose: one plain
+ * reading — "we're due to finish at 3:15" — to check against the day. (The
+ * line's time runs at today's run rate; the packing room and prep at their
+ * standards.)
  */
 import type { FinishBreak } from "@workspace/production-schedule";
 import type { StandardBreakConfig } from "./run-rate";

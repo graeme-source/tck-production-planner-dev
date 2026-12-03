@@ -1,6 +1,6 @@
 /**
  * Finish times — the database half (Graeme, 3 Dec 2026; Objective G). Reads
- * the facts the founder's dashboard tiles turn into "we finish at 15:15": what's left on the building line, the breaks not yet
+ * the facts the dashboard's tiles turn into "we finish at 15:15": what's left on the building line, the breaks not yet
  * taken, the standard rates and today's own pace, the clean-down allowances,
  * and the prep standards. Rules: lib/finish-times.ts and
  * @workspace/production-schedule finish-time.ts.

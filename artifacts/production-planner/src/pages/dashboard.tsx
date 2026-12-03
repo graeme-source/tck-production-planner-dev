@@ -515,7 +515,7 @@ export default function Dashboard() {
   // "Est. finish" on the tiles that have one (Graeme, 3 Dec 2026: "a little
   // estimated finish time on the actual relevant dashboard items, not a new
   // panel"). Sheeting, building and the ovens share the line's one time.
-  // Founder only while he checks the numbers: null for everyone else.
+  // Shown to everyone (opened to the team 3 Dec 2026).
   const finish = useTileFinishTimes({
     todayPlanId,
     packsWrapped: totalBatches?.packsWrapped ?? null,
