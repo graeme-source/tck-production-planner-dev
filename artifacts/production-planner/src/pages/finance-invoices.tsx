@@ -8,7 +8,8 @@
  * aside as a possible duplicate. Every action is kept with who and when.
  */
 import { SupplierNameButton } from "@/components/finance/supplier-dialog";
-import { useMemo, useRef, useState } from "react";
+import { FindChip } from "@/components/finance/finance-search";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { WhatIsEach, type TagPatch } from "@/components/finance/what-is-each";
 import { InvoiceTransactionFinder } from "@/components/finance/invoice-transaction-finder";
 import { InvoiceDeliveryChip } from "@/components/invoice-delivery-chip";
@@ -320,15 +321,27 @@ export function PostedInvoicesList({ search }: { search: string }) {
   );
 }
 
-export function InvoicesLibraryPanel({ showUpload = true }: { showUpload?: boolean } = {}) {
-  const [q, setQ] = useState("");
+export function InvoicesLibraryPanel({ showUpload = true, find, openInvoiceId, onClearFind }: {
+  showUpload?: boolean;
+  /** Given by Finance's one search bar (3 Dec 2026): the library shows these
+   *  matches across every year and has no search box of its own. */
+  find?: string;
+  openInvoiceId?: number | null;
+  onClearFind?: () => void;
+} = {}) {
+  const [ownQ, setQ] = useState("");
+  const external = find !== undefined;
+  const q = external ? find : ownQ;
   // null until the first load picks the latest year; "all" = every year.
-  const [fy, setFy] = useState<string | null>(null);
+  const [pickedFy, setFy] = useState<string | null>(null);
+  // A search from the one bar looks in every year, so nothing is missed.
+  const fy = external && find ? "all" : pickedFy;
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [source, setSource] = useState<"all" | "upload" | "transaction">("all");
   const [dupes, setDupes] = useState(false);
   const [openId, setOpenId] = useState<number | null>(null);
+  useEffect(() => { if (openInvoiceId != null) setOpenId(openInvoiceId); }, [openInvoiceId]);
   const [openMonths, setOpenMonths] = useState<Set<string>>(new Set());
 
   const params = new URLSearchParams();
@@ -351,9 +364,9 @@ export function InvoicesLibraryPanel({ showUpload = true }: { showUpload?: boole
   const firstYears = useQuery<ListResponse>({
     queryKey: ["/api/finance/invoices", "years-only"],
     queryFn: () => jsonFetch(`${BASE}/api/finance/invoices?yearsOnly=1`),
-    enabled: fy === null,
+    enabled: pickedFy === null,
   });
-  if (fy === null && firstYears.data) {
+  if (pickedFy === null && firstYears.data) {
     const latest = firstYears.data.years.find((y) => y.fy !== "none")?.fy;
     setFy(latest ?? (firstYears.data.years.length ? "none" : "all"));
   }
@@ -387,6 +400,7 @@ export function InvoicesLibraryPanel({ showUpload = true }: { showUpload?: boole
 
       {/* Search and dates first, and easy to see (Graeme, 1 Dec 2026: the
           faint search bar kept being mistaken for Upload history). */}
+      {external ? <FindChip find={q} onClear={() => onClearFind?.()} /> : (
       <div className="flex gap-2 flex-wrap items-center">
         <div className="relative flex-1 min-w-[220px]">
           <SearchIcon className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-muted-foreground pointer-events-none" />
@@ -402,6 +416,7 @@ export function InvoicesLibraryPanel({ showUpload = true }: { showUpload?: boole
           <Button size="sm" variant="ghost" onClick={() => setFy("all")}>Search all years</Button>
         )}
       </div>
+      )}
       <div className="flex gap-2 flex-wrap items-center">
         <span className="text-sm font-semibold">Dates</span>
         <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="w-44 h-11 bg-white dark:bg-card border-2 border-primary/40 shadow-sm" aria-label="From date" />
@@ -412,7 +427,7 @@ export function InvoicesLibraryPanel({ showUpload = true }: { showUpload?: boole
           <Button key={k} size="sm" variant={source === k ? "default" : "outline"} onClick={() => setSource(k)}>{label}</Button>
         ))}
         {searching && (
-          <Button size="sm" variant="ghost" className="ml-auto" onClick={() => { setQ(""); setFrom(""); setTo(""); setSource("all"); }}>Clear filters</Button>
+          <Button size="sm" variant="ghost" className="ml-auto" onClick={() => { setQ(""); onClearFind?.(); setFrom(""); setTo(""); setSource("all"); }}>Clear filters</Button>
         )}
       </div>
 

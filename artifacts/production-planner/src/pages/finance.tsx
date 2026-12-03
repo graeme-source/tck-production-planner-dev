@@ -25,6 +25,7 @@ import { InboxPanel, InboxRow, useInboxInvoiceEntries, useInvoiceQueue, type Inb
 import { InvoiceNotes } from "@/pages/finance-invoice-notes";
 import { invoiceMoney, ukDate } from "@/pages/finance-invoice-drop";
 import { inboxEntries, inboxTotal, mergeInbox } from "@/lib/finance-inbox";
+import { FinanceSearchBar, FinanceSearchResults, FindChip, useFinanceFind } from "@/components/finance/finance-search";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/contexts/auth-context";
 import { useSensitivePinGate } from "@/hooks/use-sensitive-pin-gate";
@@ -272,6 +273,9 @@ const FINANCE_TABS = [
 export default function FinancePage() {
   const { state } = useAuth();
   const [location] = useLocation();
+  // One search for all of Finance (Graeme, 3 Dec 2026): while it has text,
+  // the grouped answer takes the place of the section below the tabs.
+  const [searchAll, setSearchAll] = useState("");
   const user = state.status === "authenticated" ? state.user : null;
   const founder = Boolean(user && isFounderEmail(user.email));
   // The private PIN, once, on the way in (Graeme, 2026-10-27: "in case
@@ -320,7 +324,10 @@ export default function FinancePage() {
           );
         })}
       </nav>
-      {tab === "cash-flow" ? <CashFlowPanel /> : tab === "payroll" ? <PayrollPanel /> : tab === "inbox" ? <InboxTab /> : tab === "deliveries" ? <DeliveriesPanel /> : <InvoicesTab />}
+      {(tab === "inbox" || tab === "invoices") && <FinanceSearchBar value={searchAll} onChange={setSearchAll} />}
+      {(tab === "inbox" || tab === "invoices") && searchAll.trim()
+        ? <FinanceSearchResults query={searchAll} onOpen={() => setSearchAll("")} />
+        : tab === "cash-flow" ? <CashFlowPanel /> : tab === "payroll" ? <PayrollPanel /> : tab === "inbox" ? <InboxTab /> : tab === "deliveries" ? <DeliveriesPanel /> : <InvoicesTab />}
     </div>
   );
 }
@@ -399,7 +406,14 @@ function InboxTab() {
   const statusMutation = useLineStatus();
   const qboCheck = useQboCheck();
   const [view, setView] = useState<InboxView>("todo");
-  const [search, setSearch] = useState("");
+  // No search box of its own any more: the one bar above the tabs searches
+  // everywhere, and a result that lives here arrives with ?find= (3 Dec 2026).
+  const asked = useFinanceFind();
+  const search = asked.find;
+  useEffect(() => {
+    if (asked.view === "completed") setView("completed");
+    else if (asked.find) setView("todo");
+  }, [asked.view, asked.find]);
   const [expanded, setExpanded] = useState<number | null>(null);
   const data = lines.data;
   const q = search.trim().toLowerCase();
@@ -488,16 +502,7 @@ function InboxTab() {
         })}
       </div>
       <div className="flex flex-wrap items-center gap-3">
-        <div className="relative flex-1 min-w-[220px]">
-          <SearchIcon className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-muted-foreground pointer-events-none" />
-          <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search supplier, amount, invoice number…"
-            className="pl-12 pr-10 h-12 text-base bg-white dark:bg-card shadow-sm" />
-          {search && (
-            <button onClick={() => setSearch("")} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground" aria-label="Clear search">
-              <XCircle className="h-5 w-5" />
-            </button>
-          )}
-        </div>
+        <div className="flex-1 min-w-[220px]"><FindChip find={search} onClear={asked.clear} /></div>
         <Button variant="outline" className="h-12" onClick={() => qboCheck.mutate()} disabled={qboCheck.isPending}
           title="Look for anything just posted in QuickBooks now, instead of waiting for the hourly check">
           {qboCheck.isPending ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <RefreshCw className="h-4 w-4 mr-1" />}
@@ -558,12 +563,19 @@ function InvoicesTab() {
   const [filter, setFilter] = useState<(typeof FILTERS)[number]["key"]>("outstanding");
   const [postedFilter, setPostedFilter] = useState<(typeof POSTED_FILTERS)[number]["key"]>("any");
   const [sort, setSort] = useState<SortKey>("date_desc");
-  const [search, setSearch] = useState("");
+  // Searching is the one bar above the tabs; a result opens here with ?find=.
+  const asked = useFinanceFind();
+  const search = asked.find;
   // Opens on All dates; "Last month" etc. narrow the list (Graeme, 1 Dec 2026).
   const [dateRange, setDateRange] = useState<TxnDateRange>(ALL_DATES);
   // Whose card (Graeme, 1 Dec 2026). Nobody ticked = everyone.
   const [people, setPeople] = useState<string[]>([]);
   const [expanded, setExpanded] = useState<number | null>(null);
+  useEffect(() => {
+    if (asked.view === "library") setFilter("library");
+    else if (asked.find || asked.line != null) setFilter("outstanding");
+    if (asked.line != null) setExpanded(asked.line);
+  }, [asked.view, asked.find, asked.line]);
   const [adding, setAdding] = useState(false);
   const libraryYears = useQuery<{ years: Array<{ fy: string; n: number }> }>({
     queryKey: ["/api/finance/invoices", "years-only"],
@@ -720,24 +732,7 @@ function InvoicesTab() {
           </div>}
         </div>
 
-        {filter !== "library" && <div className="relative">
-          <SearchIcon className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-muted-foreground pointer-events-none" />
-          <Input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search supplier, amount, card, note…"
-            className="pl-12 pr-10 h-12 text-base bg-white dark:bg-card shadow-sm"
-          />
-          {search && (
-            <button
-              onClick={() => setSearch("")}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-              aria-label="Clear search"
-            >
-              <XCircle className="h-5 w-5" />
-            </button>
-          )}
-        </div>}
+        {filter !== "library" && <FindChip find={search} onClear={asked.clear} />}
       </div>
 
       {/* A hand-added transaction and its card-statement copy, for a person
@@ -748,7 +743,7 @@ function InvoicesTab() {
 
       {/* Lines, or every invoice we hold */}
       {filter === "library" ? (
-        <InvoicesLibraryPanel showUpload={false} />
+        <InvoicesLibraryPanel showUpload={false} find={search} onClearFind={asked.clear} />
       ) : linesQuery.isLoading ? (
         <div className="flex justify-center py-12"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>
       ) : filtered.length === 0 ? (
@@ -771,7 +766,7 @@ function InvoicesTab() {
       )}
 
       {isAdmin && <AdminPanel />}
-      {adding && <AddLineDialog onClose={() => setAdding(false)} onAdded={() => { setFilter("outstanding"); setSearch(""); }} />}
+      {adding && <AddLineDialog onClose={() => setAdding(false)} onAdded={() => { setFilter("outstanding"); asked.clear(); }} />}
     </div>
   );
 }
