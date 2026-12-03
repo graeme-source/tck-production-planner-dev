@@ -310,6 +310,7 @@ export function formatClock(totalMinutes: number): string {
 }
 
 export * from "./target-finish";
+export * from "./finish-time";
 export * from "./kitchen-scope";
 export * from "./plan-merge";
 export * from "./recipe-route";

@@ -171,6 +171,38 @@ describe("replanLive — the order actually built, and hot vs cold", () => {
   });
 });
 
+describe("replanLive resumeMinutes (the clock the finish-time estimate counts from)", () => {
+  it("is the start time before the day begins, and now once building is under way", () => {
+    expect(replanLive({ recipes, options, progress: [], ticks: [], nowMinutes: 400, pace: null }).resumeMinutes).toBe(420);
+    const under = replanLive({
+      recipes, options, nowMinutes: 450, pace: null,
+      progress: [{ planItemId: 1, built: 8, markedComplete: false }],
+      ticks: ticks(1, 420, 8, 2.5),
+    });
+    expect(under.resumeMinutes).toBe(450);
+  });
+  it("is the end of a break being taken", () => {
+    const morning = { id: "morning", label: "Morning break", minutes: 15, anchorMinutes: 555 };
+    const live = replanLive({
+      recipes, options: { ...options, breaks: [morning] }, nowMinutes: 567, pace: null,
+      progress: [{ planItemId: 1, built: 5, markedComplete: false }],
+      ticks: ticks(1, 545, 5, 2.5),
+    });
+    expect(live.resumeMinutes).toBe(570);
+    // On it now, so it is no longer still to come.
+    expect(live.breaksNotTaken).toEqual([]);
+  });
+  it("lists a break still to come at the time it is due", () => {
+    const lunch = { id: "lunch", label: "Lunch", minutes: 35, anchorMinutes: 735 };
+    const live = replanLive({
+      recipes, options: { ...options, breaks: [lunch] }, nowMinutes: 450, pace: null,
+      progress: [{ planItemId: 1, built: 8, markedComplete: false }],
+      ticks: ticks(1, 420, 8, 2.5),
+    });
+    expect(live.breaksNotTaken).toEqual([lunch]);
+  });
+});
+
 describe("pendingBreaks", () => {
   const morning = { id: "morning", label: "Morning break", minutes: 15, anchorMinutes: 555 };
   it("a break already taken is not ahead any more", () => {

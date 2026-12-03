@@ -185,6 +185,14 @@ export interface LiveSchedule {
   pace: PaceReading | null;
   plannedEndMinutes: number;
   liveEndMinutes: number;
+  /** When the remaining building carries on from: now, the end of the break
+   *  being taken, or the start time when the day hasn't begun. The clock the
+   *  finish-time estimate (finish-time.ts) counts from. */
+  resumeMinutes: number;
+  /** Breaks not yet taken, each with the time it is due (an overdue one is
+   *  due now). Unlike `breaks`, not tied to where the re-plan slots them
+   *  between recipes — for the finish-time estimate. */
+  breaksNotTaken: ScheduleBreakInput[];
   recipes: LiveRecipe[];
   /** Breaks still ahead, as placed by the live re-plan. */
   breaks: ScheduledBreak[];
@@ -400,6 +408,8 @@ export function replanLive(input: LiveReplanInput): LiveSchedule {
     pace: input.pace,
     plannedEndMinutes: planned.endMinutes,
     liveEndMinutes: remaining.length ? live.endMinutes : Math.max(...recipes.map(r => r.liveFinishMinutes), planned.startMinutes),
+    resumeMinutes: clock,
+    breaksNotTaken: breaksAhead,
     recipes,
     breaks: live.breaks,
   };
