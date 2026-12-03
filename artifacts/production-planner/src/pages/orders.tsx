@@ -3101,7 +3101,7 @@ export default function Orders() {
 
                 {/* Wraps when the card is narrow: on a phone the buttons
                     were one long row that the card clipped, hiding Mark as
-                    Placed / Update & Resend Order (Graeme, 16 Oct 2026). */}
+                    Placed / Update & Save (Graeme, 16 Oct 2026). */}
                 <div className="p-4 flex flex-wrap items-center justify-between gap-3 border-t border-border bg-secondary/10">
                   <div className="text-sm text-muted-foreground">
                     {checkedCount === orderableLines.length && orderableLines.length > 0 ? (
@@ -3213,7 +3213,10 @@ export default function Orders() {
                       ) : (
                         <Truck className="w-4 h-4" />
                       )}
-                      {isReopened ? "Update & Resend Order" : "Mark as Placed"}
+                      {/* "Save", not "Resend": it only updates the order in the
+                          planner — nothing goes to the supplier — and "Resend"
+                          read as ordering again (Graeme, 3 Dec 2026). */}
+                      {isReopened ? "Update & Save" : "Mark as Placed"}
                     </button>
                   </div>
                 </div>
@@ -3293,7 +3296,7 @@ export default function Orders() {
                       ? "Already being edited in the To Order tab"
                       : editState === "supplier-busy"
                         ? "Another order for this supplier is open on the To Order tab — finish that first"
-                        : "Reopen this order so you can add or change items, then resubmit"}
+                        : "Reopen this order so you can add or change items, then save it"}
                   >
                     <RefreshCw className="w-3 h-3" />
                     {editState === "editing" ? "Being edited…" : "Edit order"}
@@ -3382,7 +3385,7 @@ export default function Orders() {
                   <span className="min-w-0">
                     <span className="block font-semibold">Add to order #{o.id} (due {orderDueText(o.expectedDeliveryDate)})</span>
                     <span className="block text-xs text-muted-foreground">
-                      {o.lines.length} item{o.lines.length !== 1 ? "s" : ""} already on it · keeps its delivery date · resend it after
+                      {o.lines.length} item{o.lines.length !== 1 ? "s" : ""} already on it · keeps its delivery date · save it after
                     </span>
                   </span>
                 </button>
