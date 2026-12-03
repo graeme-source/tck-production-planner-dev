@@ -28,8 +28,14 @@
 import { finishFrom, minutesAtRate, type FinishBreak } from "@workspace/production-schedule";
 import type { FinishTimeBasis } from "@workspace/db";
 import type { PrepStandard } from "./finish-times";
+import { earnedHours, type RoomWeights } from "./room-kpi";
 
-export const RECORD_STATIONS = ["line", "packing", "wrapping", "prep"] as const;
+/** "room" is the packing and wrapping shift — one team, one finish time
+ *  (Graeme, 3 Dec 2026: "This is one shift: it's packing and wrapping, so we
+ *  need to combine it into one … They both pack, and then they both wrap").
+ *  Packing and wrapping were kept apart on the first day only; those rows
+ *  are no longer read. */
+export const RECORD_STATIONS = ["line", "room", "prep"] as const;
 export type RecordStation = (typeof RECORD_STATIONS)[number];
 
 export const isRecordStation = (s: string): s is RecordStation => (RECORD_STATIONS as readonly string[]).includes(s);
@@ -54,8 +60,9 @@ export interface MorningInputs {
   cleanDownMinutes: Readonly<Record<string, number>>;
   /** Null (or nothing to do) = no estimate for that station today. */
   line: { batches: number; perHour: number } | null;
-  packing: { orders: number; perHour: number } | null;
-  wrapping: { packs: number; perHour: number } | null;
+  /** The packing and wrapping shift's whole day: the orders to pack, the
+   *  packs to wrap and the deliveries due in, at the room's own standards. */
+  room: { orders: number; packs: number; deliveries: number; deliveryLines: number; weights: RoomWeights } | null;
   prep: { batches: number; standard: PrepStandard; people: number | null } | null;
 }
 
@@ -101,20 +108,32 @@ export function morningEstimates(inputs: MorningInputs): MorningEstimate[] {
     out.push({ ...line, cleanDownMinutes: clean != null && clean > 0 ? Math.round(clean) : 0 });
   }
 
-  const packing = inputs.packing
-    ? estimate("packing", startMinutes, breaks, inputs.packing.orders, "orders", inputs.packing.perHour, minutesAtRate(inputs.packing.orders, inputs.packing.perHour))
-    : null;
-  if (packing) out.push(packing);
-
-  const wrapping = inputs.wrapping
-    ? estimate("wrapping", startMinutes, breaks, inputs.wrapping.packs, "packs", inputs.wrapping.perHour, minutesAtRate(inputs.wrapping.packs, inputs.wrapping.perHour))
-    : null;
-  if (wrapping) {
-    // Wrapping can't finish before the line has built its last batch — the dashboard's own rule.
-    const held = line != null && line.estimateMinutes > wrapping.estimateMinutes;
-    out.push(held
-      ? { ...wrapping, estimateMinutes: line!.estimateMinutes, basis: { ...wrapping.basis, waitsForLine: true } }
-      : wrapping);
+  // The room: packing, then wrapping, with the day's deliveries — one after
+  // the other, the same hours the room's run rate credits (lib/room-kpi.ts).
+  const r = inputs.room;
+  if (r) {
+    const e = earnedHours({ boxes: Math.max(0, r.orders), packs: Math.max(0, r.packs), deliveries: Math.max(0, r.deliveries), deliveryLines: Math.max(0, r.deliveryLines) }, r.weights);
+    // Deliveries alone aren't a packing and wrapping day.
+    const benchMinutes = (e.packingHours + e.wrappingHours) * 60;
+    const workMinutes = benchMinutes > 0 ? benchMinutes + e.deliveryHours * 60 : 0;
+    const f = workMinutes > 0 ? finishFrom({ clockMinutes: startMinutes, workMinutes, breaks }) : null;
+    if (f) {
+      // The last packs can't be wrapped before the line has built its last batch.
+      const held = r.packs > 0 && line != null && line.estimateMinutes > f.finishMinutes;
+      out.push({
+        station: "room",
+        estimateMinutes: held ? line!.estimateMinutes : f.finishMinutes,
+        cleanDownMinutes: 0,
+        basis: {
+          startMinutes, amount: r.orders, unit: "orders", perHour: r.weights.packingPerHour,
+          packs: r.packs, packsPerHour: r.weights.wrappingPerHour,
+          deliveries: r.deliveries, deliveryLines: r.deliveryLines, deliveryWorkMinutes: Math.round(e.deliveryHours * 60),
+          workMinutes: Math.round(workMinutes),
+          breakMinutes: f.breaksAdded.reduce((sum, b) => sum + b.minutes, 0),
+          ...(held ? { waitsForLine: true } : {}),
+        },
+      });
+    }
   }
 
   const p = inputs.prep;

@@ -8,6 +8,11 @@
 //   left ÷ the rate, from now, plus the breaks still to come,
 //   plus the clean-down where the station has one
 //
+// Packing and wrapping are ONE time too, shown on both tiles — "This is one
+// shift: it's packing and wrapping … They both pack, and then they both
+// wrap": the orders left, then the packs left, plus the deliveries still due
+// in, at the room's standards.
+//
 // The production line is ONE time, shown on Sheeting, Building and Ovens
 // alike — "they pretty much will finish at the same time. We'll just do
 // building as the measurement" — and it runs at TODAY's run rate, not the
@@ -44,6 +49,14 @@ export interface FinishTimesFacts {
     packingPerHour: number;
     todayWrappingPerHour: number | null;
     todayPackingPerHour: number | null;
+    /** Goods-in is the room's work too: minutes a delivery, and a line on it. */
+    deliveryMinutes?: number;
+    lineMinutes?: number;
+    /** Booked for today and not yet received. */
+    deliveriesLeft?: number;
+    deliveryLinesLeft?: number;
+    /** The team has closed the packing and wrapping shift down for today. */
+    closedDown?: boolean;
   } | null;
   prep: {
     /** Graeme's standard: one person comfortably preps `batches` in `hours`
@@ -91,12 +104,14 @@ export const isFinished = (t: TileTime | null | undefined): t is TileFinished =>
 
 export type FinishTileKey = "prep" | "packing" | "wrapping" | "dough_sheeting" | "building" | "ovens";
 
-/** The stations the morning's record is kept for. */
-export type FinishStation = "line" | "packing" | "wrapping" | "prep";
+/** The stations the morning's record is kept for. "room" is the packing and
+ *  wrapping shift. */
+export type FinishStation = "line" | "room" | "prep";
 
-/** Which record each tile reads: the line's one time on all three of its tiles. */
+/** Which record each tile reads: the line's one time on all three of its
+ *  tiles, the room's on both of its. */
 export const TILE_STATION: Record<FinishTileKey, FinishStation> = {
-  prep: "prep", packing: "packing", wrapping: "wrapping", dough_sheeting: "line", building: "line", ovens: "line",
+  prep: "prep", packing: "room", wrapping: "room", dough_sheeting: "line", building: "line", ovens: "line",
 };
 
 /** Within this many minutes of the prediction reads as on time (the KPI report's own line). */
@@ -122,8 +137,11 @@ export function finishedStations(facts: FinishTimesFacts, counts: RoomCounts, pr
   const done = (c: StationCount | null) => c != null && c.total > 0 && c.left === 0;
   const out: FinishStation[] = [];
   if (facts.line && done(facts.line.building)) out.push("line");
-  if (done(countOf(counts.ordersPacked, counts.ordersTotal))) out.push("packing");
-  if (done(countOf(counts.packsWrapped, counts.packsTotal))) out.push("wrapping");
+  // The room: closed down for the day, or every order packed and every pack wrapped.
+  const orders = countOf(counts.ordersPacked, counts.ordersTotal);
+  const packs = countOf(counts.packsWrapped, counts.packsTotal);
+  const allDone = orders != null && packs != null && orders.total + packs.total > 0 && orders.left === 0 && packs.left === 0;
+  if (facts.room?.closedDown || allDone) out.push("room");
   if (prepWork && prepWork.tasks > 0 && prepWork.tasksLeft === 0) out.push("prep");
   return out;
 }
@@ -186,6 +204,44 @@ function lineFinish(facts: FinishTimesFacts): TileFinish | null {
 const countOf = (done: number | null, total: number | null): StationCount | null =>
   done == null || total == null ? null : { done, total, left: Math.max(0, total - done) };
 
+// ── The packing and wrapping shift ──────────────────────────────────────────
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/**
+ * The room's one finish time: the orders still to pack, then the packs still
+ * to wrap, plus the deliveries still due in — and never before the line has
+ * built its last batch, whose packs are the last to wrap. Null until both
+ * counts are in, and once there's nothing left to pack or wrap.
+ */
+function roomFinish(facts: FinishTimesFacts, counts: RoomCounts): TileFinish | null {
+  const r = facts.room;
+  const orders = countOf(counts.ordersPacked, counts.ordersTotal);
+  const packs = countOf(counts.packsWrapped, counts.packsTotal);
+  if (!r || !orders || !packs || orders.left + packs.left <= 0) return null;
+  const packing = orders.left > 0 ? minutesAtRate(orders.left, r.packingPerHour) : 0;
+  const wrapping = packs.left > 0 ? minutesAtRate(packs.left, r.wrappingPerHour) : 0;
+  if (packing == null || wrapping == null) return null;
+  const deliveries = Math.max(0, r.deliveriesLeft ?? 0);
+  const goodsIn = deliveries * Math.max(0, r.deliveryMinutes ?? 0) + Math.max(0, r.deliveryLinesLeft ?? 0) * Math.max(0, r.lineMinutes ?? 0);
+  // The room has no signal like the line's: a break whose time hasn't come is still to come.
+  const f = finishFrom({ clockMinutes: facts.nowMinutes, workMinutes: packing + wrapping + goodsIn, breaks: breaksStillAhead(facts.dayBreaks, facts.nowMinutes) });
+  if (!f) return null;
+  const left = [
+    orders.left > 0 ? `${plural(orders.left, "order", "orders")} to pack at ${rate(r.packingPerHour)} an hour` : null,
+    packs.left > 0 ? `${plural(packs.left, "pack", "packs")} to wrap at ${rate(r.wrappingPerHour)} an hour` : null,
+    deliveries > 0 ? `${plural(deliveries, "delivery", "deliveries")} still due in (${formatDuration(goodsIn)})` : null,
+  ].filter(Boolean).join(", ");
+  const detail = `${left}: done ${formatClock(f.finishMinutes)}${withBreaks(f.breaksAdded.map(b => b.label))}`;
+  const l = facts.line;
+  const lastBuilt = packs.left > 0 && l && l.building.left > 0
+    ? finishFrom({ clockMinutes: l.clockMinutes, workMinutes: minutesAtRate(l.building.left, lineRate(l).perHour) ?? NaN, breaks: l.breaksAhead })
+    : null;
+  return lastBuilt && lastBuilt.finishMinutes > f.finishMinutes
+    ? tile(lastBuilt.finishMinutes, `${detail} — but the line's last batch isn't built until ${formatClock(lastBuilt.finishMinutes)}`)
+    : tile(f.finishMinutes, detail);
+}
+
 // ── Prep ────────────────────────────────────────────────────────────────────
 
 export interface PrepReading {
@@ -246,27 +302,10 @@ export function tileFinishTimes(
   facts: FinishTimesFacts, counts: RoomCounts, prep: { work: PrepWork | null; batches: number } | null,
 ): Record<FinishTileKey, TileFinish | null> {
   const out = { ...NO_TILE_FINISHES };
-  const l = facts.line;
   // Sheeting, building and the ovens finish together: building's time on all three.
   out.building = out.dough_sheeting = out.ovens = lineFinish(facts);
-  const r = facts.room;
-  if (r) {
-    // The room has no signal like the line's: a break whose time hasn't come is still to come.
-    const breaks = breaksStillAhead(facts.dayBreaks, facts.nowMinutes);
-    const packs = countOf(counts.packsWrapped, counts.packsTotal);
-    const orders = countOf(counts.ordersPacked, counts.ordersTotal);
-    if (orders) out.packing = stationFinish(orders, "orders", r.packingPerHour, facts.nowMinutes, breaks, facts.cleanDownMinutes.packing);
-    if (packs) {
-      const wrap = stationFinish(packs, "packs", r.wrappingPerHour, facts.nowMinutes, breaks, facts.cleanDownMinutes.wrapping);
-      // Wrapping can't finish before the line has built its last batch.
-      const lastBuilt = l && l.building.left > 0
-        ? finishFrom({ clockMinutes: l.clockMinutes, workMinutes: minutesAtRate(l.building.left, lineRate(l).perHour) ?? NaN, breaks: l.breaksAhead })
-        : null;
-      out.wrapping = wrap && lastBuilt && lastBuilt.finishMinutes > wrap.minutes
-        ? tile(lastBuilt.finishMinutes, `${wrap.detail} — but the line's last batch isn't built until ${formatClock(lastBuilt.finishMinutes)}`)
-        : wrap;
-    }
-  }
+  // Packing and wrapping are one shift: the room's time on both.
+  out.packing = out.wrapping = roomFinish(facts, counts);
   if (prep) out.prep = prepReading(facts, prep.work, prep.batches)?.finish ?? null;
   return out;
 }

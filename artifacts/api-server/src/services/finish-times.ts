@@ -29,6 +29,8 @@ import { loadRoomConfig } from "./room-kpi-job";
 import { roomForDay } from "./room-live";
 import { prepKpiToday, prepStandards } from "./prep-kpi";
 import { morningRecordState, type MorningRecordState } from "./finish-time-record";
+import { roomDeliveriesToday } from "./room-deliveries";
+import { loadCloseDowns } from "./shift-close-down";
 
 export interface LineFacts {
   planId: number;
@@ -53,6 +55,14 @@ export interface RoomFacts {
   /** Today's own pace; null until it can be measured. */
   todayWrappingPerHour: number | null;
   todayPackingPerHour: number | null;
+  /** Goods-in is the room's work too: minutes a delivery and a line on it. */
+  deliveryMinutes: number;
+  lineMinutes: number;
+  /** Booked for today and not yet received. */
+  deliveriesLeft: number;
+  deliveryLinesLeft: number;
+  /** The team has closed the packing and wrapping shift down for today. */
+  closedDown: boolean;
 }
 
 export interface PrepFacts {
@@ -102,12 +112,22 @@ async function lineFacts(planId: number, now: Date, std: Awaited<ReturnType<type
 }
 
 async function roomFacts(today: string): Promise<RoomFacts> {
-  const [config, live] = await Promise.all([loadRoomConfig(), roomForDay(today).catch(() => null)]);
+  const [config, live, deliveries, closeDowns] = await Promise.all([
+    loadRoomConfig(),
+    roomForDay(today).catch(() => null),
+    roomDeliveriesToday(today).catch(() => null),
+    loadCloseDowns(today, today).catch(() => null),
+  ]);
   return {
     wrappingPerHour: config.weights.wrappingPerHour,
     packingPerHour: config.weights.packingPerHour,
     todayWrappingPerHour: live?.packsPerHour ?? null,
     todayPackingPerHour: live?.boxesPerHour ?? null,
+    deliveryMinutes: config.weights.deliveryMinutes,
+    lineMinutes: config.weights.lineMinutes,
+    deliveriesLeft: deliveries?.left.deliveries ?? 0,
+    deliveryLinesLeft: deliveries?.left.lines ?? 0,
+    closedDown: closeDowns?.has(today) ?? false,
   };
 }
 

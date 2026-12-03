@@ -4,13 +4,14 @@ import { differenceMinutes, morningEstimates, recordIsOpen, summarise, type Morn
 const snack = { id: "morning", label: "Morning break", anchorMinutes: 9 * 60 + 15, minutes: 22 };
 const lunch = { id: "lunch", label: "Lunch", anchorMinutes: 12 * 60 + 15, minutes: 42 };
 
+const weights = { packingPerHour: 55, wrappingPerHour: 115, deliveryMinutes: 10, lineMinutes: 2 };
+
 const inputs = (over: Partial<MorningInputs> = {}): MorningInputs => ({
   startMinutes: 7 * 60,
   breaks: [snack, lunch],
   cleanDownMinutes: { building: 45 },
   line: { batches: 130, perHour: 20 },
-  packing: { orders: 110, perHour: 55 },
-  wrapping: { packs: 460, perHour: 115 },
+  room: { orders: 110, packs: 460, deliveries: 0, deliveryLines: 0, weights },
   prep: { batches: 110, standard: { batches: 110, goodDayBatches: 138, hours: 8 }, people: 1 },
   ...over,
 });
@@ -26,20 +27,31 @@ describe("the morning estimate", () => {
     expect(line.basis).toEqual({ startMinutes: 420, amount: 130, unit: "batches", perHour: 20, workMinutes: 390, breakMinutes: 64 });
   });
 
-  it("packing: only the breaks that fall inside its day", () => {
-    // 110 ÷ 55 = 2h: 09:00 — the morning break hasn't come; no breaks.
-    expect(of(inputs(), "packing")!.estimateMinutes).toBe(9 * 60);
-    // 165 orders = 3h: 10:00, + the morning break = 10:22.
-    expect(of(inputs({ packing: { orders: 165, perHour: 55 } }), "packing")!.estimateMinutes).toBe(10 * 60 + 22);
+  // Graeme, 3 Dec 2026: "This is one shift: it's packing and wrapping … how
+  // long does it take to pack and wrap based on the orders and the production
+  // that needs wrapping that day, and also the deliveries that come in?"
+  it("the packing and wrapping shift: the orders, then the packs, then the deliveries — one time", () => {
+    // 110 ÷ 55 = 2h packing + 460 ÷ 115 = 4h wrapping = 6h: 07:00 → 13:00, + 22 + 42 = 14:04.
+    const room = of(inputs({ line: null }), "room")!;
+    expect(room.estimateMinutes).toBe(14 * 60 + 4);
+    expect(room.basis).toMatchObject({ amount: 110, unit: "orders", perHour: 55, packs: 460, packsPerHour: 115, workMinutes: 360, breakMinutes: 64 });
+    // Three deliveries of four lines each: 3 × 10 + 12 × 2 = 54 minutes more.
+    const busy = of(inputs({ line: null, room: { orders: 110, packs: 460, deliveries: 3, deliveryLines: 12, weights } }), "room")!;
+    expect(busy.estimateMinutes).toBe(14 * 60 + 58);
+    expect(busy.basis).toMatchObject({ deliveries: 3, deliveryLines: 12, deliveryWorkMinutes: 54, workMinutes: 414 });
+    // There is no separate packing or wrapping estimate any more.
+    expect(morningEstimates(inputs()).map(e => e.station)).toEqual(["line", "room", "prep"]);
   });
 
-  it("wrapping: held to the line's last batch when it would finish sooner", () => {
-    // 460 ÷ 115 = 4h: 11:00 + 22 = 11:22 — but the line builds until 14:34.
-    const w = of(inputs(), "wrapping")!;
-    expect(w.estimateMinutes).toBe(14 * 60 + 34);
-    expect(w.basis.waitsForLine).toBe(true);
-    // With no line today its own time stands.
-    expect(of(inputs({ line: null }), "wrapping")!.estimateMinutes).toBe(11 * 60 + 22);
+  it("the shift is held to the line's last batch when its own work would be done sooner", () => {
+    // 55 orders (1h) + 230 packs (2h): 10:00 + 22 = 10:22 — but the line builds until 14:34.
+    const r = of(inputs({ room: { orders: 55, packs: 230, deliveries: 0, deliveryLines: 0, weights } }), "room")!;
+    expect(r.estimateMinutes).toBe(14 * 60 + 34);
+    expect(r.basis.waitsForLine).toBe(true);
+    // A packing-only day (nothing to wrap) doesn't wait for the line.
+    const packOnly = of(inputs({ room: { orders: 55, packs: 0, deliveries: 0, deliveryLines: 0, weights } }), "room")!;
+    expect(packOnly.estimateMinutes).toBe(8 * 60);
+    expect(packOnly.basis.waitsForLine).toBeUndefined();
   });
 
   it("prep: Graeme's standard, shared between the people on the rota", () => {
@@ -58,8 +70,10 @@ describe("the morning estimate", () => {
   });
 
   it("has no estimate for a station with nothing to do or no rate", () => {
-    const e = morningEstimates(inputs({ line: null, packing: { orders: 0, perHour: 55 }, wrapping: { packs: 100, perHour: 0 }, prep: null }));
+    const e = morningEstimates(inputs({ line: null, room: { orders: 0, packs: 100, deliveries: 0, deliveryLines: 0, weights: { ...weights, wrappingPerHour: 0 } }, prep: null }));
     expect(e).toEqual([]);
+    // Deliveries alone aren't a packing and wrapping day.
+    expect(morningEstimates(inputs({ line: null, room: { orders: 0, packs: 0, deliveries: 4, deliveryLines: 9, weights }, prep: null }))).toEqual([]);
   });
 });
 

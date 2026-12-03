@@ -8,13 +8,13 @@
 // file only puts them into words for Analytics → KPIs → Finish times. Pure.
 import { formatClock, formatDuration } from "@workspace/production-schedule";
 
-export const RECORD_STATIONS = ["line", "packing", "wrapping", "prep"] as const;
+/** "room" is the packing and wrapping shift: one team, one finish time. */
+export const RECORD_STATIONS = ["line", "room", "prep"] as const;
 export type RecordStation = (typeof RECORD_STATIONS)[number];
 
 export const RECORD_STATION_NAMES: Record<RecordStation, string> = {
   line: "Production line",
-  packing: "Packing",
-  wrapping: "Wrapping",
+  room: "Packing & wrapping",
   prep: "Prep",
 };
 

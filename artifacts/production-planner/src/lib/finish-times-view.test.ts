@@ -88,31 +88,51 @@ describe("the production line's tiles", () => {
   });
 });
 
-describe("the packing room's tiles", () => {
-  it("packing: orders left at 55 an hour, with lunch still to come by the clock", () => {
-    // 110 orders is 2 hours: 13:00, + lunch.
+// Graeme, 3 Dec 2026: "The packing finish time and the wrapping finish time:
+// we actually only just want one finish time. This is one shift … They both
+// pack, and then they both wrap." Regression: the two tiles had a time each
+// (packing "predicted 11:30" for 200 orders, as if nobody ever wrapped).
+describe("the packing and wrapping shift's tiles", () => {
+  const withRoom = (over: Partial<NonNullable<FinishTimesFacts["room"]>>, rest: Partial<FinishTimesFacts> = {}) =>
+    facts({ ...rest, room: { ...facts().room!, ...over } });
+
+  it("one time on both tiles: the orders left, then the packs left, with lunch still to come by the clock", () => {
+    // 110 orders at 55 is 2 hours, 230 packs at 115 is 2 more: 11:00 → 15:00, + lunch.
     const t = tileFinishTimes(facts(), counts, null);
-    expect(t.packing!.time).toBe("13:42");
+    expect(t.packing!.time).toBe("15:42");
+    expect(t.wrapping).toEqual(t.packing);
+    expect(t.packing!.detail).toBe("110 orders to pack at 55 an hour, 230 packs to wrap at 115 an hour: done 15:42, lunch still to come");
   });
 
-  it("wrapping: packs left at 115 an hour — but never before the line's last batch is built", () => {
-    // 230 packs is 2 hours: 13:42 with lunch. The line, at today's 18 an hour, builds until 15:02.
-    const t = tileFinishTimes(facts(), counts, null);
-    expect(t.wrapping!.time).toBe("15:02");
-    // With the line finished, wrapping's own time stands.
+  it("adds the deliveries still due in, at the room's own minutes", () => {
+    // 2 deliveries × 10 + 5 lines × 2 = 30 minutes more.
+    const t = tileFinishTimes(withRoom({ deliveryMinutes: 10, lineMinutes: 2, deliveriesLeft: 2, deliveryLinesLeft: 5 }), counts, null);
+    expect(t.wrapping!.time).toBe("16:12");
+    expect(t.wrapping!.detail).toContain("2 deliveries still due in (30m)");
+  });
+
+  it("is never before the line's last batch is built — its packs are the last to wrap", () => {
+    // Packing done, 30 packs left (16 minutes): but the line, at today's 18 an hour, builds until 15:02.
+    const nearly = { packsWrapped: 500, packsTotal: 530, ordersPacked: 150, ordersTotal: 150 };
+    expect(tileFinishTimes(facts(), nearly, null).wrapping!.time).toBe("15:02");
+    expect(tileFinishTimes(facts(), nearly, null).packing!.time).toBe("15:02");
+    // With the line finished, the shift's own time stands.
     const f = facts();
-    const lineDone = tileFinishTimes({ ...f, line: { ...f.line!, building: { done: 110, total: 110, left: 0 } } }, counts, null);
-    expect(lineDone.wrapping!.time).toBe("13:42");
+    const lineDone = tileFinishTimes({ ...f, line: { ...f.line!, building: { done: 110, total: 110, left: 0 } } }, nearly, null);
+    expect(lineDone.wrapping!.time).toBe("11:16");
   });
 
   it("stops adding lunch once its time has passed", () => {
-    expect(tileFinishTimes(facts({ nowMinutes: 13 * 60, line: null }), counts, null).packing!.time).toBe("15:00");
+    expect(tileFinishTimes(facts({ nowMinutes: 13 * 60, line: null }), counts, null).packing!.time).toBe("17:00");
   });
 
-  it("shows nothing while the counts aren't in, or once everything is done", () => {
+  it("shows nothing until both counts are in, or once everything is packed and wrapped", () => {
     expect(tileFinishTimes(facts(), none, null).packing).toBeNull();
     expect(tileFinishTimes(facts(), none, null).wrapping).toBeNull();
-    expect(tileFinishTimes(facts(), { ...counts, ordersPacked: 150 }, null).packing).toBeNull();
+    expect(tileFinishTimes(facts(), { ...counts, packsWrapped: null, packsTotal: null }, null).packing).toBeNull();
+    expect(tileFinishTimes(facts(), { packsWrapped: 530, packsTotal: 530, ordersPacked: 150, ordersTotal: 150 }, null).wrapping).toBeNull();
+    // Deliveries alone don't make a finish time.
+    expect(tileFinishTimes(withRoom({ deliveryMinutes: 10, lineMinutes: 2, deliveriesLeft: 3, deliveryLinesLeft: 9 }), { packsWrapped: 530, packsTotal: 530, ordersPacked: 150, ordersTotal: 150 }, null).packing).toBeNull();
   });
 });
 
@@ -194,9 +214,13 @@ describe("a finished station", () => {
     const line = (left: number) => ({ ...facts().line!, building: { done: 110 - left, total: 110, left } });
     // Nothing finished mid-morning.
     expect(finishedStations(facts(), counts, work())).toEqual([]);
-    // The line's last batch built; every order packed; every pack wrapped; every prep task ticked.
-    expect(finishedStations(facts({ line: line(0) }), { packsWrapped: 530, packsTotal: 530, ordersPacked: 150, ordersTotal: 150 }, work({ tasksLeft: 0 })))
-      .toEqual(["line", "packing", "wrapping", "prep"]);
+    // The line's last batch built; every order packed and every pack wrapped; every prep task ticked.
+    const all = { packsWrapped: 530, packsTotal: 530, ordersPacked: 150, ordersTotal: 150 };
+    expect(finishedStations(facts({ line: line(0) }), all, work({ tasksLeft: 0 }))).toEqual(["line", "room", "prep"]);
+    // The room is one shift: packing done with packs still to wrap isn't finished…
+    expect(finishedStations(facts(), { ...all, packsWrapped: 500 }, null)).toEqual([]);
+    // …unless the team has closed the shift down for the day.
+    expect(finishedStations(facts({ room: { ...facts().room!, closedDown: true } }), { ...all, packsWrapped: 500 }, null)).toEqual(["room"]);
     // One batch short isn't finished; nor is a day with nothing planned or counts still loading.
     expect(finishedStations(facts({ line: line(1) }), { packsWrapped: 0, packsTotal: 0, ordersPacked: 0, ordersTotal: 0 }, work({ tasks: 0, tasksLeft: 0 }))).toEqual([]);
     expect(finishedStations(facts({ line: null }), none, null)).toEqual([]);

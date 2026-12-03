@@ -3,8 +3,8 @@
  * database half (Graeme, 3 Dec 2026; Objective G). Rules and the reasons for
  * them: lib/finish-time-record.ts.
  *
- * WRITING. The dashboard knows the day's totals (orders to pack, packs to
- * wrap, batches to prep for) from the same reads its tiles use, so it sends
+ * WRITING. The dashboard knows the day's totals (orders to pack and packs to
+ * wrap — the room's one estimate — and batches to prep for) from the same reads its tiles use, so it sends
  * them here once the record is open; the estimate itself is worked out on
  * the server from the standards. First estimate of the day per station wins
  * (unique index + ON CONFLICT DO NOTHING), so many screens posting at once
@@ -32,6 +32,7 @@ import { getOrdersByTag } from "./shopify";
 import { loadRoomConfig } from "./room-kpi-job";
 import { loadWrappingSubs } from "./room-live";
 import { prepKpiDays } from "./prep-kpi";
+import { roomDeliveriesToday } from "./room-deliveries";
 
 const START_TIME_SETTING = "building_start_time";
 
@@ -97,15 +98,19 @@ export async function recordMorningEstimates(totals: MorningTotals, userId: numb
   if (!RECORD_STATIONS.some(wanted)) return { open: true, recorded: [] };
 
   const positive = (n: number | null) => (n != null && n > 0 ? n : null);
-  const orders = wanted("packing") ? positive(totals.ordersTotal) : null;
-  const packs = wanted("wrapping") ? positive(totals.packsTotal) : null;
+  // The room is one estimate from both of its totals, so it waits until the
+  // dashboard has both (a day with nothing to pack or wrap sends 0).
+  const roomWanted = wanted("room") && totals.ordersTotal != null && totals.packsTotal != null
+    && (totals.ordersTotal > 0 || totals.packsTotal > 0);
   const prepFor = wanted("prep") ? positive(totals.prepBatches) : null;
-  // The line is read even when only wrapping is wanted: wrapping waits for it.
-  const needLine = totals.planId != null && (wanted("line") || packs != null);
-  const [std, batches, room, people] = await Promise.all([
+  // The line is read even when only the room is wanted: its last packs wait for it.
+  const needLine = totals.planId != null && (wanted("line") || roomWanted);
+  const [std, batches, room, deliveries, people] = await Promise.all([
     getStandardBreakConfig(),
     needLine ? lineBatches(totals.planId!, today).catch(() => null) : Promise.resolve(null),
-    orders != null || packs != null ? loadRoomConfig() : Promise.resolve(null),
+    roomWanted ? loadRoomConfig() : Promise.resolve(null),
+    // Unreadable deliveries cost the estimate its goods-in, not the estimate.
+    roomWanted ? roomDeliveriesToday(today).then(d => d.expected).catch(() => ({ deliveries: 0, lines: 0 })) : Promise.resolve(null),
     prepFor != null ? prepPeopleToday(today).catch(() => null) : Promise.resolve(null),
   ]);
 
@@ -114,8 +119,9 @@ export async function recordMorningEstimates(totals: MorningTotals, userId: numb
     breaks: standardDayBreaks(std),
     cleanDownMinutes: cleanDownMinutes(saved(CLEAN_DOWN_SETTING)),
     line: batches != null ? { batches, perHour: BUILDING_TARGET_BATCHES_PER_HOUR } : null,
-    packing: orders != null && room ? { orders, perHour: room.weights.packingPerHour } : null,
-    wrapping: packs != null && room ? { packs, perHour: room.weights.wrappingPerHour } : null,
+    room: roomWanted && room && deliveries
+      ? { orders: totals.ordersTotal!, packs: totals.packsTotal!, deliveries: deliveries.deliveries, deliveryLines: deliveries.lines, weights: room.weights }
+      : null,
     prep: prepFor != null ? { batches: prepFor, standard: prepStandard(saved(PREP_STANDARD_SETTING)), people } : null,
   }).filter(e => wanted(e.station));
   if (estimates.length === 0) return { open: true, recorded: [] };
@@ -146,10 +152,11 @@ async function actualFinish(day: string, station: RecordStation): Promise<number
       .where(and(gte(prepSessionCompletionsTable.completedAt, start), lt(prepSessionCompletionsTable.completedAt, end)));
     return row?.at ? londonMinuteOfDay(new Date(row.at)) : null;
   }
-  if (station === "wrapping") return lastOf((await loadWrappingSubs(day)).map(s => s.ts));
-  // Packing: the day's orders, the moments they were fulfilled on the day itself.
-  const stamps = packingTimestamps(fulfilledOrders(await getOrdersByTag(packingDeliveryTag(day))));
-  return lastOf(stamps.filter(t => t >= start.getTime() && t < end.getTime()));
+  // The room: the later of its last order packed and its last pack wrapped.
+  // Packing is the day's orders, the moments they were fulfilled on the day itself.
+  const [wraps, orders] = await Promise.all([loadWrappingSubs(day), getOrdersByTag(packingDeliveryTag(day))]);
+  const packed = packingTimestamps(fulfilledOrders(orders)).filter(t => t >= start.getTime() && t < end.getTime());
+  return lastOf([...wraps.map(s => s.ts), ...packed]);
 }
 
 // ── Today's finished stations, for the dashboard's tiles ────────────────────
@@ -223,8 +230,8 @@ export interface FinishTimeReport {
   summary: Record<RecordStation, StationSummary>;
 }
 
-/** Packing's actual is a Shopify read per day: this many a report, one at a
- *  time, so a long range opened after months can't flood Shopify (the rest
+/** The room's actual is a Shopify read per day (its packing): this many a
+ *  report, one at a time, so a long range opened after months can't flood Shopify (the rest
  *  settle on the next reads). */
 const PACKING_SETTLES_PER_REPORT = 10;
 
@@ -246,9 +253,9 @@ async function settleActuals(rows: FinishTimeRecord[], today: string): Promise<v
     }
   };
   const unsettled = rows.filter(r => r.day < today && r.actualSetAt == null && isRecordStation(r.station));
-  await Promise.all(unsettled.filter(r => r.station !== "packing").map(settle));
+  await Promise.all(unsettled.filter(r => r.station !== "room").map(settle));
   // Newest first, so the days being looked at are the ones filled in.
-  const packing = unsettled.filter(r => r.station === "packing").sort((x, y) => y.day.localeCompare(x.day));
+  const packing = unsettled.filter(r => r.station === "room").sort((x, y) => y.day.localeCompare(x.day));
   for (const r of packing.slice(0, PACKING_SETTLES_PER_REPORT)) await settle(r);
 }
 
@@ -266,7 +273,7 @@ export async function finishTimeReport(from: string, to: string, now: Date = new
   }));
 
   const byDay = new Map<string, Partial<Record<RecordStation, ReportStation>>>();
-  const differences: Record<RecordStation, Array<number | null>> = { line: [], packing: [], wrapping: [], prep: [] };
+  const differences: Record<RecordStation, Array<number | null>> = { line: [], room: [], prep: [] };
   for (const r of rows) {
     if (!isRecordStation(r.station)) continue;
     const isToday = r.day === today;
@@ -281,6 +288,6 @@ export async function finishTimeReport(from: string, to: string, now: Date = new
   return {
     from, to, today,
     days: [...byDay.entries()].sort((a, b) => b[0].localeCompare(a[0])).map(([date, stations]) => ({ date, today: date === today, stations })),
-    summary: { line: summarise(differences.line), packing: summarise(differences.packing), wrapping: summarise(differences.wrapping), prep: summarise(differences.prep) },
+    summary: { line: summarise(differences.line), room: summarise(differences.room), prep: summarise(differences.prep) },
   };
 }

@@ -16,8 +16,16 @@ export interface FinishTimeBasis {
   /** Prep only: people it was shared between, and whether the rota said so. */
   people?: number;
   peopleKnown?: boolean;
-  /** Wrapping only: held to the line's last batch. */
+  /** The room (and, before 3 Dec 2026, wrapping): held to the line's last batch. */
   waitsForLine?: boolean;
+  /** The packing and wrapping room only — amount/perHour above are its
+   *  orders; these are the rest of its day. */
+  packs?: number;
+  packsPerHour?: number;
+  deliveries?: number;
+  deliveryLines?: number;
+  /** Minutes of the work that are goods-in. */
+  deliveryWorkMinutes?: number;
 }
 
 // The morning's estimated finish per station, and the real finish beside it
@@ -26,7 +34,7 @@ export interface FinishTimeBasis {
 export const finishTimeRecordsTable = pgTable("finish_time_records", {
   id: serial("id").primaryKey(),
   day: date("day").notNull(),
-  station: text("station").notNull(), // line | packing | wrapping | prep
+  station: text("station").notNull(), // line | room | prep (packing | wrapping: 3 Dec 2026 only)
   estimateMinutes: integer("estimate_minutes").notNull(),
   cleanDownMinutes: integer("clean_down_minutes").notNull().default(0),
   basis: jsonb("basis").$type<FinishTimeBasis>().notNull(),

@@ -514,12 +514,15 @@ export default function Dashboard() {
 
   // "Est. finish" on the tiles that have one (Graeme, 3 Dec 2026: "a little
   // estimated finish time on the actual relevant dashboard items, not a new
-  // panel"). Sheeting, building and the ovens share the line's one time.
+  // panel"). Sheeting, building and the ovens share the line's one time;
+  // packing and wrapping share the shift's.
   // Shown to everyone (opened to the team 3 Dec 2026).
   const finish = useTileFinishTimes({
     todayPlanId,
-    packsWrapped: totalBatches?.packsWrapped ?? null,
-    packsTotal: totalBatches?.packsTotal ?? null,
+    // No plan today = nothing to wrap (0, not "still loading"): the packing
+    // and wrapping shift's one time then rests on the orders alone.
+    packsWrapped: plans && todayPlanIds.length === 0 ? 0 : totalBatches?.packsWrapped ?? null,
+    packsTotal: plans && todayPlanIds.length === 0 ? 0 : totalBatches?.packsTotal ?? null,
     ordersPacked: todayIndex >= 0 ? currentWeekOrders![todayIndex].fulfilledCount : null,
     ordersTotal: todayIndex >= 0 ? currentWeekOrders![todayIndex].orderCount : null,
     prepPlanId,
