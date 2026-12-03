@@ -72,6 +72,7 @@ export const TOOLS: ToolDef[] = [
         klaviyo: { connected: (klaviyo.rows[0]?.n ?? 0) > 0, tools: ["get_email_summary"] },
         production_plans: { ...range(plans), tools: ["get_production_summary"] },
         team_efficiency_days: { ...range(eff), tools: ["get_production_summary"], note: "Packs made, paid hours and headcount per production day." },
+        packaging_stock: { tools: ["get_packaging_check"], note: "Live: courier boxes, insulation and ice packs against the next 7 days' booked orders." },
       };
       return { summary: `Orders ${sources.shopify_orders.from} to ${sources.shopify_orders.to}; QuickBooks ${sources.quickbooks.connected ? "connected" : "not connected"}; Klaviyo ${sources.klaviyo.connected ? "connected" : "not connected"}.`, today: londonDateString(), sources };
     },
@@ -360,6 +361,42 @@ export const TOOLS: ToolDef[] = [
         });
       }
       return { summary: `${ms[0]} to ${ms[ms.length - 1]}: ${gbp(total)} of email-attributed revenue.`, months: out };
+    },
+  },
+  {
+    // Graeme, 3 Dec 2026: the Orders page still listed small courier boxes
+    // after one order had arrived with another due — "We need to be able to
+    // see the stock levels of these items." The page's own check, with the
+    // working it no longer prints, so the figures can be read and the rule
+    // put right. Supplies and counts only: nothing about customers.
+    name: "get_packaging_check",
+    title: "Packaging stock against the next 7 days' orders",
+    description: "The Orders page's big-week packaging check with its working, live. For each supply flagged as used per order (courier boxes, insulation, ice packs): the worked-out stock on the shelf and the stock count it comes from, what is on order and when each delivery is due, what the next 7 days' booked orders need, the kanban card's level and state, and whether the page lists it as running short. Also the week's booked orders against the usual, day by day.",
+    input: {},
+    async run() {
+      // Loaded on demand: it pulls in the orders mirror and the stock ledger.
+      const { loadDespatchPackagingForecast } = await import("../lib/despatch-packaging-data");
+      const f = await loadDespatchPackagingForecast();
+      if (!f.setUp) return { summary: "The packaging check isn't set up: no supply is flagged as used per order.", today: f.today, items: [] };
+      const listed = f.week?.busy ? f.items.filter(i => i.status === "order_early") : [];
+      return {
+        summary: `${f.week?.booked ?? 0} orders booked to go out in the next 7 days (usually about ${f.week?.usual ?? 0}${f.week?.busy ? ", higher than normal" : ""}). Listed as running short on the Orders page: ${listed.length ? listed.map(i => i.name).join(", ") : "nothing"}.`,
+        today: f.today,
+        week: f.week,
+        days: f.days,
+        ice_packs_per_box: f.icePacks,
+        orders_fresh: f.ordersFresh,
+        items: f.items.map(i => ({
+          name: i.name, unit: i.unit, supplier: i.supplierName, used_by: i.box, ice_rule: i.iceRule,
+          status: i.status, listed_on_orders_page: listed.includes(i),
+          stock_worked_out: i.stock,
+          stock_basis: i.basis && { counted: i.basis.countedQty, counted_on: i.basis.countedOn, delivered_since: i.basis.receivedSince, used_since: i.basis.usedSince, orders_since: i.basis.ordersSince },
+          needed_next_7_days: i.need,
+          on_order: i.onOrder, on_order_due_in_7_days: i.inboundDue, on_order_lines: i.inbound,
+          runs_out_on: i.runsOutOn, short_by: i.shortBy, order_by: i.orderBy,
+          kanban_level: i.kanbanLevel, card_pulled_or_ordered: i.cardPulled, lead_time_days: i.leadTimeDays,
+        })),
+      };
     },
   },
 ];

@@ -58,6 +58,11 @@ export interface PackagingItemForecast {
   inboundDue: number;
   /** Everything on order, whenever it's due. */
   onOrder: number;
+  /** Each open order line counted, in the item's unit (date null = undated). */
+  inbound: Array<{ date: string | null; qty: number }>;
+  /** The kanban card's safety stock in the item's unit (null = no usable card). */
+  kanbanLevel: number | null;
+  leadTimeDays: number;
   runsOutOn: string | null;
   shortBy: number;
   orderBy: string | null;
@@ -188,6 +193,7 @@ export async function loadDespatchPackagingForecast(now: Date = new Date()): Pro
     const common = {
       ingredientId: i.id, name: i.name, unit: unitWord(i.unit, 2), supplierName: sup?.name ?? null,
       box: link.box, iceRule: link.iceRule, onOrder, cardPulled,
+      inbound, kanbanLevel: i.kanbanEnabled ? kanbanPullLevel(i) : null, leadTimeDays: sup?.leadTimeDays ?? 1,
     };
 
     const ledger = ledgers.get(i.id)?.ledger;
@@ -203,7 +209,7 @@ export async function loadDespatchPackagingForecast(now: Date = new Date()): Pro
     const stock = Math.max(0, exp.expected - used.units);
     const p = projectStock({
       today, days: needs, stock, inbound,
-      kanbanLevel: i.kanbanEnabled ? kanbanPullLevel(i) : null,
+      kanbanLevel: common.kanbanLevel,
       cardWaiting: i.kanbanEnabled && !cardPulled,
       supplier: {
         leadTimeDays: sup?.leadTimeDays ?? 1, cutoff: sup?.cutoffTime, nowMinute,

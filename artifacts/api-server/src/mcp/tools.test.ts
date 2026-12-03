@@ -13,6 +13,7 @@ const m = vi.hoisted(() => ({
   spend: vi.fn(),
   series: vi.fn(),
   email: vi.fn(),
+  packaging: vi.fn(),
   log: vi.fn(),
 }));
 
@@ -26,6 +27,7 @@ vi.mock("../lib/ad-spend-days", () => ({ loadSpendDays: m.spend }));
 vi.mock("../lib/sales-trend", () => ({ buildTrendSeries: m.series }));
 vi.mock("../lib/klaviyo-email-revenue", () => ({ getEmailRevenue: m.email }));
 vi.mock("../lib/batch-ceiling-settings", () => ({ loadBatchCeilings: async () => ({ withDoughPrep: 110, withoutDoughPrep: 110 }) }));
+vi.mock("../lib/despatch-packaging-data", () => ({ loadDespatchPackagingForecast: m.packaging }));
 vi.mock("./oauth-store", () => ({ logToolCall: m.log }));
 
 import { TOOLS, ToolInputError } from "./tools";
@@ -49,7 +51,7 @@ describe("the tools: read-only, compact, totals only", () => {
   it("every tool says it's read-only in its description or is a pure read", () => {
     expect(TOOLS.map(t => t.name)).toEqual([
       "list_available_data", "get_pnl", "get_balance_sheet", "get_cash_position", "get_sales_summary",
-      "get_cohorts", "get_production_summary", "get_ad_summary", "get_email_summary",
+      "get_cohorts", "get_production_summary", "get_ad_summary", "get_email_summary", "get_packaging_check",
     ]);
     for (const t of TOOLS) expect(t.description.length).toBeGreaterThan(40);
   });
@@ -147,6 +149,42 @@ describe("the tools: read-only, compact, totals only", () => {
     const out = await tool("get_email_summary").run({ from_month: "2026-10", to_month: "2026-10" }) as unknown as { months: Array<Record<string, unknown>>; summary: string };
     expect(out.months[0]).toMatchObject({ revenue: 900, campaigns: { revenue: 400, orders: 12 } });
     expect(out.summary).toMatch(/£900 of email-attributed revenue/);
+  });
+
+  // Graeme, 3 Dec 2026: "We need to be able to see the stock levels of these
+  // items." The connector shows the packaging check's working, so a warning
+  // that looks wrong can be checked against the live figures.
+  it("get_packaging_check: stock, what's on order and the week's need, per supply", async () => {
+    const item = (over: Record<string, unknown>) => ({
+      ingredientId: 1, name: "Small courier boxes", unit: "boxes", supplierName: "Box Supplier Ltd", box: "small", iceRule: false,
+      status: "order_early", stock: 310, basis: { countedQty: 500, countedOn: "2026-11-20", receivedSince: 360, usedSince: 550, ordersSince: 550 },
+      need: 900, inboundDue: 360, onOrder: 360, inbound: [{ date: "2026-12-04", qty: 360 }], kanbanLevel: 200, leadTimeDays: 2,
+      runsOutOn: "2026-12-08", shortBy: 230, orderBy: "2026-12-04", urgency: "soon", cardPulled: true, suggestedOrder: "1 pallet", ...over,
+    });
+    m.packaging.mockResolvedValue({
+      setUp: true, today: "2026-12-03", week: { booked: 1400, usual: 1000, busy: true },
+      days: [{ date: "2026-12-03", booked: 250, usual: 150 }], icePacks: { small: 2, large: 3 }, ordersFresh: true,
+      items: [item({}), item({ ingredientId: 2, name: "Large courier boxes", box: "large", status: "on_order_covers", runsOutOn: null, shortBy: 0 })],
+    });
+    const out = await tool("get_packaging_check").run({}) as unknown as { summary: string; items: Array<Record<string, unknown>> };
+    expect(out.summary).toBe("1400 orders booked to go out in the next 7 days (usually about 1000, higher than normal). Listed as running short on the Orders page: Small courier boxes.");
+    expect(out.items[0]).toMatchObject({
+      name: "Small courier boxes", stock_worked_out: 310, needed_next_7_days: 900, on_order: 360,
+      on_order_lines: [{ date: "2026-12-04", qty: 360 }], kanban_level: 200, card_pulled_or_ordered: true, listed_on_orders_page: true,
+      stock_basis: { counted: 500, counted_on: "2026-11-20", delivered_since: 360, used_since: 550, orders_since: 550 },
+    });
+    expect(out.items[1]).toMatchObject({ name: "Large courier boxes", status: "on_order_covers", listed_on_orders_page: false });
+    noPersonalData(out);
+  });
+
+  it("get_packaging_check: nothing is listed in a normal week, as on the Orders page", async () => {
+    m.packaging.mockResolvedValue({
+      setUp: true, today: "2026-12-03", week: { booked: 900, usual: 1000, busy: false }, days: [], icePacks: null, ordersFresh: true,
+      items: [{ name: "Small courier boxes", unit: "boxes", supplierName: null, box: "small", iceRule: false, status: "order_early", stock: 10, basis: null, need: 400, inboundDue: 0, onOrder: 0, inbound: [], kanbanLevel: null, leadTimeDays: 2, runsOutOn: "2026-12-04", shortBy: 390, orderBy: "2026-12-03", cardPulled: false }],
+    });
+    const out = await tool("get_packaging_check").run({}) as unknown as { summary: string; items: Array<Record<string, unknown>> };
+    expect(out.summary).toMatch(/Listed as running short on the Orders page: nothing\.$/);
+    expect(out.items[0]).toMatchObject({ listed_on_orders_page: false, stock_basis: null });
   });
 });
 

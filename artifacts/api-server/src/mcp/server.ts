@@ -48,7 +48,7 @@ export async function runTool(tool: ToolDef, args: Record<string, unknown>, who:
 
 export function buildMcpServer(): McpServer {
   const server = new McpServer({ name: "tck-planner", version: "1.0.0" }, {
-    instructions: "Read-only figures from The Calzone Kitchen's Planner: P&L, balance sheet, cash, sales, cohorts, production, ads and email. Totals only — no customer details. Each result starts with a one-line summary. Call list_available_data if unsure what's covered.",
+    instructions: "Read-only figures from The Calzone Kitchen's Planner: P&L, balance sheet, cash, sales, cohorts, production, ads, email and packaging stock. Totals only — no customer details. Each result starts with a one-line summary. Call list_available_data if unsure what's covered.",
   });
   for (const tool of TOOLS) {
     server.registerTool(tool.name, {
