@@ -25,6 +25,7 @@ import { useStationAssignment } from "@/hooks/use-station-assignment";
 import { addDayItems, dayKind, EMPTY_DAY_TOTALS, isItemBuilt, MAC_CHEESE_CATEGORY } from "@/lib/dashboard-day-totals";
 import { coreTileStatuses, prepTileStatus, CORE_TILE_ORDER, BAND_HEADER_CLASS, BAND_TEXT_CLASS, BAND_BAR_CLASS, BAND_ICON_CLASS, BAND_WORDS, type CoreTileKey, type TileKpiStatus } from "@/lib/station-kpi-bands";
 import { useRecipeColourLookup } from "@/components/recipe-swatch";
+import { FinishTimesPanel } from "@/components/finish-times-panel";
 
 interface AndonIssueSummary {
   id: number;
@@ -796,6 +797,19 @@ export default function Dashboard() {
           {CORE_TILE_ORDER.map(key => <Fragment key={key}>{coreTiles[key]}</Fragment>)}
         </div>
       </div>
+
+      {/* What time each station finishes at the standard rate — founder only
+          while Graeme checks the numbers (3 Dec 2026). Renders nothing for
+          anyone else. */}
+      <FinishTimesPanel
+        todayPlanId={todayPlanId}
+        packsWrapped={totalBatches?.packsWrapped ?? null}
+        packsTotal={totalBatches?.packsTotal ?? null}
+        ordersPacked={todayIndex >= 0 ? currentWeekOrders![todayIndex].fulfilledCount : null}
+        ordersTotal={todayIndex >= 0 ? currentWeekOrders![todayIndex].orderCount : null}
+        prepPlanId={prepPlanId}
+        prepBatches={prepBatches?.calzoneBatches ?? null}
+      />
 
       {/* The other lines — they run on their own days, separate from the
           calzone flow, so they get their own colour and row. */}

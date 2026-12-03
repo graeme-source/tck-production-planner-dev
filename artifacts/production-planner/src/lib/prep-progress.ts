@@ -64,10 +64,12 @@ export interface PrepProgress extends Count {
   bySection: Record<PrepSectionKey, SectionProgress>;
 }
 
-const tickKey = (isSub: boolean | undefined, ingredientId: number | null, recipeId: number, origin: number | null | undefined, tin: number | null) =>
+/** One tin's identity, as ticks and deferrals name it. Exported so the prep
+ *  work estimate (lib/prep-work-left.ts) reads done-ness the same way. */
+export const tickKey = (isSub: boolean | undefined, ingredientId: number | null, recipeId: number, origin: number | null | undefined, tin: number | null) =>
   `${isSub ? 1 : 0}:${ingredientId ?? 0}:${recipeId}:${origin ?? 0}:${tin ?? 0}`;
 
-function tickSet(rows: PrepTick[] | undefined): Set<string> {
+export function tickSet(rows: PrepTick[] | undefined): Set<string> {
   const s = new Set<string>();
   for (const r of rows ?? []) s.add(tickKey(r.isSubRecipe, r.ingredientId, r.recipeId, r.subRecipeOriginId, r.tinNumber));
   return s;
