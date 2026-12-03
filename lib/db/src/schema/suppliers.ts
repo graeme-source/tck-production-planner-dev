@@ -51,6 +51,11 @@ export const suppliersTable = pgTable("suppliers", {
   // (card, the usual) or 'on_account' (they invoice, the team pays on terms).
   // Shown on their invoices in the Finance Inbox. How many days comes later.
   paymentTerms: text("payment_terms").notNull().default("paid_when_ordered"),
+  // The one stand-in record for one-off suppliers we'll never set up
+  // (migration 0422, Graeme 3 Dec 2026). A delivery recorded at the door
+  // from "someone we ordered a repair part from once" hangs off this, with
+  // the real name typed on the order (purchase_orders.one_off_supplier_name).
+  isOneOff: boolean("is_one_off").notNull().default(false),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
 

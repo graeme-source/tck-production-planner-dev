@@ -125,7 +125,8 @@ async function holdPhotographedInvoice(
 /** Save the photo — with the delivery, or to Finance once that's switched
  *  on — read its lines now, and return the check. */
 export async function savePhotographedInvoice(poId: number, file: { bytes: Uint8Array; mime: string }, userId: number): Promise<GoodsInInvoiceView | null> {
-  const [po] = await db.select({ id: purchaseOrdersTable.id, supplierId: purchaseOrdersTable.supplierId, supplierName: suppliersTable.name })
+  // A one-off delivery's photo is filed under the name typed at the door.
+  const [po] = await db.select({ id: purchaseOrdersTable.id, supplierId: purchaseOrdersTable.supplierId, supplierName: sql<string>`COALESCE(NULLIF(TRIM(${purchaseOrdersTable.oneOffSupplierName}), ''), ${suppliersTable.name})` })
     .from(purchaseOrdersTable).innerJoin(suppliersTable, eq(suppliersTable.id, purchaseOrdersTable.supplierId))
     .where(eq(purchaseOrdersTable.id, poId));
   if (!po) return null;

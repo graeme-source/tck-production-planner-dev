@@ -15,7 +15,12 @@
 //                              today, then it's received the normal way
 //   POST /                     "No, it's a different delivery" — create a
 //                              new purchase order (origin 'unexpected', due
-//                              today), then it's received the normal way
+//                              today), then it's received the normal way.
+//                              From a supplier on the system, or a one-off
+//                              one whose name is just typed (3 Dec 2026).
+//   POST /read-invoice         a photo of the invoice or delivery note →
+//                              who it's from and what's on it, to fill the
+//                              list. Reads only; saves nothing.
 //
 // Nothing here receives goods or touches stock. Both paths end in the
 // existing goods-in receive (POST /api/deliveries/:id/receive), so an
@@ -35,10 +40,18 @@ import {
   suppliersTable,
   ingredientsTable,
 } from "@workspace/db";
-import { and, asc, eq, inArray, or } from "drizzle-orm";
+import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { validate } from "../middleware/validate";
 import { requireFeature } from "../lib/feature-access";
+import { invoicePagesUpload, uploadedPages } from "../middleware/upload";
+import { combineInvoicePages } from "../lib/invoice-pages";
+import { claudeCanRead } from "../lib/uploaded-contract-access";
+import { isClaudeConfigured } from "../lib/ai/claude";
+import { matchSupplierForInvoice } from "../lib/supplier-invoice-match";
+import { suppliersForMatch } from "../lib/finance/invoice-queue";
+import { cleanOneOffSupplierName } from "../lib/one-off-delivery";
+import { oneOffSupplierId, readOneOffDelivery } from "../lib/one-off-delivery-store";
 import { londonDateString } from "../lib/london-time";
 import {
   arrivedTodayChange,
@@ -54,6 +67,9 @@ const router: IRouter = Router();
 // Same audience as receiving a normal delivery (page "Receive Deliveries",
 // viewer by default, adjustable in Team & Access).
 const canReceive = requireFeature("page.deliveries_receive");
+
+/** Who an order is from: the name typed on a one-off delivery, else the supplier's. */
+const shownSupplier = sql<string>`COALESCE(NULLIF(TRIM(${purchaseOrdersTable.oneOffSupplierName}), ''), ${suppliersTable.name})`;
 
 // ─── Catalogue ──────────────────────────────────────────────────────────────
 
@@ -86,6 +102,8 @@ router.get("/catalogue", canReceive, async (_req, res) => {
       db
         .select({ id: suppliersTable.id, name: suppliersTable.name })
         .from(suppliersTable)
+        // The one-off stand-in isn't picked from the list — its name is typed.
+        .where(eq(suppliersTable.isOneOff, false))
         .orderBy(asc(suppliersTable.name)),
     ]);
 
@@ -158,7 +176,7 @@ router.get("/open-orders", canReceive, async (_req, res) => {
       .select({
         id: purchaseOrdersTable.id,
         supplierId: purchaseOrdersTable.supplierId,
-        supplierName: suppliersTable.name,
+        supplierName: shownSupplier,
         expectedDeliveryDate: purchaseOrdersTable.expectedDeliveryDate,
         origin: purchaseOrdersTable.origin,
       })
@@ -225,7 +243,7 @@ router.post("/matches", canReceive, validate(MatchesBody), async (req, res) => {
       .select({
         id: purchaseOrdersTable.id,
         supplierId: purchaseOrdersTable.supplierId,
-        supplierName: suppliersTable.name,
+        supplierName: shownSupplier,
         expectedDeliveryDate: purchaseOrdersTable.expectedDeliveryDate,
         origin: purchaseOrdersTable.origin,
       })
@@ -327,21 +345,35 @@ const BasketLineBody = z.discriminatedUnion("kind", [
   }),
 ]);
 
+// From a supplier on the system (supplierId), or a one-off one we'll never
+// set up (oneOffSupplierName — just typed). One or the other.
 const CreateBody = z.object({
-  supplierId: z.number().int().positive(),
+  supplierId: z.number().int().positive().nullable().optional(),
+  oneOffSupplierName: z.string().trim().min(1).max(120).nullable().optional(),
   lines: z.array(BasketLineBody).min(1).max(100),
   notes: z.string().max(1000).nullable().optional(),
+}).refine(b => b.supplierId != null || cleanOneOffSupplierName(b.oneOffSupplierName) != null, {
+  message: "Say who the delivery is from",
 });
 
 router.post("/", canReceive, validate(CreateBody), async (req, res) => {
   try {
     const body = req.body as z.infer<typeof CreateBody>;
 
-    const [supplier] = await db
-      .select({ id: suppliersTable.id })
-      .from(suppliersTable)
-      .where(eq(suppliersTable.id, body.supplierId));
-    if (!supplier) { res.status(400).json({ error: "That supplier isn't in the system" }); return; }
+    // A supplier picked from the list wins; otherwise it's a one-off and
+    // the typed name goes on the order, under the stand-in supplier.
+    const oneOffName = body.supplierId == null ? cleanOneOffSupplierName(body.oneOffSupplierName) : null;
+    let supplierId: number;
+    if (body.supplierId != null) {
+      const [supplier] = await db
+        .select({ id: suppliersTable.id })
+        .from(suppliersTable)
+        .where(eq(suppliersTable.id, body.supplierId));
+      if (!supplier) { res.status(400).json({ error: "That supplier isn't in the system" }); return; }
+      supplierId = supplier.id;
+    } else {
+      supplierId = await oneOffSupplierId();
+    }
 
     const itemIds = [...new Set(body.lines.flatMap(l => (l.kind === "item" ? [l.ingredientId] : [])))];
     const catalogue = new Map<number, CatalogueItemInfo>();
@@ -359,7 +391,7 @@ router.post("/", canReceive, validate(CreateBody), async (req, res) => {
       for (const r of rows) catalogue.set(r.id, r);
     }
 
-    const built = buildUnexpectedPurchaseOrder(body, catalogue, {
+    const built = buildUnexpectedPurchaseOrder({ supplierId, oneOffSupplierName: oneOffName, lines: body.lines, notes: body.notes }, catalogue, {
       today: londonDateString(),
       now: new Date(),
       userId: req.session.userId ?? null,
@@ -377,6 +409,7 @@ router.post("/", canReceive, validate(CreateBody), async (req, res) => {
     res.status(201).json({
       id: created.id,
       supplierId: created.supplierId,
+      oneOffSupplierName: created.oneOffSupplierName,
       status: created.status,
       origin: created.origin,
       expectedDeliveryDate: created.expectedDeliveryDate,
@@ -384,6 +417,41 @@ router.post("/", canReceive, validate(CreateBody), async (req, res) => {
   } catch (err) {
     console.error("[unexpected-deliveries] create failed:", err);
     res.status(500).json({ error: "Couldn't record the delivery" });
+  }
+});
+
+// ─── A photo of the paperwork fills the list ───────────────────────────────
+// (Graeme, 3 Dec 2026: "if we could just take a picture of the invoice, it
+// can just create the record for us".) Reads who it's from and what's on
+// it; saves nothing. The person checks the list, then records it, and the
+// photo is saved with the delivery by the normal invoice-photo step.
+
+const READ_MAX_MB = 8;
+const READ_MAX_PAGES = 6;
+
+router.post("/read-invoice", canReceive, invoicePagesUpload(READ_MAX_MB, READ_MAX_PAGES), validate(z.object({})), async (req, res) => {
+  if (!isClaudeConfigured()) { res.status(503).json({ error: "Reading a photo isn't switched on here — type it in instead." }); return; }
+  try {
+    const combined = await combineInvoicePages(uploadedPages(req).map(f => ({ bytes: f.buffer, mime: f.mimetype })));
+    if (!combined.ok) { res.status(400).json({ error: combined.error }); return; }
+    const readable = claudeCanRead(combined.file.mime, combined.file.bytes.length);
+    if (!readable.ok) { res.status(400).json({ error: readable.reason }); return; }
+    const reading = await readOneOffDelivery({ bytes: Buffer.from(combined.file.bytes), mime: combined.file.mime });
+    // A supplier we do have on the system is offered as that supplier, so
+    // their items are picked from the list and stock updates as usual.
+    const known = matchSupplierForInvoice(reading.supplierName, (await suppliersForMatch()));
+    const [knownRow] = known
+      ? await db.select({ id: suppliersTable.id, name: suppliersTable.name, isOneOff: suppliersTable.isOneOff })
+          .from(suppliersTable).where(eq(suppliersTable.id, known.supplierId))
+      : [];
+    res.json({
+      supplierName: reading.supplierName,
+      knownSupplier: knownRow && !knownRow.isOneOff ? { id: knownRow.id, name: knownRow.name } : null,
+      lines: reading.lines,
+    });
+  } catch (err) {
+    console.error("[unexpected-deliveries] read-invoice failed:", err instanceof Error ? err.message : err);
+    res.status(500).json({ error: "Couldn't read that — try a flatter, brighter photo, or type it in." });
   }
 });
 

@@ -15,6 +15,8 @@
  * Objectives C (stock stays right) and D (same goods-in checks every time).
  */
 
+import { cleanOneOffSupplierName } from "./one-off-delivery";
+
 // ─── 1. Matching open orders ────────────────────────────────────────────────
 
 export interface OpenOrderLine {
@@ -232,6 +234,8 @@ export interface UnexpectedPurchaseOrder {
     placedAt: Date;
     placedByUserId: number | null;
     notes: string | null;
+    /** Who it's really from, when the supplier is the one-off stand-in. */
+    oneOffSupplierName?: string;
   };
   lines: Array<{
     ingredientId: number | null;
@@ -256,7 +260,7 @@ export type BuildResult =
  * unexpected delivery can never add stock twice or skip the checks.
  */
 export function buildUnexpectedPurchaseOrder(
-  input: { supplierId: number; lines: BasketLine[]; notes?: string | null },
+  input: { supplierId: number; lines: BasketLine[]; notes?: string | null; oneOffSupplierName?: string | null },
   catalogue: Map<number, CatalogueItemInfo>,
   ctx: { today: string; now: Date; userId: number | null },
 ): BuildResult {
@@ -305,6 +309,7 @@ export function buildUnexpectedPurchaseOrder(
   }
 
   const note = input.notes?.trim();
+  const oneOff = cleanOneOffSupplierName(input.oneOffSupplierName);
   return {
     ok: true,
     value: {
@@ -316,6 +321,7 @@ export function buildUnexpectedPurchaseOrder(
         placedAt: ctx.now,
         placedByUserId: ctx.userId,
         notes: note ? note.slice(0, 1000) : null,
+        ...(oneOff ? { oneOffSupplierName: oneOff } : {}),
       },
       lines,
     },

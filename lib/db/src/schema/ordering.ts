@@ -88,6 +88,10 @@ export const purchaseOrdersTable = pgTable("purchase_orders", {
   // Placed holding only No delivery items (a collection or service, migration
   // 0407): ordered like any other, but never shown on Deliveries or received.
   noDelivery: boolean("no_delivery").notNull().default(false),
+  // Who a one-off delivery really came from, typed at the door or read off
+  // the invoice photo, when the supplier is the one-off stand-in
+  // (suppliers.is_one_off). Migration 0422.
+  oneOffSupplierName: text("one_off_supplier_name"),
 });
 
 export const purchaseOrderLinesTable = pgTable("purchase_order_lines", {

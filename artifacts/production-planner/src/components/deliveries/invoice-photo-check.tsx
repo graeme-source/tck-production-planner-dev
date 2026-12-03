@@ -100,7 +100,7 @@ const STATUS: Record<CheckStatus, { label: string; cls: string }> = {
 
 interface TakenPage { blob: Blob; name: string; url: string | null }
 
-function usePages() {
+export function usePages() {
   const [pages, setPages] = useState<TakenPage[]>([]);
   const [adding, setAdding] = useState(false);
   const ref = useRef(pages);
@@ -133,7 +133,7 @@ function usePages() {
 }
 
 /** Page thumbnails, "Add page N" and the go button. */
-function PageTaker({ taker, busy, goLabel, onGo }: { taker: ReturnType<typeof usePages>; busy: boolean; goLabel: (n: number) => string; onGo: () => void }) {
+export function PageTaker({ taker, busy, goLabel, onGo }: { taker: ReturnType<typeof usePages>; busy: boolean; goLabel: (n: number) => string; onGo: () => void }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const { pages, adding } = taker;
   const pick = () => fileRef.current?.click();

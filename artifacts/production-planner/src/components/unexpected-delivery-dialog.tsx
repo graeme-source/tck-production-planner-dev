@@ -17,6 +17,13 @@
  *      day. Tap one to receive against it (it's moved to today), or "No —
  *      it's a different delivery" to record a new unexpected order.
  *
+ * One-off suppliers (Graeme, 2026-12-03): a repair part from someone we'll
+ * order from once doesn't need a supplier setting up. "One-off supplier" —
+ * from the first screen or the supplier picker — takes a typed name, and a
+ * photo of the invoice or delivery note fills in who and what
+ * (components/deliveries/one-off-delivery.tsx). With nothing from the items
+ * list on it, step 2 is skipped: record it and check it in.
+ *
  * Either way the parent then opens the usual Receive Goods dialog for that
  * order: same use-by, temperature and quantity checks, same stock update.
  *
@@ -37,6 +44,7 @@ import { cn } from "@/lib/utils";
 import { toast } from "@/hooks/use-toast";
 import { NumberInput } from "@/components/ui/number-input";
 import { formatLineQtyParts, packSizeHint } from "@/pages/station/shared/prep-helpers";
+import { OneOffSupplierName, PaperworkPhotoFill, type PaperworkPage, type PaperworkReading } from "@/components/deliveries/one-off-delivery";
 import {
   filterOpenOrders,
   inferDeliverySupplier,
@@ -60,6 +68,8 @@ type BasketLine =
 interface Draft {
   filterSupplierId: number | null;
   lines: BasketLine[];
+  /** A typed one-off supplier name; null/absent = a supplier from the list. */
+  oneOffName?: string | null;
 }
 
 interface MatchLine {
@@ -102,7 +112,7 @@ function readDraft(): Draft | null {
 /** Returns false when the device won't store it, so the footer can say so. */
 function writeDraft(d: Draft | null): boolean {
   try {
-    if (!d || d.lines.length === 0) window.localStorage.removeItem(DRAFT_KEY);
+    if (!d || (d.lines.length === 0 && !d.oneOffName?.trim())) window.localStorage.removeItem(DRAFT_KEY);
     else window.localStorage.setItem(DRAFT_KEY, JSON.stringify(d));
     return true;
   } catch {
@@ -156,6 +166,12 @@ export function UnexpectedDeliveryDialog({
   const [lines, setLines] = useState<BasketLine[]>([]);
   const [editingPriceKey, setEditingPriceKey] = useState<string | null>(null);
   const [draftStored, setDraftStored] = useState(true);
+  // One-off supplier: the name is typed, not picked. null = not a one-off.
+  const [oneOffName, setOneOffName] = useState<string | null>(null);
+  const oneOffRef = useRef<HTMLInputElement>(null);
+  // Pages of the paperwork photo, kept (this session only) to save with the
+  // delivery once it's recorded.
+  const [paperwork, setPaperwork] = useState<PaperworkPage[]>([]);
   const searchRef = useRef<HTMLInputElement>(null);
   const loadedDraft = useRef(false);
 
@@ -170,7 +186,9 @@ export function UnexpectedDeliveryDialog({
       const d = readDraft();
       setFilterSupplierId(d?.filterSupplierId ?? null);
       setLines(d?.lines ?? []);
-      resumeBasket = (d?.lines.length ?? 0) > 0;
+      setOneOffName(d?.oneOffName ?? null);
+      setPaperwork([]);
+      resumeBasket = (d?.lines.length ?? 0) > 0 || !!d?.oneOffName?.trim();
       loadedDraft.current = true;
     }
     // Open orders first; a half-built basket from earlier picks up where it was.
@@ -181,8 +199,8 @@ export function UnexpectedDeliveryDialog({
   // Keep the draft on the device after every change.
   useEffect(() => {
     if (!open || !loadedDraft.current) return;
-    setDraftStored(writeDraft({ filterSupplierId, lines }));
-  }, [open, filterSupplierId, lines]);
+    setDraftStored(writeDraft({ filterSupplierId, lines, oneOffName }));
+  }, [open, filterSupplierId, lines, oneOffName]);
 
   // A swipe-down in a long list must not reload the page mid-delivery.
   useEffect(() => {
@@ -237,8 +255,52 @@ export function UnexpectedDeliveryDialog({
 
   const itemLines = lines.filter((l): l is Extract<BasketLine, { kind: "item" }> => l.kind === "item");
   const firstItem = itemLines.length > 0 ? itemsById.get(itemLines[0].ingredientId) : null;
-  const deliverySupplierId = inferDeliverySupplier(filterSupplierId, firstItem);
-  const deliverySupplierName = supplierName(deliverySupplierId);
+  const isOneOff = oneOffName != null;
+  const oneOffTyped = (oneOffName ?? "").replace(/\s+/g, " ").trim();
+  const deliverySupplierId = isOneOff ? null : inferDeliverySupplier(filterSupplierId, firstItem);
+  const deliverySupplierName = isOneOff ? oneOffTyped || null : supplierName(deliverySupplierId);
+  const fromKnown = isOneOff ? oneOffTyped.length > 0 : deliverySupplierId != null;
+  // A one-off delivery of things not on the items list can't be an open
+  // order, so there's nothing for step 2 to find.
+  const skipMatches = isOneOff && itemLines.length === 0;
+
+  const startOneOff = () => {
+    setOneOffName(n => n ?? "");
+    setFilterSupplierId(null);
+    setStep("items");
+    setTimeout(() => oneOffRef.current?.focus(), 50);
+  };
+
+  // The paperwork photo, read: a supplier we know is offered as that
+  // supplier (their items come from the list, so stock updates); anyone
+  // else becomes a one-off with the items added as free-text lines.
+  const fillFromPaperwork = (reading: PaperworkReading, pages: PaperworkPage[]) => {
+    setPaperwork(pages);
+    if (reading.knownSupplier) {
+      setOneOffName(null);
+      setFilterSupplierId(reading.knownSupplier.id);
+      toast({
+        title: `That's ${reading.knownSupplier.name} — they're on the system`,
+        description: "Tap their items below so stock updates. The photo is saved with the delivery.",
+      });
+      return;
+    }
+    setFilterSupplierId(null);
+    setOneOffName(reading.supplierName ?? "");
+    if (reading.lines.length > 0) {
+      setLines(prev => [
+        ...prev.filter(l => !(l.kind === "misc" && !l.description.trim())),
+        ...reading.lines.map(l => ({ key: newKey(), kind: "misc" as const, description: l.description, quantity: l.quantity, unit: l.unit, unitPrice: l.unitPrice })),
+      ]);
+    }
+    toast({
+      title: reading.lines.length > 0 ? `Read ${reading.lines.length} item${reading.lines.length === 1 ? "" : "s"} off the photo` : "Couldn't make out the items",
+      description: reading.lines.length > 0
+        ? (reading.supplierName ? "Check the supplier and the list, then record it." : "Type who it's from, check the list, then record it.")
+        : "Type what's arrived below — the photo is still saved with the delivery.",
+    });
+    if (!reading.supplierName) setTimeout(() => oneOffRef.current?.focus(), 50);
+  };
   const qtyInBasket = (ingredientId: number) => itemLines.find(l => l.ingredientId === ingredientId)?.quantity ?? 0;
 
   const addItem = (item: DeliveryCatalogueItem) => {
@@ -262,6 +324,8 @@ export function UnexpectedDeliveryDialog({
   const clearDraft = () => {
     setLines([]);
     setFilterSupplierId(null);
+    setOneOffName(null);
+    setPaperwork([]);
     writeDraft(null);
   };
 
@@ -269,7 +333,7 @@ export function UnexpectedDeliveryDialog({
   const zeroQty = lines.some(l => !(l.quantity > 0));
   const nextBlocker =
     lines.length === 0 ? "Add what's arrived first"
-      : deliverySupplierId == null ? "Pick who it's from"
+      : !fromKnown ? (isOneOff ? "Type who it's from" : "Pick who it's from")
         : blankMisc ? "Say what the extra item is"
           : zeroQty ? "Every item needs a quantity"
             : null;
@@ -287,6 +351,8 @@ export function UnexpectedDeliveryDialog({
     writeDraft(null);
     setLines([]);
     setFilterSupplierId(null);
+    setOneOffName(null);
+    setPaperwork([]);
     onReceive(orderId);
   };
 
@@ -300,14 +366,38 @@ export function UnexpectedDeliveryDialog({
   });
 
   const createNew = useMutation({
-    mutationFn: () => postJson<{ id: number }>("/api/deliveries/unexpected", {
-      supplierId: deliverySupplierId,
-      lines: lines.map(l => l.kind === "item"
-        ? { kind: "item", ingredientId: l.ingredientId, quantity: l.quantity, unitPrice: l.unitPrice }
-        : { kind: "misc", description: l.description.trim(), quantity: l.quantity, unit: l.unit.trim() || "each", unitPrice: l.unitPrice }),
-    }),
+    mutationFn: async () => {
+      const made = await postJson<{ id: number }>("/api/deliveries/unexpected", {
+        supplierId: deliverySupplierId,
+        oneOffSupplierName: isOneOff ? oneOffTyped : null,
+        lines: lines.map(l => l.kind === "item"
+          ? { kind: "item", ingredientId: l.ingredientId, quantity: l.quantity, unitPrice: l.unitPrice }
+          : { kind: "misc", description: l.description.trim(), quantity: l.quantity, unit: l.unit.trim() || "each", unitPrice: l.unitPrice }),
+      });
+      // The paperwork photo goes with the delivery it has just become. The
+      // delivery is recorded either way; a photo that doesn't save can be
+      // taken again on the next screen.
+      let photoSaved: boolean | null = null;
+      if (paperwork.length > 0) {
+        try {
+          const form = new FormData();
+          for (const p of paperwork) form.append("files", p.blob, p.name);
+          const r = await fetch(`${BASE}/api/deliveries/${made.id}/invoice-photo`, { method: "POST", credentials: "include", body: form });
+          photoSaved = r.ok;
+        } catch {
+          photoSaved = false;
+        }
+      }
+      return { id: made.id, photoSaved };
+    },
     onSuccess: (r) => {
-      toast({ title: `Unexpected delivery recorded — PO #${r.id}`, description: "Now check it in as normal." });
+      toast({
+        title: `Delivery recorded — PO #${r.id}`,
+        description: r.photoSaved === false
+          ? "The photo didn't save — take it again with \"Photo the invoice\" on this screen."
+          : r.photoSaved ? "The photo is saved with it. Now check it in as normal." : "Now check it in as normal.",
+        variant: r.photoSaved === false ? "destructive" : undefined,
+      });
       finish(r.id);
     },
     onError: (e: Error) => toast({ title: "Couldn't record the delivery", description: e.message, variant: "destructive" }),
@@ -427,14 +517,16 @@ export function UnexpectedDeliveryDialog({
         )}
       </div>
 
-      {deliverySupplierId != null ? (
+      {fromKnown ? (
         <div className="rounded-xl bg-primary/5 border border-primary/20 px-3 py-2 text-sm">
           From <span className="font-bold">{deliverySupplierName}</span>
-          {filterSupplierId == null && <span className="text-muted-foreground"> — not right? Pick the supplier above.</span>}
+          {isOneOff
+            ? <span className="text-muted-foreground"> — one-off supplier</span>
+            : filterSupplierId == null && <span className="text-muted-foreground"> — not right? Pick the supplier above.</span>}
         </div>
       ) : lines.length > 0 ? (
         <div className="rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-800 px-3 py-2 text-sm text-amber-900 dark:text-amber-200">
-          Who's it from? Pick the supplier above.
+          {isOneOff ? "Who's it from? Type the name above." : "Who's it from? Pick the supplier above — or choose One-off supplier and type the name."}
         </div>
       ) : null}
 
@@ -687,7 +779,9 @@ export function UnexpectedDeliveryDialog({
             <p className="text-sm text-muted-foreground">
               {step === "orders"
                 ? "Pick the order that's arrived · then check it in"
-                : <>Not on an order · step {step === "items" ? 1 : 2} of 3 · {step === "items" ? "What's arrived?" : "Is it an order we already have?"} · then check it in</>}
+                : skipMatches
+                  ? <>One-off supplier · what's arrived? · then check it in</>
+                  : <>Not on an order · step {step === "items" ? 1 : 2} of 3 · {step === "items" ? "What's arrived?" : "Is it an order we already have?"} · then check it in</>}
             </p>
           </div>
           <button type="button" onClick={close} disabled={busy} aria-label="Close"
@@ -713,14 +807,23 @@ export function UnexpectedDeliveryDialog({
                 <label className="block">
                   <span className="text-sm font-semibold text-muted-foreground">Who's it from? (optional — narrows the list)</span>
                   <select
-                    value={filterSupplierId ?? ""}
-                    onChange={e => setFilterSupplierId(e.target.value ? Number(e.target.value) : null)}
+                    value={isOneOff ? "one-off" : filterSupplierId ?? ""}
+                    onChange={e => {
+                      if (e.target.value === "one-off") { startOneOff(); return; }
+                      setOneOffName(null);
+                      setFilterSupplierId(e.target.value ? Number(e.target.value) : null);
+                    }}
                     className="mt-1 w-full h-12 px-3 rounded-xl border border-border bg-background text-base font-semibold focus:outline-none focus:ring-2 focus:ring-primary/30"
                   >
                     <option value="">Any supplier</option>
+                    <option value="one-off">One-off supplier — not on this list (type the name)</option>
                     {suppliers.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
                   </select>
                 </label>
+
+                {isOneOff && <OneOffSupplierName value={oneOffName ?? ""} onChange={setOneOffName} inputRef={oneOffRef} />}
+
+                <PaperworkPhotoFill kept={paperwork.length} onRead={fillFromPaperwork} onDiscard={() => setPaperwork([])} />
 
                 <div className="relative">
                   <Search className="w-5 h-5 absolute left-4 top-1/2 -translate-y-1/2 text-muted-foreground" />
@@ -728,7 +831,7 @@ export function UnexpectedDeliveryDialog({
                     ref={searchRef}
                     value={query}
                     onChange={e => setQuery(e.target.value)}
-                    placeholder="Item, supplier, brand or item number"
+                    placeholder={isOneOff ? "What is it? Type the item" : "Item, supplier, brand or item number"}
                     enterKeyHint="search"
                     autoComplete="off"
                     className="w-full h-14 pl-12 pr-12 rounded-2xl border-2 border-border bg-background text-lg focus:outline-none focus:border-primary"
@@ -743,7 +846,9 @@ export function UnexpectedDeliveryDialog({
 
                 {!query.trim() && filterSupplierId == null ? (
                   <p className="text-muted-foreground text-center py-10">
-                    Type what's on the delivery note — an item name, the supplier, a brand or the item number.
+                    {isOneOff
+                      ? "Type what the item is. If it isn't one of ours, add it as a one-off item — it's recorded on the delivery without changing stock."
+                      : "Type what's on the delivery note — an item name, the supplier, a brand or the item number."}
                   </p>
                 ) : hits.length === 0 ? (
                   <div className="text-center py-8 space-y-3">
@@ -779,6 +884,14 @@ export function UnexpectedDeliveryDialog({
               <button
                 type="button"
                 disabled={busy}
+                onClick={startOneOff}
+                className="h-14 px-5 rounded-xl border-2 border-border text-lg font-bold flex items-center justify-center gap-2 flex-1 sm:flex-none hover:bg-secondary/50 disabled:opacity-50"
+              >
+                <PencilLine className="w-5 h-5" /> One-off supplier
+              </button>
+              <button
+                type="button"
+                disabled={busy}
                 onClick={() => { setStep("items"); setTimeout(() => searchRef.current?.focus(), 50); }}
                 className="h-14 px-5 rounded-xl border-2 border-foreground/80 text-lg font-bold flex items-center justify-center gap-2 flex-1 sm:flex-none hover:bg-secondary/50 disabled:opacity-50"
               >
@@ -800,11 +913,13 @@ export function UnexpectedDeliveryDialog({
               </p>
               <button
                 type="button"
-                disabled={nextBlocker != null}
-                onClick={() => setStep("matches")}
+                disabled={nextBlocker != null || busy}
+                onClick={() => (skipMatches ? createNew.mutate() : setStep("matches"))}
                 className="h-14 px-6 rounded-xl bg-primary text-primary-foreground text-lg font-bold flex items-center justify-center gap-2 flex-1 sm:flex-none hover:bg-primary/90 disabled:bg-secondary disabled:text-muted-foreground"
               >
-                {nextBlocker ?? <>Next: check open orders <ArrowRight className="w-5 h-5" /></>}
+                {nextBlocker ?? (skipMatches
+                  ? <>{createNew.isPending ? <Loader2 className="w-5 h-5 animate-spin" /> : <PackagePlus className="w-5 h-5" />} {createNew.isPending && paperwork.length > 0 ? "Saving the photo…" : "Record it and check it in"}</>
+                  : <>Next: check open orders <ArrowRight className="w-5 h-5" /></>)}
               </button>
             </>
           ) : (

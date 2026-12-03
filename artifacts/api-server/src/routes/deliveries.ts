@@ -99,7 +99,8 @@ router.get("/weekly", async (req, res) => {
     .select({
       id: purchaseOrdersTable.id,
       supplierId: purchaseOrdersTable.supplierId,
-      supplierName: suppliersTable.name,
+      // A one-off delivery shows the name typed at the door (migration 0422).
+      supplierName: sql<string>`COALESCE(NULLIF(TRIM(${purchaseOrdersTable.oneOffSupplierName}), ''), ${suppliersTable.name})`,
       supplierInvoiceNotRequired: suppliersTable.invoiceNotRequired,
       planId: purchaseOrdersTable.planId,
       status: purchaseOrdersTable.status,
@@ -443,7 +444,8 @@ router.get("/:id", async (req, res) => {
     .select({
       id: purchaseOrdersTable.id,
       supplierId: purchaseOrdersTable.supplierId,
-      supplierName: suppliersTable.name,
+      // A one-off delivery shows the name typed at the door (migration 0422).
+      supplierName: sql<string>`COALESCE(NULLIF(TRIM(${purchaseOrdersTable.oneOffSupplierName}), ''), ${suppliersTable.name})`,
       status: purchaseOrdersTable.status,
       expectedDeliveryDate: purchaseOrdersTable.expectedDeliveryDate,
       notes: purchaseOrdersTable.notes,
