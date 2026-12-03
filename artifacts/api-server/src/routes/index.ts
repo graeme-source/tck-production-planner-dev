@@ -35,6 +35,7 @@ import stockCheckUseByRouter from "./stock-check-use-by";
 import stockAccuracyRouter from "./stock-accuracy";
 import traceabilityRouter from "./traceability";
 import teamEfficiencyRouter from "./team-efficiency";
+import finishTimesRouter from "./finish-times";
 import prepTimesRouter from "./prep-times";
 import dptCalculatorRouter from "./dpt-calculator";
 import stockRouter from "./stock";
@@ -443,6 +444,7 @@ router.use("/stock-accuracy", stockAccuracyRouter);
 // Pack label photos at the stations + the managers' batch lookup (19 Nov 2026).
 router.use("/traceability", traceabilityRouter);
 router.use("/team-efficiency", teamEfficiencyRouter);
+router.use("/finish-times", finishTimesRouter);
 // Prep times and batch profit after line + prep labour — a founder-only
 // read endpoint, no screen (checked inside).
 router.use("/prep-times", prepTimesRouter);
