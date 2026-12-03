@@ -44,6 +44,23 @@ export function kanbanLeftQty(i: KanbanCardSizes): number | null {
   return Math.max(0, Math.round(left * 10000) / 10000);
 }
 
+/**
+ * The stock count a pulled card records.
+ *
+ * Most cards: the safety stock, less the pack they've started on
+ * (kanbanLeftQty). A supply used per order — courier boxes, insulation, ice
+ * packs — records the WHOLE safety stock instead: the card is pulled as the
+ * pallet is brought through to the packing area, before any of it is used,
+ * and from then on each packed order takes its own off (Graeme, 3 Dec 2026:
+ * "when we pull the box Kanban, we've got 360 … when the Kanban's pulled,
+ * you set the stock to 360, and then, if we pack a small order, you're
+ * reducing the stock number"). Taking a pack off a one-pallet card recorded
+ * 0 left with 540 on the shelf.
+ */
+export function kanbanPullCountQty(i: KanbanCardSizes, usedPerOrder: boolean): number | null {
+  return usedPerOrder ? kanbanPullLevel(i) : kanbanLeftQty(i);
+}
+
 const DAY_MS = 86_400_000;
 
 /**

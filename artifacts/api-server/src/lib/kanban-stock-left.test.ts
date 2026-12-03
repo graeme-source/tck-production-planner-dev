@@ -1,5 +1,24 @@
 import { describe, it, expect } from "vitest";
-import { dailyUse, daysOfStockLeft, kanbanLeftQty, orderByDate, stockLeftLabel, supplierOrderWeekdays } from "./kanban-stock-left";
+import { dailyUse, daysOfStockLeft, kanbanLeftQty, kanbanPullCountQty, orderByDate, stockLeftLabel, supplierOrderWeekdays } from "./kanban-stock-left";
+
+// Graeme, 3 Dec 2026: the small courier box card is one pallet of 360. Pulling
+// it recorded 0 left (360 less "the pack they've started") with 540 on the
+// shelf, and the Orders page kept saying boxes would run out.
+describe("kanbanPullCountQty", () => {
+  const boxes = { kanbanQuantity: 1, kanbanUnit: "pack", packWeight: 360 };
+  it("a supply used per order records the whole safety stock when its card is pulled", () => {
+    expect(kanbanPullCountQty(boxes, true)).toBe(360);
+    expect(kanbanPullCountQty({ kanbanQuantity: 1, kanbanUnit: "pallet", packWeight: 200, palletSize: 6 }, true)).toBe(1200);
+  });
+  it("every other card still takes off the pack they've started", () => {
+    expect(kanbanPullCountQty(boxes, false)).toBe(0);
+    expect(kanbanPullCountQty({ kanbanQuantity: 6, kanbanUnit: "bottle", packWeight: 1 }, false)).toBe(5);
+  });
+  it("a card that can't be read records nothing either way", () => {
+    expect(kanbanPullCountQty({ kanbanQuantity: 0, kanbanUnit: "pack", packWeight: 2 }, true)).toBeNull();
+    expect(kanbanPullCountQty({ kanbanQuantity: 0, kanbanUnit: "pack", packWeight: 2 }, false)).toBeNull();
+  });
+});
 
 describe("kanbanLeftQty", () => {
   it("takes the safety stock, less the pack they've started", () => {

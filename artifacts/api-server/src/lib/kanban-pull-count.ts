@@ -1,7 +1,8 @@
 /**
  * A pulled kanban is a stock count (Graeme, 19 Nov 2026): the card sits at
  * the safety stock, so when it's pulled that's what's left, less the pack
- * they've started. Recorded like a count typed on the Orders page (a
+ * they've started — or the whole safety stock for a supply used per order
+ * (boxes, insulation, ice packs: 3 Dec 2026, kanbanPullCountQty). Recorded like a count typed on the Orders page (a
  * daily_stock_checks row + a stock_entries row), so the Orders page and the
  * running-stock ledger both use it. A count someone typed today wins: it's
  * never overwritten. Never fails the pull. Maths: lib/kanban-stock-left.ts.
@@ -9,7 +10,7 @@
 import { and, desc, eq, ne } from "drizzle-orm";
 import { db, dailyStockChecksTable, ingredientsTable, stockEntriesTable } from "@workspace/db";
 import { londonDateString } from "./london-time";
-import { kanbanLeftQty } from "./kanban-stock-left";
+import { kanbanPullCountQty } from "./kanban-stock-left";
 import { ingredientStockLocation } from "./ingredient-stock-location";
 
 export const KANBAN_PULL_NOTE = "Kanban pulled: safety stock left (automatic count)";
@@ -19,9 +20,10 @@ export async function recordKanbanPullCount(ingredientId: number, userId: number
     const [ing] = await db.select({
       unit: ingredientsTable.unit, category: ingredientsTable.category, packWeight: ingredientsTable.packWeight,
       palletSize: ingredientsTable.palletSize, kanbanQuantity: ingredientsTable.kanbanQuantity, kanbanUnit: ingredientsTable.kanbanUnit,
+      despatchUseBox: ingredientsTable.despatchUseBox,
     }).from(ingredientsTable).where(eq(ingredientsTable.id, ingredientId));
     if (!ing) return;
-    const qty = kanbanLeftQty(ing);
+    const qty = kanbanPullCountQty(ing, ing.despatchUseBox != null);
     if (qty == null) return;
     const today = londonDateString();
     const [counted] = await db.select({ id: dailyStockChecksTable.id }).from(dailyStockChecksTable)
