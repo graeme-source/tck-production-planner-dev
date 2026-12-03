@@ -1,3 +1,4 @@
+import { useDptInUseFilter } from "@/components/dpt-in-use-filter";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { RunRateAllowanceSetting } from "@/components/run-rate-allowance-setting";
 import { toast } from "@/hooks/use-toast";
@@ -1387,6 +1388,7 @@ function DptSettingsSection() {
   }, [allRecipes, totalDailyBatches, totalPacksSold, localPacksSold]);
 
   const getDefaultBatches = (recipeId: number) => batchAllocation[recipeId] ?? 0;
+  const inUse = useDptInUseFilter<any>(allRecipes, localPacksSold);
 
   const totalDefaultBatches = Object.values(batchAllocation).reduce((s, v) => s + v, 0);
 
@@ -1465,6 +1467,8 @@ function DptSettingsSection() {
             </p>
           </div>
 
+          {inUse.toggle}
+
           <div className="rounded-2xl border border-border bg-card overflow-hidden">
             <table className="w-full text-sm">
               <thead className="bg-secondary/30 text-muted-foreground text-xs">
@@ -1476,7 +1480,7 @@ function DptSettingsSection() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/50">
-                {allRecipes.map((recipe: any) => {
+                {inUse.shown.map((recipe: any) => {
                   const sold = localPacksSold[recipe.id] ?? 0;
                   const pct = getSalesPercent(recipe.id);
                   const batches = getDefaultBatches(recipe.id);
