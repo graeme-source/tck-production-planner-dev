@@ -32,9 +32,10 @@ export const LockBody = z.object({
   stretch: z.number().finite().min(0),
   curveTop: z.number().finite().min(0),
   bestMonth: z.object({ month: z.string().refine(isMonthKey), revenue: z.number().finite() }).nullable(),
-  /** The curve carries on past a record that topped it (2 Dec 2026).
-   *  Absent on earlier locks, which keep the extra per step above it. */
-  pastRecord: z.literal("curve").optional(),
+  /** The curve carries on past a record that topped it: "curve" up to the
+   *  most it pays (2 Dec 2026), "curve-to-stretch" on to the stretch target
+   *  (4 Dec 2026). Absent on earlier locks, which keep the extra per step. */
+  pastRecord: z.enum(["curve", "curve-to-stretch"]).optional(),
   scheme: SchemeBody,
   revenueBonus: z.number().finite().min(0),
   paid: z.number().finite().min(0),

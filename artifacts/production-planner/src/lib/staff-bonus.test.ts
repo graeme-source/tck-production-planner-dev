@@ -88,6 +88,44 @@ describe("curve tops out at the best-ever month (Graeme, 29 Nov 2026)", () => {
   });
 });
 
+describe("past the record it keeps paying up to the stretch (Graeme, 4 Dec 2026)", () => {
+  // "In November it stops going up at 168,000, but we have a stretch of
+  // 180,000, and I want that to keep paying up to the stretch target."
+  const top = curveTop(120000, 180000, 148021);
+  const at = (revenue: number, s = DEFAULT_BONUS_SCHEME) => revenueBonus(revenue, 120000, top, s, true, 180000);
+  const capped = (revenue: number) => revenueBonus(revenue, 120000, top, DEFAULT_BONUS_SCHEME, true);
+
+  it("changes nothing up to the record", () => {
+    for (const r of [119999, 120000, 136849, 148021]) expect(at(r)).toBe(capped(r));
+  });
+  it("no longer stops at the most-it-pays figure before the stretch", () => {
+    const stopsAt = [150000, 155000, 160000, 165000, 170000].find(r => capped(r) === 750)!;
+    expect(at(stopsAt + 5000)).toBeGreaterThan(750);
+    expect(at(175000)).toBeGreaterThan(at(170000));
+    expect(at(180000)).toBeGreaterThan(at(175000));
+  });
+  it("stops climbing at the stretch target", () => {
+    expect(at(180000)).toBe(at(190000));
+    expect(at(180000)).toBe(at(400000));
+  });
+  it("a most-it-pays figure above that still wins", () => {
+    const high = { ...DEFAULT_BONUS_SCHEME, maxBonus: 5000 };
+    expect(at(400000, high)).toBe(5000);
+  });
+  it("the ladder ends on the stretch target", () => {
+    const ladder = bonusLadder(120000, top, DEFAULT_BONUS_SCHEME, true, 180000);
+    expect(ladder.at(-1)).toMatchObject({ revenue: 180000, bonus: at(180000) });
+  });
+  it("a month locked under the 2 Dec rule keeps its cap", () => {
+    const input = { revenue: 175000, profit: 50000, profitSource: "typed" as const, minimum: 120000, stretch: 180000, bestMonth: { month: "2026-09", revenue: 148021 } };
+    const fresh = lockFigures(input, DEFAULT_BONUS_SCHEME);
+    expect(fresh.paid).toBe(at(175000));
+    expect(lockedVsNow(fresh, { revenue: null, profit: null }).difference).toBe(0);
+    const old = { ...fresh, pastRecord: "curve" as const, revenueBonus: 750, paid: 750 };
+    expect(lockedVsNow(old, { revenue: null, profit: null }).wouldPay).toBe(750);
+  });
+});
+
 describe("past the record the curve keeps getting steeper (Graeme, 2 Dec 2026)", () => {
   const gentle = { ...DEFAULT_BONUS_SCHEME, curve: 1.5 };
   const top = curveTop(120000, 180000, 148021);
@@ -120,7 +158,7 @@ describe("past the record the curve keeps getting steeper (Graeme, 2 Dec 2026)",
   it("a month locked before the change keeps the extra per step; a new lock keeps the curve", () => {
     const input = { revenue: 153021, profit: 20000, profitSource: "typed" as const, minimum: 120000, stretch: 180000, bestMonth: { month: "2026-09", revenue: 148021 } };
     const fresh = lockFigures(input, gentle);
-    expect(fresh.pastRecord).toBe("curve");
+    expect(fresh.pastRecord).toBe("curve-to-stretch");
     expect(fresh.paid).toBe(626);
     expect(lockedVsNow(fresh, { revenue: null, profit: null }).difference).toBe(0);
     const { pastRecord: _dropped, ...old } = { ...fresh, revenueBonus: 550, paid: 550 };
