@@ -13,41 +13,99 @@
  * Date on Numbers (GET /month/:month). Its net operating profit comes from the
  * QuickBooks Profit and Loss report for finished months; a typed figure wins
  * (PUT /month/:month, autosaved).
+ *
+ * 4 Dec 2026: one bonus per person. ?person=<People id> on every route picks
+ * whose (lib/staff-bonus-people.ts); none = the original bonus. Each person
+ * has their own scheme and their own locked months; a month's profit and
+ * revenue override are the company's, typed once. GET /people lists who can
+ * be picked, with the job title from People. Months now run from January.
  */
 import { Router, type IRouter, type Request, type Response } from "express";
 import { db } from "@workspace/db";
 import { sql } from "drizzle-orm";
 import { z } from "zod";
-import { addMonths, isMonthKey, monthOf, targetsForMonths } from "@workspace/revenue-targets";
+import { isMonthKey, monthOf, targetsForMonths } from "@workspace/revenue-targets";
 import { getOrdersByLondonDays } from "../services/shopify";
 import { bestMonthBefore, monthDays, monthlyRevenueTotals, monthRevenue, runningMonth } from "../lib/bonus-month-revenue";
 import { getCachedRevenueByMonth } from "../lib/orders-cache";
 import { qboProfitForMonth } from "../lib/finance/qbo-profit";
 import { requireFounder } from "../middleware/founder-access";
 import { requirePeopleUnlock } from "../middleware/people-unlock";
-import { rawBody, validate } from "../middleware/validate";
+import { rawBody, validate, validateQuery } from "../middleware/validate";
 import { LockBody, SchemeBody, type BonusLock } from "../lib/staff-bonus-schemas";
 
 export { LockBody, SchemeBody };
 import { loadRevenueTargetsState } from "../lib/revenue-targets-store";
+import {
+  BONUS_FIRST_PERSON_KEY, bonusMonths, lockKey, lockKeyPrefix, monthKey, resolveBonusPerson, schemeKey, type BonusPerson,
+} from "../lib/staff-bonus-people";
 import { londonDateString } from "../lib/london-time";
 
 const router: IRouter = Router();
 router.use(requireFounder, requirePeopleUnlock);
 
-const KEY = "staff_bonus_scheme";
+// ── Whose bonus ─────────────────────────────────────────────────────────
+
+export const PersonQuery = z.object({ person: z.coerce.number().int().positive().optional() });
+export const FirstPersonBody = z.object({ personId: z.number().int().positive() }).strict();
+
+async function firstPersonId(): Promise<number | null> {
+  const row = (await db.execute<{ value: string }>(
+    sql`SELECT value FROM founder_settings WHERE key = ${BONUS_FIRST_PERSON_KEY} LIMIT 1`,
+  )).rows[0];
+  const n = Number(row?.value);
+  return Number.isInteger(n) && n > 0 ? n : null;
+}
+
+/** Whose bonus this request is about, or null once a 409 has been sent. */
+async function personOf(res: Response): Promise<BonusPerson | null> {
+  const asked = (res.locals["query"] as z.infer<typeof PersonQuery> | undefined)?.person ?? null;
+  const r = resolveBonusPerson(asked, asked == null ? null : await firstPersonId());
+  if (!r.ok) { res.status(409).json({ error: r.error }); return null; }
+  return r.person;
+}
+
+router.use(validateQuery(PersonQuery));
+
+/** Everyone on People who could have a bonus, with their job title. */
+router.get("/people", async (_req: Request, res: Response) => {
+  const people = (await db.execute<{ id: number; name: string; job_title: string | null }>(
+    sql`SELECT id, name, job_title FROM app_users WHERE is_active = true ORDER BY name`,
+  )).rows;
+  res.json({
+    firstPersonId: await firstPersonId(),
+    people: people.map(p => ({ id: Number(p.id), name: p.name, jobTitle: p.job_title?.trim() || null })),
+  });
+});
+
+/** Say, once, whose the bonus already set up here is. */
+router.put("/people/first", validate(FirstPersonBody), async (req: Request, res: Response) => {
+  const { personId } = req.body as z.infer<typeof FirstPersonBody>;
+  const person = (await db.execute<{ id: number }>(sql`SELECT id FROM app_users WHERE id = ${personId} LIMIT 1`)).rows[0];
+  if (!person) { res.status(400).json({ error: "That person isn't on People" }); return; }
+  // Only if it hasn't been said — the saved months belong to whoever it was.
+  const row = (await db.execute<{ value: string }>(sql`
+    INSERT INTO founder_settings (key, value, updated_at) VALUES (${BONUS_FIRST_PERSON_KEY}, ${String(personId)}, NOW())
+    ON CONFLICT (key) DO NOTHING RETURNING value
+  `)).rows[0];
+  if (!row) { res.status(409).json({ error: "It's already been said whose this bonus is" }); return; }
+  res.json({ ok: true, firstPersonId: personId });
+});
 
 
 
 router.get("/scheme", async (_req: Request, res: Response) => {
+  const who = await personOf(res);
+  if (!who) return;
   const row = (await db.execute<{ value: string; updated_at: string | null }>(
-    sql`SELECT value, updated_at FROM founder_settings WHERE key = ${KEY} LIMIT 1`,
+    sql`SELECT value, updated_at FROM founder_settings WHERE key = ${schemeKey(who)} LIMIT 1`,
   )).rows[0];
   let scheme: unknown = null;
   try { scheme = row ? JSON.parse(row.value) : null; } catch { scheme = null; }
   const targets = await loadRevenueTargetsState();
   const thisMonth = monthOf(londonDateString());
-  const months = [-2, -1, 0, 1, 2, 3].map(n => addMonths(thisMonth, n));
+  // The whole year to date, and three months ahead (Graeme, 4 Dec 2026).
+  const months = bonusMonths(thisMonth);
   const finished = months.filter(m => m < thisMonth);
   const today = londonDateString();
   const qboProfits = Object.fromEntries(await Promise.all(finished.map(async m => [m, (await readQboProfit(m, today)).profit] as const)));
@@ -58,7 +116,7 @@ router.get("/scheme", async (_req: Request, res: Response) => {
     months: targetsForMonths(months, targets.minimum, targets.rows, targets.minimums).map(t => ({ month: t.month, minimum: t.minimum, stretch: t.stretch })),
     // What's been typed for each month (profit, any revenue override), so
     // the page can show which finished months still await their profit.
-    entries: await readMonthEntries(months),
+    entries: await readMonthEntries(months, who),
     qboProfits,
     // The best finished month before each month — its bonus curve tops out
     // there when that's below the stretch (Graeme, 29 Nov 2026).
@@ -109,7 +167,6 @@ async function readQboProfit(month: string, today: string): Promise<{ profit: nu
 const MONTH_KEY_PREFIX = "staff_bonus_month:";
 
 
-
 export interface MonthEntry {
   profit: number | null;
   profitSavedAt: string | null;
@@ -139,13 +196,26 @@ function parseEntry(raw: string | null | undefined): MonthEntry {
   }
 }
 
-async function readMonthEntries(months: readonly string[]): Promise<Record<string, MonthEntry>> {
-  const keys = months.map(m => `${MONTH_KEY_PREFIX}${m}`);
+/** The lock in a person's own lock record (anyone but the first person). */
+function parseOwnLock(raw: string | null | undefined): BonusLock | null {
+  if (!raw) return null;
+  try { return parseLock((JSON.parse(raw) as { lock?: unknown }).lock); } catch { return null; }
+}
+
+/** A month's shared figures with THIS person's lock: the first person's is
+ *  in the month record; anyone else's is in their own. */
+function entryFor(who: BonusPerson, monthRaw: string | null | undefined, ownLockRaw: string | null | undefined): MonthEntry {
+  const entry = parseEntry(monthRaw);
+  return who.kind === "first" ? entry : { ...entry, lock: parseOwnLock(ownLockRaw) };
+}
+
+async function readMonthEntries(months: readonly string[], who: BonusPerson): Promise<Record<string, MonthEntry>> {
+  const keys = months.flatMap(m => [monthKey(m), lockKey(who, m)]).filter((k): k is string => k != null);
   const rows = (await db.execute<{ key: string; value: string }>(
     sql`SELECT key, value FROM founder_settings WHERE key IN (${sql.join(keys.map(k => sql`${k}`), sql`, `)})`,
   )).rows;
   const byKey = new Map(rows.map(r => [r.key, r.value]));
-  return Object.fromEntries(months.map(m => [m, parseEntry(byKey.get(`${MONTH_KEY_PREFIX}${m}`))]));
+  return Object.fromEntries(months.map(m => [m, entryFor(who, byKey.get(monthKey(m)), byKey.get(lockKey(who, m) ?? ""))]));
 }
 
 const MonthParam = z.string().refine(isMonthKey, "month must be YYYY-MM");
@@ -158,9 +228,11 @@ export const MonthEntryBody = z.object({
 router.get("/month/:month", async (req: Request, res: Response) => {
   const month = MonthParam.safeParse(req.params.month);
   if (!month.success) { res.status(400).json({ error: "month must be YYYY-MM" }); return; }
+  const who = await personOf(res);
+  if (!who) return;
   const m = month.data;
   const today = londonDateString();
-  const entry = (await readMonthEntries([m]))[m]!;
+  const entry = (await readMonthEntries([m], who))[m]!;
   const none = { qboProfit: null, qboError: null };
   if (m > monthOf(today)) { res.json({ month: m, revenue: null, revenueError: null, ...none, entry }); return; }
   const days = monthDays(m, today);
@@ -187,6 +259,8 @@ router.put("/month/:month", validate(MonthEntryBody), async (req: Request, res: 
   if (!month.success) { res.status(400).json({ error: "month must be YYYY-MM" }); return; }
   const body = MonthEntryBody.safeParse(req.body);
   if (!body.success) { res.status(400).json({ error: "Invalid figures", details: body.error.flatten() }); return; }
+  const who = await personOf(res);
+  if (!who) return;
   const now = new Date().toISOString();
   const patch: Partial<MonthEntry> = {};
   if (body.data.profit !== undefined) { patch.profit = body.data.profit; patch.profitSavedAt = now; }
@@ -199,7 +273,10 @@ router.put("/month/:month", validate(MonthEntryBody), async (req: Request, res: 
     ON CONFLICT (key) DO UPDATE SET value = (founder_settings.value::jsonb || EXCLUDED.value::jsonb)::text, updated_at = NOW()
     RETURNING value
   `)).rows[0];
-  res.json({ ok: true, entry: parseEntry(row?.value) });
+  // The figures are shared; the lock shown back is this person's.
+  const ownKey = lockKey(who, month.data);
+  const own = ownKey ? (await db.execute<{ value: string }>(sql`SELECT value FROM founder_settings WHERE key = ${ownKey} LIMIT 1`)).rows[0] : undefined;
+  res.json({ ok: true, entry: entryFor(who, row?.value, own?.value) });
 });
 
 // ── Lock in a finished month's bonus ─────────────────────────────────────
@@ -210,7 +287,20 @@ router.put("/month/:month/lock", validate(LockBody), async (req: Request, res: R
   if (month.data >= monthOf(londonDateString())) { res.status(400).json({ error: "A month can only be locked in once it has finished" }); return; }
   const body = LockBody.safeParse(rawBody(req));
   if (!body.success) { res.status(400).json({ error: "Invalid figures", details: body.error.flatten() }); return; }
+  const who = await personOf(res);
+  if (!who) return;
   const lock: BonusLock = { ...body.data, lockedAt: new Date().toISOString() };
+  const ownKey = lockKey(who, month.data);
+  if (ownKey) {
+    // Their own record: made once, never overwritten by a second tap.
+    const made = (await db.execute<{ value: string }>(sql`
+      INSERT INTO founder_settings (key, value, updated_at) VALUES (${ownKey}, ${JSON.stringify({ lock })}, NOW())
+      ON CONFLICT (key) DO NOTHING RETURNING value
+    `)).rows[0];
+    if (!made) { res.status(409).json({ error: "This month is already locked in" }); return; }
+    res.json({ ok: true, entry: (await readMonthEntries([month.data], who))[month.data] });
+    return;
+  }
   const key = `${MONTH_KEY_PREFIX}${month.data}`;
   // Only if not already locked — a second tap can never overwrite what was decided.
   const row = (await db.execute<{ value: string }>(sql`
@@ -226,6 +316,14 @@ router.put("/month/:month/lock", validate(LockBody), async (req: Request, res: R
 router.delete("/month/:month/lock", async (req: Request, res: Response) => {
   const month = MonthParam.safeParse(req.params.month);
   if (!month.success) { res.status(400).json({ error: "month must be YYYY-MM" }); return; }
+  const who = await personOf(res);
+  if (!who) return;
+  const ownKey = lockKey(who, month.data);
+  if (ownKey) {
+    await db.execute(sql`DELETE FROM founder_settings WHERE key = ${ownKey}`);
+    res.json({ ok: true, entry: (await readMonthEntries([month.data], who))[month.data] });
+    return;
+  }
   const key = `${MONTH_KEY_PREFIX}${month.data}`;
   const row = (await db.execute<{ value: string }>(sql`
     UPDATE founder_settings SET value = (value::jsonb || '{"lock": null}'::jsonb)::text, updated_at = NOW()
@@ -236,11 +334,14 @@ router.delete("/month/:month/lock", async (req: Request, res: Response) => {
 
 /** Every locked month with its figures now — paid vs what today's figures say. */
 router.get("/locked", async (_req: Request, res: Response) => {
+  const who = await personOf(res);
+  if (!who) return;
+  const prefix = lockKeyPrefix(who) ?? MONTH_KEY_PREFIX;
   const rows = (await db.execute<{ key: string; value: string }>(
-    sql`SELECT key, value FROM founder_settings WHERE key LIKE ${`${MONTH_KEY_PREFIX}%`}`,
+    sql`SELECT key, value FROM founder_settings WHERE key LIKE ${`${prefix}%`}`,
   )).rows;
   const locked = rows
-    .map(r => ({ month: r.key.slice(MONTH_KEY_PREFIX.length), lock: parseEntry(r.value).lock }))
+    .map(r => ({ month: r.key.slice(prefix.length), lock: who.kind === "first" ? parseEntry(r.value).lock : parseOwnLock(r.value) }))
     .filter((x): x is { month: string; lock: BonusLock } => x.lock != null && isMonthKey(x.month))
     .sort((a, b) => b.month.localeCompare(a.month));
   const today = londonDateString();
@@ -258,8 +359,10 @@ router.get("/locked", async (_req: Request, res: Response) => {
 router.put("/scheme", validate(SchemeBody), async (req: Request, res: Response) => {
   const parsed = SchemeBody.safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ error: "Invalid scheme", details: parsed.error.flatten() }); return; }
+  const who = await personOf(res);
+  if (!who) return;
   await db.execute(sql`
-    INSERT INTO founder_settings (key, value, updated_at) VALUES (${KEY}, ${JSON.stringify(parsed.data)}, NOW())
+    INSERT INTO founder_settings (key, value, updated_at) VALUES (${schemeKey(who)}, ${JSON.stringify(parsed.data)}, NOW())
     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()
   `);
   res.json({ ok: true, savedAt: new Date().toISOString() });

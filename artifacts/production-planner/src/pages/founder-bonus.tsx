@@ -13,10 +13,10 @@
  * Bottom: the scheme's own numbers, saved as you type (visible save state).
  * Objective I.
  */
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode, createContext, useContext } from "react";
 import { Redirect } from "wouter";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BarChart2, Check, Loader2, Lock, LockOpen, PiggyBank, RotateCcw, Scale, SlidersHorizontal, TableProperties } from "lucide-react";
+import { BarChart2, Check, Loader2, Lock, LockOpen, PiggyBank, RotateCcw, Scale, SlidersHorizontal, TableProperties, UserRound } from "lucide-react";
 import { monthForecast, monthLabel } from "@workspace/revenue-targets";
 import { useDayPace } from "@/components/numbers-benchmarks/api";
 import { dayForecast, londonHoursGone, shareOfDayDone } from "@/lib/numbers-benchmarks";
@@ -28,7 +28,7 @@ import { PageHeader } from "@/components/page-header";
 import { SaveChip } from "@/components/save-chip";
 import { cn } from "@/lib/utils";
 import {
-  DEFAULT_BONUS_SCHEME, bestMonthInPlay, bonusFor, curveTop, bonusLadder, bonusRevenue, lockFigures, lockedVsNow, monthsAwaitingProfit,
+  DEFAULT_BONUS_SCHEME, bestMonthInPlay, bonusFor, curveTop, bonusLadder, bonusRevenue, lockFigures, lockedVsNow, monthsAwaitingProfit, revenueBonus,
   type BonusLock, type BonusMonthEntry, type BonusScheme,
 } from "@/lib/staff-bonus";
 
@@ -73,6 +73,22 @@ function parseMoney(text: string): number | null | undefined {
 
 class HttpError extends Error { constructor(readonly status: number, msg: string) { super(msg); } }
 
+// ── Whose bonus (Graeme, 4 Dec 2026) ────────────────────────────────────
+// One bonus per person, picked at the top from People. Each has their own
+// scheme and locked months; a month's profit is the company's, typed once.
+// The person rides on every request (?person=) and every query key.
+
+interface BonusPersonRow { id: number; name: string; jobTitle: string | null }
+interface PeopleResponse { firstPersonId: number | null; people: BonusPersonRow[] }
+
+const PersonCtx = createContext<number | null>(null);
+/** The person whose bonus is open, and the query string that asks for it. */
+function usePerson() {
+  const id = useContext(PersonCtx);
+  return { id, pq: id != null ? `?person=${id}` : "" };
+}
+const PEOPLE_KEY = ["staff-bonus-people"];
+
 export default function FounderBonus() {
   const { ready, isFounder, home } = useFounderArea();
   useSensitivePinGate({ enabled: ready && isFounder, includeAdmins: true, entryKey: "bonus-calculator", scope: "people" });
@@ -81,17 +97,104 @@ export default function FounderBonus() {
   return (
     <div className="space-y-6">
       <FounderNav />
-      <PageHeader title="Bonus calculator" description="Tommy's monthly bonus — try a month, see what it pays, and change the scheme. Only you can see this." />
+      <PageHeader title="Bonus calculator" description="A monthly bonus for each person — pick who, try a month, see what it pays, and change their scheme. Only you can see this." />
       <BonusCalculator />
     </div>
   );
 }
 
 function BonusCalculator() {
+  const qc = useQueryClient();
+  const people = useQuery({
+    queryKey: PEOPLE_KEY,
+    queryFn: async (): Promise<PeopleResponse> => {
+      const r = await fetch(`${BASE}/api/staff-bonus/people`, { credentials: "include" });
+      if (!r.ok) throw new HttpError(r.status, ((await r.json().catch(() => ({}))) as { error?: string }).error ?? `HTTP ${r.status}`);
+      return r.json();
+    },
+    // 423 = waiting for the private PIN: keep trying quietly until it's in.
+    retry: (n, err) => (err instanceof HttpError && err.status === 423 ? n < 150 : n < 2),
+    retryDelay: 2000,
+  });
+  const [picked, setPicked] = useState<number | null>(null);
+  const [claim, setClaim] = useState("");
+  const sayWhose = useMutation({
+    mutationFn: async (personId: number) => {
+      const r = await fetch(`${BASE}/api/staff-bonus/people/first`, {
+        method: "PUT", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ personId }),
+      });
+      if (!r.ok) throw new Error(((await r.json().catch(() => ({}))) as { error?: string }).error ?? `HTTP ${r.status}`);
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: PEOPLE_KEY }),
+  });
+
+  if (people.isPending || (people.isError && people.error instanceof HttpError && people.error.status === 423)) {
+    return (
+      <div className="rounded-2xl border-2 border-border bg-card p-8 flex items-center justify-center gap-3 text-lg text-muted-foreground">
+        <Lock className="w-6 h-6" /> Enter your private PIN to open the bonus calculator.
+      </div>
+    );
+  }
+  if (people.isError) return <p className="text-destructive text-lg">{people.error.message}</p>;
+
+  const list = people.data.people;
+  const label = (p: BonusPersonRow) => `${p.name}${p.jobTitle ? ` — ${p.jobTitle}` : ""}`;
+  const first = people.data.firstPersonId;
+  const personId = picked ?? first;
+  const person = list.find(p => p.id === personId) ?? null;
+
+  return (
+    <div className="space-y-6">
+      {first == null ? (
+        // Said once: the bonus set up before there was a selector is someone's.
+        <section className="rounded-2xl border-2 border-amber-400 bg-amber-50 dark:bg-amber-950/30 p-5 space-y-3">
+          <h2 className="text-xl font-bold flex items-center gap-2"><UserRound className="w-6 h-6" /> Whose bonus is this?</h2>
+          <p className="text-base">
+            The bonus below was set up before you could pick a person. Say whose it is — it's kept as theirs, with everything already saved and locked in — and then you can set up a bonus for anyone else.
+          </p>
+          <div className="flex flex-wrap items-center gap-3">
+            <select value={claim} onChange={e => setClaim(e.target.value)} aria-label="Whose bonus is this"
+              className="min-h-12 px-3 rounded-xl border-2 border-border bg-background text-lg font-semibold max-w-full">
+              <option value="">Pick a person…</option>
+              {list.map(p => <option key={p.id} value={p.id}>{label(p)}</option>)}
+            </select>
+            <button type="button" disabled={!claim || sayWhose.isPending} onClick={() => sayWhose.mutate(Number(claim))}
+              className="min-h-12 px-5 rounded-xl bg-primary text-primary-foreground text-lg font-bold inline-flex items-center gap-2 disabled:opacity-50">
+              {sayWhose.isPending && <Loader2 className="w-5 h-5 animate-spin" />} It's theirs
+            </button>
+          </div>
+          {sayWhose.isError && <p className="text-destructive text-base">{sayWhose.error.message}</p>}
+        </section>
+      ) : (
+        <section className="rounded-2xl border-2 border-border bg-card p-5 flex flex-wrap items-center gap-x-4 gap-y-2">
+          <label className="flex flex-wrap items-center gap-3 text-lg font-bold">
+            <UserRound className="w-6 h-6 text-primary" /> Bonus for
+            <select value={personId ?? ""} onChange={e => setPicked(Number(e.target.value))}
+              className="min-h-12 px-3 rounded-xl border-2 border-border bg-background text-lg font-semibold max-w-full">
+              {list.map(p => <option key={p.id} value={p.id}>{label(p)}</option>)}
+            </select>
+          </label>
+          {person && (
+            <p className="text-base text-muted-foreground">
+              {person.jobTitle ?? "No job title on People yet"} · their own scheme and locked months. A month's profit is shared — type it once.
+            </p>
+          )}
+        </section>
+      )}
+      {/* Before it's said whose, the original bonus still opens as it always did. */}
+      <PersonCtx.Provider value={first == null ? null : personId}>
+        <PersonBonus key={first == null ? "first" : personId ?? "none"} />
+      </PersonCtx.Provider>
+    </div>
+  );
+}
+
+function PersonBonus() {
+  const { id, pq } = usePerson();
   const q = useQuery({
-    queryKey: ["staff-bonus-scheme"],
+    queryKey: ["staff-bonus-scheme", id],
     queryFn: async (): Promise<SchemeResponse> => {
-      const r = await fetch(`${BASE}/api/staff-bonus/scheme`, { credentials: "include" });
+      const r = await fetch(`${BASE}/api/staff-bonus/scheme${pq}`, { credentials: "include" });
       if (!r.ok) throw new HttpError(r.status, ((await r.json().catch(() => ({}))) as { error?: string }).error ?? `HTTP ${r.status}`);
       return r.json();
     },
@@ -112,6 +215,7 @@ function BonusCalculator() {
 }
 
 function Loaded({ data }: { data: SchemeResponse }) {
+  const { pq } = usePerson();
   const [scheme, setScheme] = useState<BonusScheme>({ ...DEFAULT_BONUS_SCHEME, ...(data.scheme ?? {}) });
   const monthTargets = (m: string) => data.months.find(x => x.month === m);
   const [month, setMonth] = useState(data.thisMonth);
@@ -137,12 +241,12 @@ function Loaded({ data }: { data: SchemeResponse }) {
   const bestOn = scheme.useBestMonth !== false;
   const top = curveTop(min, str, best?.revenue);
   const bestTop = best != null && top !== str ? best : null;
-  const ladder = useMemo(() => (min > 0 ? bonusLadder(min, top, scheme, bestTop != null) : []), [min, top, scheme, bestTop != null]);
+  const ladder = useMemo(() => (min > 0 ? bonusLadder(min, top, scheme, bestTop != null, str) : []), [min, top, str, scheme, bestTop != null]);
 
   // ── Autosave the scheme ──────────────────────────────────────────────
   const save = useMutation({
     mutationFn: async (s: BonusScheme) => {
-      const r = await fetch(`${BASE}/api/staff-bonus/scheme`, {
+      const r = await fetch(`${BASE}/api/staff-bonus/scheme${pq}`, {
         method: "PUT", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify(s),
       });
       if (!r.ok) throw new Error(((await r.json().catch(() => ({}))) as { error?: string }).error ?? `HTTP ${r.status}`);
@@ -198,7 +302,7 @@ function Loaded({ data }: { data: SchemeResponse }) {
               </div>
               {bestTop && (
                 <p className="text-sm rounded-xl bg-primary/10 px-3 py-2">
-                  <strong>Best month so far: {monthLabel(bestTop.month)}, {gbp(bestTop.revenue)}.</strong> That's under the stretch, so the bonus reaches {gbp(scheme.atStretch)} there, and past it the same climb carries on, getting steeper, up to {gbp(Math.max(scheme.maxBonus, scheme.atStretch))}.
+                  <strong>Best month so far: {monthLabel(bestTop.month)}, {gbp(bestTop.revenue)}.</strong> That's under the stretch, so the bonus reaches {gbp(scheme.atStretch)} there, and past it the same climb carries on, getting steeper, all the way to the stretch target of {gbp(str)}, where it pays {gbp(revenueBonus(str, min, top, scheme, true, str))}. Up to the best month, nothing changes.
                 </p>
               )}
               {targetsChanged && (
@@ -311,10 +415,11 @@ interface MonthProps {
 }
 
 function MonthFigures({ month, ...props }: MonthProps & { month: string }) {
+  const { id: personId, pq } = usePerson();
   const q = useQuery({
-    queryKey: ["staff-bonus-month", month],
+    queryKey: ["staff-bonus-month", personId, month],
     queryFn: async (): Promise<MonthResponse> => {
-      const r = await fetch(`${BASE}/api/staff-bonus/month/${month}`, { credentials: "include" });
+      const r = await fetch(`${BASE}/api/staff-bonus/month/${month}${pq}`, { credentials: "include" });
       if (!r.ok) throw new Error(((await r.json().catch(() => ({}))) as { error?: string }).error ?? `HTTP ${r.status}`);
       return r.json();
     },
@@ -343,18 +448,21 @@ function MonthFigures({ month, ...props }: MonthProps & { month: string }) {
 
 function MonthLoaded({ data, isFuture, min, str, best, top, bestTop, scheme, targets }: MonthProps & { data: MonthResponse }) {
   const qc = useQueryClient();
+  const { id: personId, pq } = usePerson();
   const month = data.month;
   const [profit, setProfit] = useState(data.entry.profit != null ? String(data.entry.profit) : "");
   const [override, setOverride] = useState(data.entry.revenueOverride != null ? String(data.entry.revenueOverride) : "");
   const [showOverride, setShowOverride] = useState(data.entry.revenueOverride != null);
 
   const saveEntry = async (patch: { profit?: number | null; revenueOverride?: number | null }) => {
-    const r = await fetch(`${BASE}/api/staff-bonus/month/${month}`, {
+    const r = await fetch(`${BASE}/api/staff-bonus/month/${month}${pq}`, {
       method: "PUT", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch),
     });
     if (!r.ok) throw new Error(((await r.json().catch(() => ({}))) as { error?: string }).error ?? `HTTP ${r.status}`);
     const body = (await r.json()) as { entry: BonusMonthEntry };
-    qc.setQueryData<MonthResponse>(["staff-bonus-month", month], old => (old ? { ...old, entry: body.entry } : old));
+    qc.setQueryData<MonthResponse>(["staff-bonus-month", personId, month], old => (old ? { ...old, entry: body.entry } : old));
+    // The month's profit is shared: anyone else's copy of this month is now old.
+    void qc.invalidateQueries({ predicate: q => q.queryKey[0] === "staff-bonus-month" && q.queryKey[2] === month && q.queryKey[1] !== personId });
     // The "profit to enter" months come with the scheme.
     void qc.invalidateQueries({ queryKey: ["staff-bonus-scheme"] });
   };
@@ -395,7 +503,7 @@ function MonthLoaded({ data, isFuture, min, str, best, top, bestTop, scheme, tar
       : data.qboError ? `${data.qboError}. Type the figure instead.`
         : data.revenue?.complete ? "QuickBooks has no figure yet. Type it instead."
           : "QuickBooks fills this once the month has finished, or type a figure.";
-  const result = rev != null && pro != null ? bonusFor({ revenue: rev, profit: pro, minimum: min, stretch: top, curvePastTop: bestTop != null }, scheme) : null;
+  const result = rev != null && pro != null ? bonusFor({ revenue: rev, profit: pro, minimum: min, stretch: top, curvePastTop: bestTop != null, climbUntil: bestTop != null ? str : null }, scheme) : null;
 
   // ── Projected (a month still running) ──
   // The Numbers forecast: finished days plus today (at its hourly pace, or
@@ -411,7 +519,7 @@ function MonthLoaded({ data, isFuture, min, str, best, top, bestTop, scheme, tar
     todayEnd: dayForecast(running.todaySoFar, shareOfDayDone(dayPace?.sales, londonHoursGone(new Date()))),
   }).estimatedMonthlyRevenue : null;
   const projected = projectedRevenue != null
-    ? bonusFor({ revenue: projectedRevenue, profit: pro ?? Number.POSITIVE_INFINITY, minimum: min, stretch: top, curvePastTop: bestTop != null }, scheme)
+    ? bonusFor({ revenue: projectedRevenue, profit: pro ?? Number.POSITIVE_INFINITY, minimum: min, stretch: top, curvePastTop: bestTop != null, climbUntil: bestTop != null ? str : null }, scheme)
     : null;
 
   // ── Lock it in (finished months only) ──
@@ -419,8 +527,8 @@ function MonthLoaded({ data, isFuture, min, str, best, top, bestTop, scheme, tar
   const finished = !isFuture && data.revenue?.complete === true;
   const [confirmLock, setConfirmLock] = useState(false);
   const onEntry = (entry: BonusMonthEntry) => {
-    qc.setQueryData<MonthResponse>(["staff-bonus-month", month], old => (old ? { ...old, entry } : old));
-    void qc.invalidateQueries({ queryKey: ["staff-bonus-locked"] });
+    qc.setQueryData<MonthResponse>(["staff-bonus-month", personId, month], old => (old ? { ...old, entry } : old));
+    void qc.invalidateQueries({ queryKey: ["staff-bonus-locked", personId] });
   };
   const lockIn = useMutation({
     mutationFn: async () => {
@@ -429,7 +537,7 @@ function MonthLoaded({ data, isFuture, min, str, best, top, bestTop, scheme, tar
         revenue: rev, profit: pro, profitSource: typedProfit != null ? "typed" : "quickbooks",
         minimum: min, stretch: str, bestMonth: best,
       }, scheme);
-      const r = await fetch(`${BASE}/api/staff-bonus/month/${month}/lock`, {
+      const r = await fetch(`${BASE}/api/staff-bonus/month/${month}/lock${pq}`, {
         method: "PUT", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
       });
       if (!r.ok) throw new Error(((await r.json().catch(() => ({}))) as { error?: string }).error ?? `HTTP ${r.status}`);
@@ -439,7 +547,7 @@ function MonthLoaded({ data, isFuture, min, str, best, top, bestTop, scheme, tar
   });
   const unlock = useMutation({
     mutationFn: async () => {
-      const r = await fetch(`${BASE}/api/staff-bonus/month/${month}/lock`, { method: "DELETE", credentials: "include" });
+      const r = await fetch(`${BASE}/api/staff-bonus/month/${month}/lock${pq}`, { method: "DELETE", credentials: "include" });
       if (!r.ok) throw new Error(((await r.json().catch(() => ({}))) as { error?: string }).error ?? `HTTP ${r.status}`);
       return ((await r.json()) as { entry: BonusMonthEntry }).entry;
     },
@@ -629,10 +737,11 @@ interface LockedMonth { month: string; lock: BonusLock; revenueNow: number | nul
 
 /** Every locked month, paid vs today's figures — are we over- or underpaying? */
 function LockedMonths() {
+  const { id: personId, pq } = usePerson();
   const q = useQuery({
-    queryKey: ["staff-bonus-locked"],
+    queryKey: ["staff-bonus-locked", personId],
     queryFn: async (): Promise<{ months: LockedMonth[] }> => {
-      const r = await fetch(`${BASE}/api/staff-bonus/locked`, { credentials: "include" });
+      const r = await fetch(`${BASE}/api/staff-bonus/locked${pq}`, { credentials: "include" });
       if (!r.ok) throw new Error(((await r.json().catch(() => ({}))) as { error?: string }).error ?? `HTTP ${r.status}`);
       return r.json();
     },
