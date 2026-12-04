@@ -28,7 +28,7 @@ import { PageHeader } from "@/components/page-header";
 import { SaveChip } from "@/components/save-chip";
 import { cn } from "@/lib/utils";
 import {
-  DEFAULT_BONUS_SCHEME, DEFAULT_RECORD_BONUS, bestMonthInPlay, bonusFor, bonusLadder, bonusRevenue, lockFigures, lockedVsNow, monthsAwaitingProfit, recordExtra, stretchPaysMost,
+  DEFAULT_BONUS_SCHEME, DEFAULT_RECORD_BONUS, bestMonthInPlay, bonusFor, bonusLadder, bonusRevenue, lockFigures, lockedVsNow, monthsAwaitingProfit, recordExtra, stretchOrDefault, stretchPaysMost,
   type BonusLock, type BonusMonthEntry, type BonusScheme,
 } from "@/lib/staff-bonus";
 
@@ -222,16 +222,18 @@ function Loaded({ data }: { data: SchemeResponse }) {
   const monthTargets = (m: string) => data.months.find(x => x.month === m);
   const [month, setMonth] = useState(data.thisMonth);
   const [minimum, setMinimum] = useState(String(monthTargets(data.thisMonth)?.minimum ?? 110000));
-  const [stretch, setStretch] = useState(String(monthTargets(data.thisMonth)?.stretch ?? ""));
+  const firstTargets = monthTargets(data.thisMonth);
+  const [stretch, setStretch] = useState(String(stretchOrDefault(firstTargets?.stretch, firstTargets?.minimum ?? 110000)));
   const awaiting = monthsAwaitingProfit(data.months.map(m => m.month), data.thisMonth, data.entries ?? {}, data.qboProfits ?? {});
 
   const pickMonth = (m: string) => {
     setMonth(m);
     const t = monthTargets(m);
-    if (t) { setMinimum(String(t.minimum)); setStretch(t.stretch != null ? String(t.stretch) : ""); }
+    // A month never given a stretch gets the default (lib stretchOrDefault).
+    if (t) { setMinimum(String(t.minimum)); setStretch(String(stretchOrDefault(t.stretch, t.minimum))); }
   };
   const t = monthTargets(month);
-  const targetsChanged = !!t && (Number(minimum) !== t.minimum || (t.stretch != null && Number(stretch) !== t.stretch));
+  const targetsChanged = !!t && (Number(minimum) !== t.minimum || Number(stretch) !== stretchOrDefault(t.stretch, t.minimum));
 
   const min = Number(minimum) || 0;
   const str = Number(stretch) || min;
@@ -454,6 +456,10 @@ function MonthLoaded({ data, isFuture, min, str, best, top, bestTop, scheme, tar
   const [profit, setProfit] = useState(data.entry.profit != null ? String(data.entry.profit) : "");
   const [override, setOverride] = useState(data.entry.revenueOverride != null ? String(data.entry.revenueOverride) : "");
   const [showOverride, setShowOverride] = useState(data.entry.revenueOverride != null);
+  // QuickBooks' profit is shown as a real figure, like revenue, with typing
+  // only on request (Graeme, 4 Dec 2026: the grey figure in the box looked
+  // like it wasn't being used).
+  const [typeProfit, setTypeProfit] = useState(data.entry.profit != null);
 
   const saveEntry = async (patch: { profit?: number | null; revenueOverride?: number | null }) => {
     const r = await fetch(`${BASE}/api/staff-bonus/month/${month}${pq}`, {
@@ -482,6 +488,7 @@ function MonthLoaded({ data, isFuture, min, str, best, top, bestTop, scheme, tar
   };
   const switchToQuickBooks = () => {
     setProfit("");
+    setTypeProfit(false);
     profitSave.schedule(null);
     void profitSave.flush();
   };
@@ -581,6 +588,19 @@ function MonthLoaded({ data, isFuture, min, str, best, top, bestTop, scheme, tar
             </button>
           )}
         </div>
+        {data.qboProfit != null && !typeProfit ? (
+          <div className="space-y-1">
+            <span className="block text-sm font-semibold">Net operating profit</span>
+            <div className="h-14 rounded-xl border-2 border-border bg-secondary/40 px-3 flex items-center gap-2 text-2xl font-bold tabular-nums">
+              <Scale className="w-5 h-5 text-primary shrink-0" />
+              {gbp(data.qboProfit)}
+            </div>
+            <span className="block text-xs text-muted-foreground">From the QuickBooks P&L, used for this bonus. It can change until the month is signed off.</span>
+            <button type="button" onClick={() => setTypeProfit(true)} className="min-h-11 text-sm font-semibold text-muted-foreground underline">
+              Type a figure instead
+            </button>
+          </div>
+        ) : (
         <MoneyField label="Net operating profit" value={profit} onChange={onProfit} onBlur={() => void profitSave.flush()}
           placeholder={data.qboProfit != null ? String(Math.round(data.qboProfit)) : "e.g. 7000"} big hint={profitHint}
           status={<SaveChip state={profitSave.state} error={profitSave.error} onRetry={() => void profitSave.flush()} />}
@@ -588,7 +608,12 @@ function MonthLoaded({ data, isFuture, min, str, best, top, bestTop, scheme, tar
             <button type="button" onClick={switchToQuickBooks} className="min-h-11 text-sm font-semibold text-primary inline-flex items-center gap-1.5">
               <RotateCcw className="w-4 h-4" /> Use QuickBooks ({gbp(data.qboProfit)})
             </button>
+          ) : data.qboProfit != null ? (
+            <button type="button" onClick={() => setTypeProfit(false)} className="min-h-11 text-sm font-semibold text-primary inline-flex items-center gap-1.5">
+              <RotateCcw className="w-4 h-4" /> Use QuickBooks ({gbp(data.qboProfit)})
+            </button>
           ) : undefined} />
+        )}
       </div>
       {targets}
       {projected && projectedRevenue != null && (

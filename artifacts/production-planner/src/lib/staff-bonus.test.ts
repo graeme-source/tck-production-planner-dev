@@ -287,3 +287,15 @@ describe("the stretch pays the most, and the best month's own row shows its extr
     expect(recordExtra(148020, 120000, 148021.37, S)).toBe(0);
   });
 });
+
+import { stretchOrDefault } from "./staff-bonus";
+
+describe("a month with no stretch set uses the default (Graeme, 4 Dec 2026)", () => {
+  it("£130,000 when none was set, the month's own when it was", () => {
+    expect(stretchOrDefault(null, 110000)).toBe(130000);
+    expect(stretchOrDefault(180000, 120000)).toBe(180000);
+  });
+  it("never under the minimum", () => {
+    expect(stretchOrDefault(null, 140000)).toBe(140000);
+  });
+});

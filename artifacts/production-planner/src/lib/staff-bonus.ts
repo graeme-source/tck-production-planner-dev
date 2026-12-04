@@ -37,6 +37,15 @@ export interface BonusScheme {
 
 export const DEFAULT_RECORD_BONUS = 200;
 
+/** The stretch a month is worked out with when none was ever set for it
+ *  (Graeme, 4 Dec 2026: the earlier months of the year "default to the
+ *  default number, which is like 110 to 130"). Never under the minimum. */
+export const DEFAULT_BONUS_STRETCH = 130_000;
+export function stretchOrDefault(stretch: number | null | undefined, minimum: number): number {
+  if (stretch != null && Number.isFinite(stretch) && stretch > 0) return stretch;
+  return Math.max(DEFAULT_BONUS_STRETCH, minimum);
+}
+
 /**
  * The best-month extra (Graeme, 4 Dec 2026: "always do the same scale from
  * minimum to stretch, regardless of the best ever month. The best ever month
