@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { boxCategoryOf, isCourierOrder, isDispatchTagged, isLocalDelivery, isLocalDeliveryTag, ordersForTagging, passesLabelFilter } from "./dispatch-tagging";
+import { boxCategoryOf, isCourierOrder, isDispatchTagged, isLocalDelivery, isLocalDeliveryTag, largeBoxThresholdFrom, ordersForTagging, passesLabelFilter } from "./dispatch-tagging";
 
 const order = (id: number, tags: string) => ({ id, tags });
 
@@ -95,5 +95,40 @@ describe("local delivery, however the tag was typed (#138553, 2 Nov 2026)", () =
   it("accepts every way of typing it, in any case, with any spacing or punctuation", () => {
     for (const t of ["local-delivery", "Local Delivery", "Local-Delivery", "local_delivery", "LOCALDELIVERY", "local  delivery", "Local. Delivery", "local delivery today", "Local Delivery – Wed"]) expect(isLocalDeliveryTag(t)).toBe(true);
     for (const t of ["local", "delivery", "Large Box", "wholesale", "dispatch"]) expect(isLocalDeliveryTag(t)).toBe(false);
+  });
+});
+
+// Regression: issue #424 (Grant Macleod, 2 Dec 2026). #141135 kept its Small
+// Box tag after an upsell took it to 9 "kg": the label was booked large
+// (ND16) but Order Packing Live filed it under Small boxes.
+describe("boxCategoryOf — weight overrules a stale Small Box tag", () => {
+  const LIMIT = 7001;
+  const weighed = (tags: string, total_weight: number | null) => ({ tags, total_weight });
+  it("files a small-tagged 9 kg order under large boxes", () => {
+    expect(boxCategoryOf(weighed("2026-12-03, dispatch, Small Box, AfterSell Upsell", 9000), LIMIT)).toBe("large box");
+    expect(boxCategoryOf(weighed("Small Box", 7001), LIMIT)).toBe("large box");
+  });
+  it("leaves a genuinely small order under small boxes", () => {
+    expect(boxCategoryOf(weighed("Small Box", 7000), LIMIT)).toBe("small box");
+    expect(boxCategoryOf(weighed("Small Box", null), LIMIT)).toBe("small box");
+  });
+  it("goes by the tag alone until the limit has loaded", () => {
+    expect(boxCategoryOf(weighed("Small Box", 9000))).toBe("small box");
+    expect(boxCategoryOf(weighed("Small Box", 9000), null)).toBe("small box");
+  });
+  it("never moves local deliveries, collections, wholesale or untagged orders", () => {
+    expect(boxCategoryOf(weighed("small box, local-delivery", 9000), LIMIT)).toBe("local delivery");
+    expect(boxCategoryOf(weighed("small box, collection", 9000), LIMIT)).toBe("collection");
+    expect(boxCategoryOf(weighed("small box, wholesale", 9000), LIMIT)).toBe("wholesale");
+    expect(boxCategoryOf(weighed("dispatch", 9000), LIMIT)).toBe("other");
+  });
+  it("tags a heavy small-tagged order with the large boxes", () => {
+    const orders = [{ id: 1, ...weighed("small box", 9000) }, { id: 2, ...weighed("small box", 3000) }];
+    expect(ordersForTagging(orders, "large box", LIMIT).map(o => o.id)).toEqual([1]);
+    expect(ordersForTagging(orders, "small box", LIMIT).map(o => o.id)).toEqual([2]);
+  });
+  it("reads the limit setting with label booking's fallback", () => {
+    expect(largeBoxThresholdFrom("7001")).toBe(7001);
+    expect(largeBoxThresholdFrom(null)).toBe(1000);
   });
 });

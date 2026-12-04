@@ -15,6 +15,8 @@
  */
 import { getOrdersByTag } from "./shopify";
 import { settlingOrders } from "../lib/order-age";
+import { boxSizeCategory } from "../lib/parcel-weight";
+import { loadLargeBoxThresholdGrams } from "../lib/box-size-threshold";
 import { isPartOfDespatchWave } from "../lib/dispatch-tag";
 import { DISPUTE_ON_DEMAND_MIN_AGE_MS, isHeldForChargeback } from "../lib/order-disputes";
 import { ensureFreshDisputes, loadOpenDisputes } from "../lib/order-disputes-store";
@@ -43,12 +45,15 @@ export async function dispatchProgressForTag(tag: string): Promise<DispatchProgr
     other: { total: 0, fulfilled: 0 },
   };
 
+  // Small or large the way the label is booked — weight overrules a stale
+  // Small Box tag (#424, lib/parcel-weight.ts boxSizeCategory).
+  const largeFromGrams = await loadLargeBoxThresholdGrams();
   for (const order of allOrders) {
-    const tags = order.tags.split(",").map(t => t.trim().toLowerCase());
     const isFulfilled = order.fulfillment_status === "fulfilled";
-    const cat = tags.includes("wholesale") ? categories.wholesale
-      : tags.includes("large box") ? categories.largeBox
-      : tags.includes("small box") ? categories.smallBox
+    const size = boxSizeCategory(order.tags, order.total_weight, largeFromGrams);
+    const cat = size === "wholesale" ? categories.wholesale
+      : size === "large box" ? categories.largeBox
+      : size === "small box" ? categories.smallBox
       : categories.other;
     cat.total += 1;
     if (isFulfilled) cat.fulfilled += 1;
