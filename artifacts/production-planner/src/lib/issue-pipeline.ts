@@ -367,8 +367,13 @@ export function withMessageSent(item: FixQueueItem, message: string, close: bool
  * Which actions a Fix queue card offers, and where (Graeme, 2026-09-24).
  * Each action sits inside the thing it affects — Reply on Claude's question,
  * Approve/Dismiss on the proposed fix, Message on the suggested reply — and
- * Approve is NOT offered while Claude is still asking something or working
- * on his reply: there's a conversation to finish before there's a plan.
+ * Approve is NOT offered while Claude is working on his reply: there's a
+ * conversation to finish before there's a plan.
+ *
+ * An open question from Claude does NOT hold Approve back (Graeme, 4 Dec
+ * 2026, issue #419: the question was optional — "boxes as well?" — and the
+ * missing button stopped him approving the fix as proposed). Answering is
+ * still the recommended step; Approve sits beside it.
  */
 export function cardActions(t: Pick<Triage, "status" | "questionForGraeme" | "awaitingRetriage" | "noActionNeeded">) {
   const open = t.status === "proposed" || t.status === "approved" || t.status === "rejected";
@@ -387,9 +392,9 @@ export function cardActions(t: Pick<Triage, "status" | "questionForGraeme" | "aw
     openQuestion,
     waitingOnClaude,
     canDismiss: open && t.noActionNeeded && !openQuestion && !waitingOnClaude,
-    canApprove: (t.status === "proposed" || t.status === "rejected") && !t.noActionNeeded && !openQuestion && !waitingOnClaude,
-    /** Approve is held back because a conversation isn't finished. */
-    approveBlocked: t.status === "proposed" && !t.noActionNeeded && (openQuestion || waitingOnClaude),
+    canApprove: (t.status === "proposed" || t.status === "rejected") && !t.noActionNeeded && !waitingOnClaude,
+    /** Approve is held back because Claude is still working on his reply. */
+    approveBlocked: t.status === "proposed" && !t.noActionNeeded && waitingOnClaude,
     canReject: t.status === "proposed" || t.status === "approved",
   };
 }
