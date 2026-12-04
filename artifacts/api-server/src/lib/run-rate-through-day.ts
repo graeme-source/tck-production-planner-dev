@@ -81,11 +81,14 @@ export function runRateThroughDay(
   const credits = (opts.improvementCredits ?? []).map(c => ({ ms: new Date(c.at).getTime(), minutes: c.minutes }));
   const creditBy = (ms: number) => credits.reduce((n, c) => (c.ms <= ms ? n + c.minutes : n), 0);
   const allCredit = credits.reduce((n, c) => n + c.minutes, 0);
-  const finMs = opts.finishedAt && opts.finishedAt.getTime() >= times[0] ? opts.finishedAt.getTime() : null;
+  const pressMs = opts.finishedAt && opts.finishedAt.getTime() >= times[0] ? opts.finishedAt.getTime() : null;
   const dates = times.map(t => new Date(t));
-  const whole = finMs != null
-    ? computeBatchesPerHour(dates, config, { finishedAt: new Date(finMs), improvementMinutes: allCredit })
+  const whole = pressMs != null
+    ? computeBatchesPerHour(dates, config, { finishedAt: new Date(pressMs), improvementMinutes: allCredit })
     : computeBatchesPerHour(dates, config, opts.now ? { liveNow: opts.now, improvementMinutes: allCredit } : { improvementMinutes: allCredit });
+  // Where the finished day really ended: the press, or the last batch when
+  // the press came a lunch-length stop later (run-rate.ts, 4 Dec 2026).
+  const finMs = pressMs != null ? whole.windowEndAt?.getTime() ?? pressMs : null;
 
   // Steps on the quarter hours, from the one holding the first batch to the end of the day's window.
   const step = STEP_MINUTES * 60_000;

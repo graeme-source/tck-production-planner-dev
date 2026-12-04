@@ -28,7 +28,9 @@
  *       2026-09-24: we were charged 35 minutes on a day we built through to
  *       12:45 and never took lunch). Lunch was taken if there's a stop of
  *       at least LUNCH_GAP_MINUTES between batches (or between the last
- *       batch and a later "finished" press). Deducts lunch minutes + the
+ *       batch and a later "finished" press — except that a press a
+ *       lunch-length stop after the LAST batch just ends the day at that
+ *       batch, 4 Dec 2026). Deducts lunch minutes + the
  *       allowance (35 + 7 = 42), never more than the stop itself.
  *       40 minutes, not 30, because real morning snack stops run 21-34
  *       minutes and real lunch stops 44-55 (40 production days to
@@ -137,7 +139,19 @@ export function computeBatchesPerHour(
   // a 13:06 Philly batch after the 12:39 finish turned 21/hr into 18.7.
   // So later times are clamped to the finish press. (A finish press before
   // the first batch is bad data — ignored.)
-  const finMs = opts.finishedAt ? opts.finishedAt.getTime() : null;
+  //
+  // A finish press that comes a lunch-length stop after the last batch isn't
+  // when production ended (Graeme, 4 Dec 2026: building finished at 11:33,
+  // "finished" was pressed at 12:58 after lunch, and the day's 22.8/hr was
+  // recorded as 19.1 — the stop was read as lunch, 42 minutes came off and
+  // the other 43 counted as production). Nothing was built after that stop,
+  // so the day ends at the last batch before it and there's no lunch to
+  // take off.
+  const pressMs = opts.finishedAt ? opts.finishedAt.getTime() : null;
+  const lastBeforePress = pressMs != null ? rawTimes.filter(t => t <= pressMs).pop() ?? null : null;
+  const pressedAfterStopping = pressMs != null && lastBeforePress != null
+    && (pressMs - lastBeforePress) / 60_000 >= config.lunchGapMinutes;
+  const finMs = pressedAfterStopping ? lastBeforePress : pressMs;
   const finishValid = finMs != null && finMs >= rawTimes[0];
   const times = finishValid ? rawTimes.map(t => Math.min(t, finMs)) : rawTimes;
   const startMs = times[0];

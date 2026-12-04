@@ -75,3 +75,16 @@ describe("run rate through the day", () => {
     expect(step("10:30", d).runRate!).toBeGreaterThan(step("10:30", plain).runRate!);
   });
 });
+
+describe("finished pressed after lunch with nothing built since (Graeme, 4 Dec 2026)", () => {
+  it("the chart stops at the last batch and shows no lunch", () => {
+    const batches: Date[] = [];
+    for (let t = at("07:25").getTime(); t <= at("11:33").getTime(); t += 4 * 60_000) batches.push(new Date(t));
+    const last = batches[batches.length - 1]!;
+    const day = runRateThroughDay(batches, config, { finishedAt: at("12:58") });
+    expect(day.lunch).toBeNull();
+    expect(new Date(day.steps[day.steps.length - 1]!.at).getTime()).toBe(last.getTime());
+    expect(day.steps[day.steps.length - 1]!.runRate).toBe(day.final);
+    expect(day.final).toBe(runRateThroughDay(batches, config, { finishedAt: last }).final);
+  });
+});

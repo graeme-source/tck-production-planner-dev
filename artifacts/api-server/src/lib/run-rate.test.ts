@@ -70,11 +70,12 @@ describe("TCK run rate — breaks", () => {
     expect(r.lunchBreakDeducted).toBe(false);
   });
 
-  it("a 'finished' press long after the last batch counts that stop as lunch", () => {
+  it("a 'finished' press long after the last batch ends the day at that batch (was: counted as lunch, until 4 Dec 2026)", () => {
     const times = [...run("07:40", "09:06"), ...run("09:35", "12:10")];
     const r = computeBatchesPerHour(times, CONFIG, { finishedAt: at("13:05") });
-    expect(r.lunchBreakDeducted).toBe(true);
-    expect(r.breakMinutesDeducted).toBe(22 + 42);
+    expect(r.lunchBreakDeducted).toBe(false);
+    expect(r.breakMinutesDeducted).toBe(22);
+    expect(r.windowEndAt?.toISOString()).toBe(at("12:10").toISOString());
   });
 
   it("a batch recorded after the finish press counts but adds no time (9 Oct regression)", () => {
@@ -118,5 +119,29 @@ describe("TCK run rate — live view", () => {
     const times = run("07:40", "08:40");
     const r = computeBatchesPerHour(times, CONFIG, { liveNow: at("08:45") });
     expect(r.windowEndAt?.toISOString()).toBe(at("08:45").toISOString());
+  });
+});
+
+describe("\"Mark building finished\" pressed after lunch, with nothing built since (Graeme, 4 Dec 2026)", () => {
+  // The day: building 07:25 → 11:33, lunch, then the finish press at 12:58.
+  const times = [...run("07:25", "09:06"), ...run("09:30", "11:33")];
+  it("the day ends at the last batch, not the press, and no lunch comes off", () => {
+    const late = computeBatchesPerHour(times, CONFIG, { finishedAt: at("12:58") });
+    const onTime = computeBatchesPerHour(times, CONFIG, { finishedAt: at("11:33") });
+    expect(late.windowEndAt?.toISOString()).toBe(at("11:33").toISOString());
+    expect(late.lunchBreakDeducted).toBe(false);
+    expect(late.breakMinutesDeducted).toBe(22);
+    expect(late.batchesPerHour).toBe(onTime.batchesPerHour);
+  });
+  it("a correction recorded after that late press still counts, without adding time", () => {
+    const late = computeBatchesPerHour(times, CONFIG, { finishedAt: at("12:58") });
+    const corrected = computeBatchesPerHour([...times, at("13:10")], CONFIG, { finishedAt: at("12:58") });
+    expect(corrected.batches).toBe(late.batches + 1);
+    expect(corrected.activeMinutes).toBe(late.activeMinutes);
+    expect(corrected.lunchBreakDeducted).toBe(false);
+  });
+  it("a press soon after the last batch is still the end of the day", () => {
+    const r = computeBatchesPerHour(times, CONFIG, { finishedAt: at("11:50") });
+    expect(r.windowEndAt?.toISOString()).toBe(at("11:50").toISOString());
   });
 });
