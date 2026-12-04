@@ -58,7 +58,26 @@ export function isDispatchTagged(order: { tags: string }): boolean {
   return orderTags(order.tags).includes(DISPATCH_TAG);
 }
 
-export function boxCategoryOf(order: { tags: string }): BoxCategory {
+/** The setting holding the large-box limit, and its value when never set —
+ *  the same fallback label booking uses (api-server lib/parcel-weight.ts). */
+export const LARGE_BOX_THRESHOLD_SETTING = "apc_weight_threshold_grams";
+export function largeBoxThresholdFrom(settingValue: string | null | undefined): number {
+  return Number(settingValue) || 1000;
+}
+
+/**
+ * Which pile an order sits in on the packing screen.
+ *
+ * `largeFromGrams` is the large-box limit (Settings → APC weight threshold).
+ * When given, a "Small Box" tag is overruled for an order at or over it, so
+ * the pile matches the label the order is booked on. Issue #424 (Grant
+ * Macleod, 2 Dec 2026): #141135 kept its Small Box tag after a post-purchase
+ * upsell took it to 9 "kg"; the label said large box (ND16), the screen said
+ * small. Same rule on the server: api-server lib/parcel-weight.ts
+ * boxSizeCategory — change both together. Left out (limit not loaded yet),
+ * the tag alone decides, as before.
+ */
+export function boxCategoryOf(order: { tags: string; total_weight?: number | null }, largeFromGrams?: number | null): BoxCategory {
   const tags = orderTags(order.tags);
   // Collection wins over everything — it never leaves the building in a
   // box; then local delivery — however big, it goes on the van.
@@ -66,16 +85,19 @@ export function boxCategoryOf(order: { tags: string }): BoxCategory {
   if (tags.some(isLocalDeliveryTag)) return "local delivery";
   if (tags.includes("wholesale")) return "wholesale";
   if (tags.includes("large box")) return "large box";
-  if (tags.includes("small box")) return "small box";
+  if (tags.includes("small box")) {
+    const overLimit = largeFromGrams != null && largeFromGrams > 0 && (order.total_weight ?? 0) >= largeFromGrams;
+    return overLimit ? "large box" : "small box";
+  }
   return "other";
 }
 
 /** The orders the tag button will tag. `all` is the default and the normal
  *  day: every order still awaiting approval, whatever the pick filters
  *  below happen to be showing. */
-export function ordersForTagging<T extends { tags: string }>(orders: T[], scope: TagScope): T[] {
+export function ordersForTagging<T extends { tags: string; total_weight?: number | null }>(orders: T[], scope: TagScope, largeFromGrams?: number | null): T[] {
   const untagged = orders.filter(o => !isDispatchTagged(o));
-  return scope === "all" ? untagged : untagged.filter(o => boxCategoryOf(o) === scope);
+  return scope === "all" ? untagged : untagged.filter(o => boxCategoryOf(o, largeFromGrams) === scope);
 }
 
 /** The Labels row on the packing bench (Graeme, 29 Oct 2026): how each order

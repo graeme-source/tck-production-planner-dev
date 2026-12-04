@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { declaredParcelWeightKg, isLargeBox, LIGHT_SERVICE_MAX_KG, HEAVY_SERVICE_MAX_KG } from "./parcel-weight";
+import { boxSizeCategory, declaredParcelWeightKg, isLargeBox, largeBoxThresholdFrom, LIGHT_SERVICE_MAX_KG, HEAVY_SERVICE_MAX_KG } from "./parcel-weight";
 
 const THRESHOLD = 7001;
 
@@ -107,5 +107,41 @@ describe("declaredParcelWeightKg", () => {
     for (const g of failedNominals) {
       expect(declaredParcelWeightKg(g, "WL16", LIGHT, HEAVY)).toBeLessThanOrEqual(LIGHT_SERVICE_MAX_KG);
     }
+  });
+});
+
+// Regression: issue #424 (Grant Macleod, 2 Dec 2026). Order #141135 was
+// tagged Small Box at checkout, grew to 9 "kg" with a post-purchase upsell,
+// and was booked on a large-box label while every packing screen still filed
+// it under Small boxes.
+describe("boxSizeCategory — the packing screens agree with the label", () => {
+  const LIMIT = 7001;
+  it("files a small-tagged 9 kg order under large boxes", () => {
+    expect(boxSizeCategory("2026-12-03, dispatch, Small Box, AfterSell Upsell", 9000, LIMIT)).toBe("large box");
+  });
+  it("always matches what label booking decides for a box-tagged order", () => {
+    for (const [tags, grams] of [["Small Box", 9000], ["Small Box", 7001], ["Small Box", 7000], ["Small Box", 0], ["Large Box", 500]] as const) {
+      expect(boxSizeCategory(tags, grams, LIMIT) === "large box").toBe(isLargeBox(tags, grams, LIMIT));
+    }
+  });
+  it("leaves a genuinely small order under small boxes", () => {
+    expect(boxSizeCategory("Small Box, dispatch", 4000, LIMIT)).toBe("small box");
+    expect(boxSizeCategory("Small Box", null, LIMIT)).toBe("small box");
+  });
+  it("keeps wholesale and large-tagged orders where they were", () => {
+    expect(boxSizeCategory("Wholesale, Small Box", 9000, LIMIT)).toBe("wholesale");
+    expect(boxSizeCategory("Large Box", 2000, LIMIT)).toBe("large box");
+  });
+  it("leaves an order with no box-size tag as other, whatever it weighs", () => {
+    expect(boxSizeCategory("dispatch", 9000, LIMIT)).toBe("other");
+    expect(boxSizeCategory("", 0, LIMIT)).toBe("other");
+  });
+});
+
+describe("largeBoxThresholdFrom", () => {
+  it("reads the setting, and falls back to label booking's default when unset", () => {
+    expect(largeBoxThresholdFrom("7001")).toBe(7001);
+    expect(largeBoxThresholdFrom(null)).toBe(1000);
+    expect(largeBoxThresholdFrom("")).toBe(1000);
   });
 });

@@ -43,6 +43,42 @@ export function isLargeBox(tags: string, weightGrams: number | null | undefined,
   return hasLargeTag || (weightGrams ?? 0) >= thresholdGrams;
 }
 
+/** The setting that holds the large-box limit, and what it means when it has
+ *  never been set — the same fallback label booking has always used. */
+export const LARGE_BOX_THRESHOLD_SETTING = "apc_weight_threshold_grams";
+export function largeBoxThresholdFrom(settingValue: string | null | undefined): number {
+  return Number(settingValue) || 1000;
+}
+
+export type BoxSizeCategory = "wholesale" | "large box" | "small box" | "other";
+
+/**
+ * Which box-size pile an order belongs in on the packing screens.
+ *
+ * The SAME answer label booking gives (isLargeBox above): a "Small Box" tag
+ * is overruled when the order is at or over the large-box limit. Issue #424
+ * (Grant Macleod, 2 Dec 2026): #141135 was tagged Small Box at checkout, the
+ * customer then added a post-purchase upsell taking it to 9 "kg", and Shopify
+ * left the old tag on. The label was correctly booked as a large box (ND16)
+ * but every packing screen read the tag alone, so the order sat under Small
+ * boxes with a large-box label. One rule now feeds the scan queue, bulk
+ * tagging, the label pre-flight and the progress counts.
+ *
+ * Only a Small Box tag is re-read by weight. An order with NO box-size tag
+ * stays "other" whatever it weighs — that pile means "nobody has sized this"
+ * and must stay visible as such.
+ *
+ * The packing screen's own copy of this rule is production-planner
+ * lib/dispatch-tagging.ts boxCategoryOf — change both together.
+ */
+export function boxSizeCategory(tags: string, weightGrams: number | null | undefined, thresholdGrams: number): BoxSizeCategory {
+  const list = (tags ?? "").split(",").map(t => t.trim().toLowerCase());
+  if (list.includes("wholesale")) return "wholesale";
+  if (list.includes("large box")) return "large box";
+  if (list.includes("small box")) return isLargeBox(tags, weightGrams, thresholdGrams) ? "large box" : "small box";
+  return "other";
+}
+
 /** Ceiling for the light services (LW16 weekday / WL16 weekend). Proven: no
  *  WL16 consignment has ever carried more, and every one that tried was
  *  refused. */
