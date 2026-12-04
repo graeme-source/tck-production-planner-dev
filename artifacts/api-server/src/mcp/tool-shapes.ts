@@ -85,6 +85,27 @@ export function pnlRows(months: readonly string[], t: BucketTotals): { months: P
   return { months: rows, total, summary };
 }
 
+/** One QuickBooks account line as the profit tracker reads it. */
+export interface PnlAccountIn { name: string; group: string | null; bucket: string; amounts: number[]; total: number; isLeaf: boolean }
+export interface PnlAccountRow { account: string; section: string | null; grouped_as: string; by_month: number[]; total: number }
+
+/**
+ * The accounts behind the P&L totals (Graeme, 4 Dec 2026: "look at the P&L
+ * expanded breakdown of cost of goods" — the totals alone couldn't say which
+ * cost line a margin gap sits in). Only accounts that carry money (leaves),
+ * and only those with something in the period; biggest first within the
+ * order QuickBooks lists its sections.
+ */
+export function pnlAccountRows(accounts: readonly PnlAccountIn[], monthCount: number): PnlAccountRow[] {
+  return accounts
+    .filter(a => a.isLeaf && a.amounts.slice(0, monthCount).some(n => Math.abs(n) >= 0.005))
+    .map(a => ({
+      account: a.name, section: a.group, grouped_as: a.bucket,
+      by_month: Array.from({ length: monthCount }, (_, i) => round2(a.amounts[i] ?? 0)),
+      total: round2(a.amounts.slice(0, monthCount).reduce((t, n) => t + n, 0)),
+    }));
+}
+
 // ── Balance sheet ──────────────────────────────────────────────────────────
 
 interface ColData { value?: string }

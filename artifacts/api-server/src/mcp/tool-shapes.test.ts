@@ -128,3 +128,21 @@ describe("tokens never outlive their approval", () => {
     expect(cappedExpiry(600, grantEnd, now)).toEqual(new Date(now + 600_000));
   });
 });
+
+import { pnlAccountRows } from "./tool-shapes";
+
+describe("the accounts behind the P&L totals (Graeme, 4 Dec 2026)", () => {
+  const acc = (name: string, amounts: number[], over: Record<string, unknown> = {}) =>
+    ({ name, group: "COGS", bucket: "food", amounts, total: amounts.reduce((t, n) => t + n, 0), isLeaf: true, ...over });
+  it("lists each account with money in it, month by month, with its group", () => {
+    const out = pnlAccountRows([acc("Ingredients", [100.004, 200]), acc("Courier", [50, 60], { bucket: "courier" })], 2);
+    expect(out).toEqual([
+      { account: "Ingredients", section: "COGS", grouped_as: "food", by_month: [100, 200], total: 300 },
+      { account: "Courier", section: "COGS", grouped_as: "courier", by_month: [50, 60], total: 110 },
+    ]);
+  });
+  it("leaves out parent headings and accounts with nothing in the period", () => {
+    const out = pnlAccountRows([acc("Cost of sales", [150, 260], { isLeaf: false }), acc("Unused", [0, 0]), acc("Packaging", [0, 5])], 2);
+    expect(out.map(a => a.account)).toEqual(["Packaging"]);
+  });
+});

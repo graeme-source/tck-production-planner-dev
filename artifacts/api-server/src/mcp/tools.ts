@@ -19,13 +19,15 @@ import type { Granularity } from "../lib/sales-trend";
 import { getEmailRevenue } from "../lib/klaviyo-email-revenue";
 import { loadBatchCeilings } from "../lib/batch-ceiling-settings";
 import { londonDateString } from "../lib/london-time";
-import { balanceHeadline, balanceSheetLines, groupDays, monthEnd, monthStart, monthsBetween, pnlRows, round2, words, type BucketTotals, type DayFigures, type ReportRow } from "./tool-shapes";
+import { balanceHeadline, balanceSheetLines, groupDays, monthEnd, monthStart, monthsBetween, pnlAccountRows, pnlRows, round2, words, type BucketTotals, type DayFigures, type ReportRow } from "./tool-shapes";
 
 const MONTH = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "YYYY-MM");
 const DATE = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD");
 const { gbp, pct1 } = words;
 
 export class ToolInputError extends Error {}
+
+const PNL_ACCOUNT_MONTHS = 6;
 
 function months(from: string, to: string, max: number): string[] {
   const m = monthsBetween(from, to, max);
@@ -80,13 +82,15 @@ export const TOOLS: ToolDef[] = [
   {
     name: "get_pnl",
     title: "Profit and loss by month",
-    description: "QuickBooks profit and loss by month (accrual basis, posted figures) for a range of up to 24 months: revenue, cost of sales, gross profit and margin, production labour, ad spend, overheads, other below-the-line costs and net profit. Accounts are grouped the way the Planner's profit tracker groups them.",
+    description: "QuickBooks profit and loss by month (accrual basis, posted figures) for a range of up to 24 months: revenue, cost of sales, gross profit and margin, production labour, ad spend, overheads, other below-the-line costs and net profit. Accounts are grouped the way the Planner's profit tracker groups them. For a range of 6 months or fewer it also lists every QuickBooks account with money in it (cost of goods lines included), month by month, with the group each one is counted in.",
     input: monthRange(24),
     async run(a) {
       const ms = months(String(a["from_month"]), String(a["to_month"]), 24);
       const q = await loadQboBuckets(ms);
       const r = pnlRows(q.months, q.totals as unknown as BucketTotals);
-      return { summary: r.summary, basis: "accrual, posted in QuickBooks", months: r.months, total: r.total };
+      // The account lines only for a short range — 24 months of them is too much to read.
+      const accounts = ms.length <= PNL_ACCOUNT_MONTHS ? pnlAccountRows(q.accounts ?? [], q.months.length) : undefined;
+      return { summary: r.summary, basis: "accrual, posted in QuickBooks", months: r.months, total: r.total, ...(accounts ? { accounts } : {}) };
     },
   },
   {
