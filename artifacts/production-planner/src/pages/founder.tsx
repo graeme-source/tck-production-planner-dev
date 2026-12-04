@@ -47,6 +47,7 @@ import { TodaySalesLine } from "@/components/today-sales-line";
 import { DispatchOrdersPanel } from "@/components/dispatch-orders-panel";
 import type { TrendMetricId } from "@/lib/sales-trend-view";
 import { TargetsProgress } from "@/components/revenue-targets/targets-progress";
+import { OrderMarginTile } from "@/components/founder/order-margin-tile";
 import { EditTargetsButton } from "@/components/revenue-targets/edit-targets-dialog";
 import { AdEfficiencyRow } from "@/components/ad-efficiency/ad-efficiency-row";
 import { NewVsReturningCard } from "@/components/new-vs-returning-card";
@@ -1366,6 +1367,8 @@ function FounderDashboard() {
                 grade={<KpiGradeStrip kpi="aov" value={periodSummary?.aov} />}
               />
               {periodPanel(["aov"])}
+              {/* The Average row of Every order, for this period (4 Dec 2026). */}
+              <OrderMarginTile from={from} to={to} label={period.label} empty={period.empty} />
 
               {/* New customers, and what they cost. The count tile is also
                   the drill-down: tap it for the orders. */}

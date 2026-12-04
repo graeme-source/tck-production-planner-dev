@@ -23,6 +23,7 @@ import { cn } from "@/lib/utils";
 import { toast } from "@/hooks/use-toast";
 import { ToastAction } from "@/components/ui/toast";
 import { BenchmarkRows } from "@/components/numbers-benchmarks/benchmarks-dialog";
+import { OrderMarginTargetRow } from "@/components/founder/order-margin-tile";
 import { dailyFromMonthly, monthlyFromDaily } from "@/lib/numbers-benchmarks";
 import { useRevenueTargets, useSaveTargetChanges, type RevenueTargetsPayload } from "./api";
 
@@ -254,6 +255,8 @@ function EditTargetsDialog({ data, save, onUndo, onClose }: {
                 <h3 className="text-base font-semibold">Other panels</h3>
                 <p className="text-sm text-muted-foreground">Each saves on its own as you type.</p>
                 <BenchmarkRows />
+                {/* The orders page's target margin — one setting, edited here too. */}
+                <OrderMarginTargetRow />
               </section>
 
               {data.history.length > 0 && (
