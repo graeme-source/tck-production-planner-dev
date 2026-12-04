@@ -6495,13 +6495,9 @@ export default function ProductionPlans() {
                 >
                   <Calendar className="w-4 h-4" /> Today
                 </button>
-                <button
-                  onClick={() => setIsCreateOpen(true)}
-                  className="px-5 py-2.5 bg-primary text-primary-foreground rounded-xl font-medium shadow-md shadow-primary/20 hover-lift flex items-center gap-2"
-                >
-                  <Plus className="w-5 h-5" />
-                  Create Plan
-                </button>
+                {/* The header's "Create Plan" removed (Graeme, 4 Dec 2026): plans
+                    are created from the button on the day itself, so it's
+                    always for the day being looked at. */}
               </div>
             }
           />
