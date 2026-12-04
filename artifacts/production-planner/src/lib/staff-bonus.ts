@@ -49,11 +49,25 @@ export const DEFAULT_RECORD_BONUS = 200;
  */
 export function recordExtra(revenue: number, minimum: number, recordAt: number | null | undefined, s: Pick<BonusScheme, "recordBonus">): number {
   if (recordAt == null || !Number.isFinite(recordAt) || !(recordAt > 0)) return 0;
-  if (!(minimum > 0) || !(revenue >= minimum) || !(revenue >= recordAt)) return 0;
+  // Whole pounds on both sides: the best month is stored with pence, and the
+  // table's row for it is rounded — it showed "+£0" on its own row.
+  if (!(minimum > 0) || !(revenue >= minimum) || !(Math.round(revenue) >= Math.round(recordAt))) return 0;
   return Math.max(0, Math.round(s.recordBonus ?? DEFAULT_RECORD_BONUS));
 }
 
 /** The best month the curve may top out at: none when the switch is off. */
+/**
+ * The scheme as it's worked out now (Graeme, 4 Dec 2026: "why does the
+ * stretch target not max out the bonus?"). Hitting the stretch pays the most
+ * it pays, and nothing climbs above it — the old "bonus at stretch, then an
+ * extra per step up to the most" is gone. Only the best-month extra goes on
+ * top. Locks store this scheme, so earlier locks keep their steps.
+ */
+export function stretchPaysMost(s: BonusScheme): BonusScheme {
+  const most = Math.max(s.maxBonus, s.atStretch);
+  return { ...s, atStretch: most, maxBonus: most, perStep: 0 };
+}
+
 export function bestMonthInPlay<T>(s: Pick<BonusScheme, "useBestMonth">, best: T | null | undefined): T | null {
   return s.useBestMonth === false ? null : best ?? null;
 }
@@ -196,7 +210,7 @@ export function bonusLadder(minimum: number, stretch: number, s: BonusScheme, cu
   // Past a record the climb runs to the real stretch: show that point exactly.
   const until = curvePastTop && climbUntil != null && climbUntil > top ? climbUntil : null;
   const most = until != null ? revenueBonus(until, minimum, stretch, s, curvePastTop, climbUntil) : Math.max(s.maxBonus, s.atStretch);
-  for (let r = top + s.step; s.step > 0 && points.length < 14; r += s.step) {
+  for (let r = top + s.step; s.step > 0 && (s.perStep > 0 || until != null) && points.length < 14; r += s.step) {
     if (until != null && r >= until) { points.push(until); break; }
     points.push(r);
     if (revenueBonus(r, minimum, stretch, s, curvePastTop, climbUntil) >= most) break;

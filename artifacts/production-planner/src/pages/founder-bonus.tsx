@@ -28,7 +28,7 @@ import { PageHeader } from "@/components/page-header";
 import { SaveChip } from "@/components/save-chip";
 import { cn } from "@/lib/utils";
 import {
-  DEFAULT_BONUS_SCHEME, DEFAULT_RECORD_BONUS, bestMonthInPlay, bonusFor, bonusLadder, bonusRevenue, lockFigures, lockedVsNow, monthsAwaitingProfit, recordExtra,
+  DEFAULT_BONUS_SCHEME, DEFAULT_RECORD_BONUS, bestMonthInPlay, bonusFor, bonusLadder, bonusRevenue, lockFigures, lockedVsNow, monthsAwaitingProfit, recordExtra, stretchPaysMost,
   type BonusLock, type BonusMonthEntry, type BonusScheme,
 } from "@/lib/staff-bonus";
 
@@ -216,7 +216,9 @@ function PersonBonus() {
 
 function Loaded({ data }: { data: SchemeResponse }) {
   const { pq } = usePerson();
-  const [scheme, setScheme] = useState<BonusScheme>({ ...DEFAULT_BONUS_SCHEME, ...(data.scheme ?? {}) });
+  const [saved, setScheme] = useState<BonusScheme>({ ...DEFAULT_BONUS_SCHEME, ...(data.scheme ?? {}) });
+  // Worked out with the stretch paying the most it pays (lib stretchPaysMost).
+  const scheme = useMemo(() => stretchPaysMost(saved), [saved]);
   const monthTargets = (m: string) => data.months.find(x => x.month === m);
   const [month, setMonth] = useState(data.thisMonth);
   const [minimum, setMinimum] = useState(String(monthTargets(data.thisMonth)?.minimum ?? 110000));
@@ -256,10 +258,10 @@ function Loaded({ data }: { data: SchemeResponse }) {
   const first = useRef(true);
   useEffect(() => {
     if (first.current) { first.current = false; return; }
-    const id = setTimeout(() => save.mutate(scheme), 700);
+    const id = setTimeout(() => save.mutate(saved), 700);
     return () => clearTimeout(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scheme]);
+  }, [saved]);
   const setNum = (k: keyof BonusScheme) => (v: string) => {
     const n = Number(v);
     if (v.trim() !== "" && Number.isFinite(n) && n >= 0) setScheme(s => ({ ...s, [k]: n }));
@@ -382,10 +384,7 @@ function Loaded({ data }: { data: SchemeResponse }) {
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <SchemeField label="Bonus at the minimum" prefix="£" value={scheme.atMinimum} onChange={setNum("atMinimum")} />
-          <SchemeField label="Bonus at stretch" prefix="£" value={scheme.atStretch} onChange={setNum("atStretch")} />
-          <SchemeField label="Extra above stretch" prefix="£" value={scheme.perStep} onChange={setNum("perStep")} />
-          <SchemeField label="…for every" prefix="£" value={scheme.step} onChange={setNum("step")} />
-          <SchemeField label="Most it pays before the best-month extra" prefix="£" value={scheme.maxBonus} onChange={setNum("maxBonus")} />
+          <SchemeField label="Bonus at stretch (the most it pays)" prefix="£" value={scheme.maxBonus} onChange={v => { setNum("maxBonus")(v); setNum("atStretch")(v); }} />
           <SchemeField label="Extra for reaching our best month" prefix="£" value={recordPays} onChange={setNum("recordBonus")} />
           <SchemeField label="Profit we always keep" suffix="% of revenue" value={scheme.profitFloorPct} onChange={setNum("profitFloorPct")} />
           <SchemeField label="Employer NI on top" suffix="%" value={scheme.employerNiPct} onChange={setNum("employerNiPct")} />
@@ -403,7 +402,7 @@ function Loaded({ data }: { data: SchemeResponse }) {
           </div>
         </div>
         <p className="text-sm text-muted-foreground">
-          Revenue is that month's sales after refunds. Profit leaves out capital spending and one-offs you choose to leave out. Under the minimum there's no bonus; it climbs from the minimum bonus to the stretch bonus, then adds the extra for every step above stretch up to the most it pays. {bestOn ? "" : "(Switched off at the moment: "}A month that reaches our best month so far gets a fixed extra on top; the climb itself doesn't change.{bestOn ? "" : ")"} It's never paid from profit below the share we always keep.
+          Revenue is that month's sales after refunds. Profit leaves out capital spending and one-offs you choose to leave out. Under the minimum there's no bonus; it climbs from the minimum bonus to the stretch bonus, which is the most it pays. Above the stretch it stays there. {bestOn ? "" : "(Switched off at the moment: "}A month that reaches our best month so far gets a fixed extra on top; the climb itself doesn't change.{bestOn ? "" : ")"} It's never paid from profit below the share we always keep.
         </p>
       </section>
     </div>

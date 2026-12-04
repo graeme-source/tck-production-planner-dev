@@ -265,3 +265,25 @@ describe("the best-month extra: same scale to stretch, a fixed amount on top (Gr
     expect(lockedVsNow(lock, { revenue: 140000, profit: 50000 }).wouldPay).toBe(revenueBonus(140000, 120000, 180000, S));
   });
 });
+
+import { stretchPaysMost } from "./staff-bonus";
+
+describe("the stretch pays the most, and the best month's own row shows its extra (Graeme, 4 Dec 2026)", () => {
+  const S = stretchPaysMost(DEFAULT_BONUS_SCHEME);
+  it("hitting the stretch pays the most it pays, and nothing climbs above it", () => {
+    expect(revenueBonus(180000, 120000, 180000, S)).toBe(750);
+    expect(revenueBonus(250000, 120000, 180000, S)).toBe(750);
+    expect(revenueBonus(120000, 120000, 180000, S)).toBe(50);
+  });
+  it("the table stops at the stretch", () => {
+    const ladder = bonusLadder(120000, 180000, S, false, null, 148021.37);
+    expect(ladder.at(-1)).toMatchObject({ revenue: 180000, bonus: 950 });
+  });
+  it("a best month stored with pence still pays the extra on its own row", () => {
+    const ladder = bonusLadder(120000, 180000, S, false, null, 148021.37);
+    const row = ladder.find(r => r.revenue === 148021)!;
+    expect(row.bonus).toBe(revenueBonus(148021, 120000, 180000, S) + 200);
+    expect(recordExtra(148021, 120000, 148021.37, S)).toBe(200);
+    expect(recordExtra(148020, 120000, 148021.37, S)).toBe(0);
+  });
+});
