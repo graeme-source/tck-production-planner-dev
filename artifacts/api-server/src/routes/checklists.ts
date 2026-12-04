@@ -40,6 +40,8 @@ import {
   asksForReading, normaliseReadingLabels, readingConfigProblem, missingReadings, UNLABELLED,
 } from "../lib/checklist-readings";
 import { resolveChecklistStation } from "../lib/checklist-stations";
+import { isPlanProductionType } from "../lib/plan-production-totals";
+import { loadPlanProductionFigure } from "../lib/plan-production-totals-data";
 import { FACTORY_COUNT_CHECKLIST_TYPE } from "../lib/factory-count";
 import { loadFactoryCountToday } from "../services/factory-count-today";
 import {
@@ -978,6 +980,13 @@ router.get("/dynamic-data/:planId/:type", async (req: Request, res: Response) =>
 
   if (type === OUTSTANDING_DISPATCH_TYPE) {
     res.json(await getOutstandingDispatch());
+    return;
+  }
+
+  // The day's total batches and packs, on the check that asks whether there
+  // is enough for it (#419 — ovens panibois checks).
+  if (typeof type === "string" && isPlanProductionType(type)) {
+    res.json([await loadPlanProductionFigure(planId, type)]);
     return;
   }
 
