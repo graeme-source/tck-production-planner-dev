@@ -425,6 +425,8 @@ export function ChecklistAdminPanel({ stationType, onClose }: Props) {
                   <option value="temperature_records">Temperature Records</option>
                   <option value="oven_events">Oven Events</option>
                   <option value="mozzarella_load">Mozzarella Load</option>
+                  <option value="next_day_production">Next day's production (batches + packs)</option>
+                  <option value="todays_production">Today's production (batches + packs)</option>
                   <option value="desserts_report">Desserts Report</option>
                   <option value="ice_packs">Ice Packs (today's counts)</option>
                   <option value="first_pack_batch_numbers">First Pack Batch Numbers</option>
