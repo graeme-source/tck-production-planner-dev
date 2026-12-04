@@ -26,6 +26,7 @@ import { useAutosave } from "@/hooks/use-autosave";
 import { FounderNav } from "@/components/founder-nav";
 import { PageHeader } from "@/components/page-header";
 import { SaveChip } from "@/components/save-chip";
+import { REVENUE_TARGETS_KEY, useRevenueTargets, useSaveTargetChanges, type RevenueTargetsPayload } from "@/components/revenue-targets/api";
 import { cn } from "@/lib/utils";
 import {
   DEFAULT_BONUS_SCHEME, DEFAULT_RECORD_BONUS, bestMonthInPlay, bonusFor, bonusLadder, bonusRevenue, lockFigures, lockedVsNow, monthsAwaitingProfit, recordExtra, stretchOrDefault, stretchPaysMost,
@@ -227,13 +228,41 @@ function Loaded({ data }: { data: SchemeResponse }) {
   const awaiting = monthsAwaitingProfit(data.months.map(m => m.month), data.thisMonth, data.entries ?? {}, data.qboProfits ?? {});
 
   const pickMonth = (m: string) => {
+    void minSave.flush(); void strSave.flush();
     setMonth(m);
     const t = monthTargets(m);
     // A month never given a stretch gets the default (lib stretchOrDefault).
     if (t) { setMinimum(String(t.minimum)); setStretch(String(stretchOrDefault(t.stretch, t.minimum))); }
   };
-  const t = monthTargets(month);
-  const targetsChanged = !!t && (Number(minimum) !== t.minimum || Number(stretch) !== stretchOrDefault(t.stretch, t.minimum));
+
+  // Typing a target here saves it as that month's target — the same record
+  // Numbers → Edit targets keeps, so there's one figure everywhere (Graeme,
+  // 4 Dec 2026). Saved once typing stops; half-typed figures are left alone.
+  const qc = useQueryClient();
+  useRevenueTargets();
+  const saveTargets = useSaveTargetChanges();
+  const saveTarget = async (c: { month: string; kind: "stretch" | "month_minimum"; value: number }) => {
+    const now = qc.getQueryData<RevenueTargetsPayload>(REVENUE_TARGETS_KEY);
+    if (!now) throw new Error("The targets haven't loaded yet. Try again in a moment");
+    const from = c.kind === "stretch"
+      ? now.rows.find(r => r.month === c.month)?.stretch ?? null
+      : now.minimums.find(r => r.month === c.month)?.minimum ?? null;
+    if (from !== c.value) await saveTargets.mutateAsync([{ kind: c.kind, month: c.month, from, to: c.value }]);
+    await qc.invalidateQueries({ queryKey: ["staff-bonus-scheme"] });
+  };
+  const minSave = useAutosave(saveTarget, 1500);
+  const strSave = useAutosave(saveTarget, 1500);
+  const SMALLEST_TARGET = 1000;
+  const onMinimum = (text: string) => {
+    setMinimum(text);
+    const v = Number(text);
+    if (Number.isFinite(v) && v >= SMALLEST_TARGET) minSave.schedule({ month, kind: "month_minimum", value: v });
+  };
+  const onStretch = (text: string) => {
+    setStretch(text);
+    const v = Number(text);
+    if (Number.isFinite(v) && v >= SMALLEST_TARGET && v > (Number(minimum) || 0)) strSave.schedule({ month, kind: "stretch", value: v });
+  };
 
   const min = Number(minimum) || 0;
   const str = Number(stretch) || min;
@@ -302,18 +331,16 @@ function Loaded({ data }: { data: SchemeResponse }) {
           targets={(
             <>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <MoneyField label="Minimum target" value={minimum} onChange={setMinimum} />
-                <MoneyField label="Stretch target" value={stretch} onChange={setStretch} placeholder="Not set" />
+                <MoneyField label="Minimum target" value={minimum} onChange={onMinimum} onBlur={() => void minSave.flush()}
+                  status={<SaveChip state={minSave.state} error={minSave.error} onRetry={() => void minSave.flush()} />} />
+                <MoneyField label="Stretch target" value={stretch} onChange={onStretch} onBlur={() => void strSave.flush()} placeholder="Not set"
+                  status={<SaveChip state={strSave.state} error={strSave.error} onRetry={() => void strSave.flush()} />} />
               </div>
+              <p className="text-xs text-muted-foreground">Typing here saves {monthLabel(month)}'s targets, the same ones Numbers shows. A stretch also applies to later months that have none of their own.</p>
               {best && recordPays > 0 && (
                 <p className="text-sm rounded-xl bg-primary/10 px-3 py-2">
                   <strong>Best month so far: {monthLabel(best.month)}, {gbp(best.revenue)}.</strong> Reach that and there's an extra {gbp(recordPays)} on top of the normal bonus. The climb from minimum to stretch is the same either way.
                 </p>
-              )}
-              {targetsChanged && (
-                <button type="button" onClick={() => pickMonth(month)} className="text-sm font-semibold text-primary inline-flex items-center gap-1.5">
-                  <RotateCcw className="w-4 h-4" /> Back to {monthLabel(month)}'s targets
-                </button>
               )}
             </>
           )}
