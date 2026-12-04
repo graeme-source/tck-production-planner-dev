@@ -14,6 +14,8 @@ export const SchemeBody = z.object({
   employerNiPct: z.number().min(0).max(100),
   /** Top the curve out at the best month so far (absent = on). */
   useBestMonth: z.boolean().optional(),
+  /** Fixed extra for reaching the best month so far (absent = £200). */
+  recordBonus: z.number().min(0).max(100_000).optional(),
 }).strict();
 
 /**
@@ -35,7 +37,7 @@ export const LockBody = z.object({
   /** The curve carries on past a record that topped it: "curve" up to the
    *  most it pays (2 Dec 2026), "curve-to-stretch" on to the stretch target
    *  (4 Dec 2026). Absent on earlier locks, which keep the extra per step. */
-  pastRecord: z.enum(["curve", "curve-to-stretch"]).optional(),
+  pastRecord: z.enum(["curve", "curve-to-stretch", "bonus"]).optional(),
   scheme: SchemeBody,
   revenueBonus: z.number().finite().min(0),
   paid: z.number().finite().min(0),

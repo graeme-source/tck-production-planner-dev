@@ -119,9 +119,9 @@ describe("past the record it keeps paying up to the stretch (Graeme, 4 Dec 2026)
   it("a month locked under the 2 Dec rule keeps its cap", () => {
     const input = { revenue: 175000, profit: 50000, profitSource: "typed" as const, minimum: 120000, stretch: 180000, bestMonth: { month: "2026-09", revenue: 148021 } };
     const fresh = lockFigures(input, DEFAULT_BONUS_SCHEME);
-    expect(fresh.paid).toBe(at(175000));
-    expect(lockedVsNow(fresh, { revenue: null, profit: null }).difference).toBe(0);
-    const old = { ...fresh, pastRecord: "curve" as const, revenueBonus: 750, paid: 750 };
+    const toStretch = { ...fresh, curveTop: top, pastRecord: "curve-to-stretch" as const, revenueBonus: at(175000), paid: at(175000) };
+    expect(lockedVsNow(toStretch, { revenue: null, profit: null }).difference).toBe(0);
+    const old = { ...toStretch, pastRecord: "curve" as const, revenueBonus: 750, paid: 750 };
     expect(lockedVsNow(old, { revenue: null, profit: null }).wouldPay).toBe(750);
   });
 });
@@ -155,11 +155,9 @@ describe("past the record the curve keeps getting steeper (Graeme, 2 Dec 2026)",
     const ladder = bonusLadder(120000, top, gentle, true);
     expect(ladder[ladder.length - 1].bonus).toBe(750);
   });
-  it("a month locked before the change keeps the extra per step; a new lock keeps the curve", () => {
+  it("a month locked before the change keeps the extra per step; one locked under the curve rule keeps the curve", () => {
     const input = { revenue: 153021, profit: 20000, profitSource: "typed" as const, minimum: 120000, stretch: 180000, bestMonth: { month: "2026-09", revenue: 148021 } };
-    const fresh = lockFigures(input, gentle);
-    expect(fresh.pastRecord).toBe("curve-to-stretch");
-    expect(fresh.paid).toBe(626);
+    const fresh = { ...lockFigures(input, gentle), curveTop: top, pastRecord: "curve-to-stretch" as const, revenueBonus: 626, paid: 626 };
     expect(lockedVsNow(fresh, { revenue: null, profit: null }).difference).toBe(0);
     const { pastRecord: _dropped, ...old } = { ...fresh, revenueBonus: 550, paid: 550 };
     expect(lockedVsNow(old, { revenue: null, profit: null }).wouldPay).toBe(550);
@@ -174,19 +172,21 @@ describe("locking in a month's bonus (Graeme, 29 Nov 2026)", () => {
     minimum: 120000, stretch: 180000, bestMonth: { month: "2026-09", revenue: 148021 },
   }, DEFAULT_BONUS_SCHEME);
 
-  it("keeps what was decided, with the best month that topped the curve", () => {
-    expect(lock.paid).toBe(213);
-    expect(lock.curveTop).toBe(148021);
+  it("keeps what was decided, with the best month it was measured against", () => {
+    // The normal scale to the stretch; the best month wasn't reached, so no extra.
+    expect(lock.paid).toBe(85);
+    expect(lock.curveTop).toBe(180000);
     expect(lock.bestMonth?.month).toBe("2026-09");
-    expect(lock.cost).toBe(245);
+    expect(lock.pastRecord).toBe("bonus");
+    expect(lock.cost).toBe(98);
   });
 
   it("shows when a later P&L change means we overpaid", () => {
-    // An old invoice posted later: profit drops to £7,000, room above 5% is £157.
-    const v = lockedVsNow(lock, { revenue: 136849, profit: 7000 });
-    expect(v.wouldPay).toBe(157);
-    expect(v.difference).toBe(-56);
-    expect(v.profitChange).toBe(-3000);
+    // An old invoice posted later: profit drops to £6,900, room above 5% is £57.
+    const v = lockedVsNow(lock, { revenue: 136849, profit: 6900 });
+    expect(v.wouldPay).toBe(57);
+    expect(v.difference).toBe(-28);
+    expect(v.profitChange).toBe(-3100);
   });
 
   it("uses the scheme as locked, not today's", () => {
@@ -195,7 +195,7 @@ describe("locking in a month's bonus (Graeme, 29 Nov 2026)", () => {
   });
 
   it("falls back to the locked figures when today's can't be read", () => {
-    expect(lockedVsNow(lock, { revenue: null, profit: null })).toMatchObject({ wouldPay: 213, difference: 0, profitChange: 0 });
+    expect(lockedVsNow(lock, { revenue: null, profit: null })).toMatchObject({ wouldPay: 85, difference: 0, profitChange: 0 });
   });
 });
 
@@ -218,5 +218,50 @@ describe("the best-month switch (Graeme, 2 Dec 2026)", () => {
     expect(lock.bestMonth).toBeNull();
     expect(lock.pastRecord).toBeUndefined();
     expect("useBestMonth" in lock.scheme).toBe(false);
+  });
+});
+
+import { recordExtra, DEFAULT_RECORD_BONUS } from "./staff-bonus";
+
+describe("the best-month extra: same scale to stretch, a fixed amount on top (Graeme, 4 Dec 2026)", () => {
+  const S = DEFAULT_BONUS_SCHEME;
+  it("the stretch pays the stretch bonus whatever the best month is", () => {
+    // January: £100k minimum, £130k stretch, best month far above.
+    expect(bonusFor({ revenue: 130000, profit: 99999, minimum: 100000, stretch: 130000, recordAt: 168000 }, S).paid).toBe(500);
+    // November: £120k minimum, £180k stretch, best month under the stretch.
+    expect(bonusFor({ revenue: 180000, profit: 99999, minimum: 120000, stretch: 180000, recordAt: 148021 }, S).paid).toBe(700);
+  });
+  it("under the best month the scale is untouched", () => {
+    expect(bonusFor({ revenue: 148020, profit: 99999, minimum: 120000, stretch: 180000, recordAt: 148021 }, S).revenueBonus)
+      .toBe(revenueBonus(148020, 120000, 180000, S));
+  });
+  it("reaching it adds the fixed extra, once, and the scale carries on the same", () => {
+    expect(DEFAULT_RECORD_BONUS).toBe(200);
+    for (const r of [148021, 160000, 175000, 200000]) {
+      expect(bonusFor({ revenue: r, profit: 99999, minimum: 120000, stretch: 180000, recordAt: 148021 }, S).revenueBonus)
+        .toBe(revenueBonus(r, 120000, 180000, S) + 200);
+    }
+    // Over "the most it pays": £750 + the extra.
+    expect(bonusFor({ revenue: 300000, profit: 99999, minimum: 120000, stretch: 180000, recordAt: 148021 }, S).paid).toBe(950);
+  });
+  it("the amount is the scheme's, nothing under the minimum, and profit still protects it", () => {
+    expect(recordExtra(150000, 120000, 148021, { recordBonus: 350 })).toBe(350);
+    expect(recordExtra(110000, 120000, 100000, S)).toBe(0);
+    expect(recordExtra(150000, 120000, null, S)).toBe(0);
+    expect(bonusFor({ revenue: 150000, profit: 7600, minimum: 120000, stretch: 180000, recordAt: 148021 }, S).paid).toBe(100);
+  });
+  it("the table gives the best month its own row", () => {
+    const ladder = bonusLadder(100000, 130000, S, false, null, 168000);
+    expect(ladder.find(r => r.revenue === 130000)!.bonus).toBe(500);
+    expect(ladder.at(-1)).toMatchObject({ revenue: 168000, bonus: 950 });
+    const nov = bonusLadder(120000, 180000, S, false, null, 148021);
+    expect(nov.find(r => r.revenue === 148021)!.bonus).toBe(revenueBonus(148021, 120000, 180000, S) + 200);
+  });
+  it("a lock keeps the extra and the amount it was locked with", () => {
+    const lock = lockFigures({ revenue: 175000, profit: 50000, profitSource: "typed", minimum: 120000, stretch: 180000, bestMonth: { month: "2026-09", revenue: 148021 } }, S);
+    expect(lock.paid).toBe(628);
+    expect(lock.scheme.recordBonus).toBe(200);
+    expect(lockedVsNow(lock, { revenue: null, profit: null }).difference).toBe(0);
+    expect(lockedVsNow(lock, { revenue: 140000, profit: 50000 }).wouldPay).toBe(revenueBonus(140000, 120000, 180000, S));
   });
 });

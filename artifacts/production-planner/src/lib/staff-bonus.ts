@@ -30,6 +30,27 @@ export interface BonusScheme {
   /** The curve tops out at the best month so far when that's under the
    *  stretch (curveTop). Graeme's on/off switch, 2 Dec 2026; absent = on. */
   useBestMonth?: boolean;
+  /** Fixed extra for a month that reaches the best month so far (Graeme,
+   *  4 Dec 2026). Absent = DEFAULT_RECORD_BONUS. */
+  recordBonus?: number;
+}
+
+export const DEFAULT_RECORD_BONUS = 200;
+
+/**
+ * The best-month extra (Graeme, 4 Dec 2026: "always do the same scale from
+ * minimum to stretch, regardless of the best ever month. The best ever month
+ * carries an additional on-top bonus… we pay an additional £200 on top of
+ * that only when we hit that number"). A fixed amount on top of whatever the
+ * normal scale pays, for a month at or above both the minimum and the best
+ * month so far. This replaced bending the curve round the record (curveTop /
+ * curvePastTop / climbUntil below), which now only re-works months locked
+ * under those earlier rules.
+ */
+export function recordExtra(revenue: number, minimum: number, recordAt: number | null | undefined, s: Pick<BonusScheme, "recordBonus">): number {
+  if (recordAt == null || !Number.isFinite(recordAt) || !(recordAt > 0)) return 0;
+  if (!(minimum > 0) || !(revenue >= minimum) || !(revenue >= recordAt)) return 0;
+  return Math.max(0, Math.round(s.recordBonus ?? DEFAULT_RECORD_BONUS));
 }
 
 /** The best month the curve may top out at: none when the switch is off. */
@@ -119,9 +140,11 @@ export function bonusFor(input: {
   curvePastTop?: boolean;
   /** …all the way to the real stretch target (revenueBonus climbUntil). */
   climbUntil?: number | null;
+  /** The best month so far: reaching it adds the fixed extra (recordExtra). */
+  recordAt?: number | null;
 }, s: BonusScheme): BonusResult {
   const { revenue, profit, minimum, stretch } = input;
-  const earned = revenueBonus(revenue, minimum, stretch, s, input.curvePastTop, input.climbUntil);
+  const earned = revenueBonus(revenue, minimum, stretch, s, input.curvePastTop, input.climbUntil) + recordExtra(revenue, minimum, input.recordAt, s);
   const progress = revenue < minimum ? 0 : stretch <= minimum ? 1 : Math.min(1, (revenue - minimum) / (stretch - minimum));
   const profitFloor = Math.round(Math.max(0, revenue) * s.profitFloorPct) / 100;
   const room = Math.max(0, Math.floor(profit - profitFloor));
@@ -165,7 +188,7 @@ export function bonusRevenue(worked: number | null | undefined, typed: number | 
 
 /** Revenue points for the "what it pays" table: the minimum, quarters to
  *  stretch, then each step above stretch until the cap. */
-export function bonusLadder(minimum: number, stretch: number, s: BonusScheme, curvePastTop = false, climbUntil?: number | null): Array<{ revenue: number; bonus: number; profitNeeded: number }> {
+export function bonusLadder(minimum: number, stretch: number, s: BonusScheme, curvePastTop = false, climbUntil?: number | null, recordAt?: number | null): Array<{ revenue: number; bonus: number; profitNeeded: number }> {
   const points: number[] = [];
   if (stretch > minimum) for (const f of [0, 0.25, 0.5, 0.75, 1]) points.push(Math.round(minimum + (stretch - minimum) * f));
   else points.push(minimum);
@@ -178,8 +201,13 @@ export function bonusLadder(minimum: number, stretch: number, s: BonusScheme, cu
     points.push(r);
     if (revenueBonus(r, minimum, stretch, s, curvePastTop, climbUntil) >= most) break;
   }
+  // The best month gets its own row, wherever it falls, so the extra shows.
+  if (recordAt != null && Number.isFinite(recordAt) && recordAt > minimum && !points.includes(Math.round(recordAt))) {
+    points.push(Math.round(recordAt));
+    points.sort((a, b) => a - b);
+  }
   return points.map(revenue => {
-    const bonus = revenueBonus(revenue, minimum, stretch, s, curvePastTop, climbUntil);
+    const bonus = revenueBonus(revenue, minimum, stretch, s, curvePastTop, climbUntil) + recordExtra(revenue, minimum, recordAt, s);
     return { revenue, bonus, profitNeeded: Math.ceil(revenue * s.profitFloorPct / 100 + bonus) };
   });
 }
@@ -203,7 +231,9 @@ export interface BonusLockFigures {
    *  the record, up to the most it pays. "curve-to-stretch": the 4 Dec 2026
    *  rule — it carries on to the stretch target. Absent on earlier locks,
    *  which keep the extra per step. A lock keeps the rule it was made under. */
-  pastRecord?: "curve" | "curve-to-stretch";
+  /** "bonus": the 4 Dec 2026 rule that replaced both — the normal scale to
+   *  the stretch, plus the scheme's fixed extra at `bestMonth`. */
+  pastRecord?: "curve" | "curve-to-stretch" | "bonus";
   scheme: BonusScheme;
   revenueBonus: number;
   paid: number;
@@ -216,6 +246,7 @@ export function schemeNumbers(s: BonusScheme): BonusScheme {
   return {
     atMinimum: s.atMinimum, atStretch: s.atStretch, curve: s.curve, step: s.step, perStep: s.perStep,
     maxBonus: s.maxBonus, profitFloorPct: s.profitFloorPct, employerNiPct: s.employerNiPct,
+    ...(s.recordBonus != null ? { recordBonus: s.recordBonus } : {}),
   };
 }
 
@@ -223,15 +254,15 @@ export function lockFigures(input: {
   revenue: number; profit: number; profitSource: "quickbooks" | "typed";
   minimum: number; stretch: number; bestMonth: { month: string; revenue: number } | null;
 }, scheme: BonusScheme): BonusLockFigures {
-  const top = curveTop(input.minimum, input.stretch, input.bestMonth?.revenue);
-  const record = top !== input.stretch;
-  const r = bonusFor({ revenue: input.revenue, profit: input.profit, minimum: input.minimum, stretch: top, curvePastTop: record, climbUntil: record ? input.stretch : null }, scheme);
+  const best = input.bestMonth ?? null;
+  const locked = { ...scheme, recordBonus: scheme.recordBonus ?? DEFAULT_RECORD_BONUS };
+  const r = bonusFor({ revenue: input.revenue, profit: input.profit, minimum: input.minimum, stretch: input.stretch, recordAt: best?.revenue }, locked);
   return {
     revenue: input.revenue, profit: input.profit, profitSource: input.profitSource,
-    minimum: input.minimum, stretch: input.stretch, curveTop: top,
-    bestMonth: record ? input.bestMonth : null,
-    ...(record ? { pastRecord: "curve-to-stretch" as const } : {}),
-    scheme: schemeNumbers(scheme), revenueBonus: r.revenueBonus, paid: r.paid, cost: r.cost,
+    minimum: input.minimum, stretch: input.stretch, curveTop: input.stretch,
+    bestMonth: best,
+    ...(best ? { pastRecord: "bonus" as const } : {}),
+    scheme: schemeNumbers(locked), revenueBonus: r.revenueBonus, paid: r.paid, cost: r.cost,
   };
 }
 
@@ -244,10 +275,12 @@ export function lockFigures(input: {
 export function lockedVsNow(lock: BonusLockFigures, now: { revenue: number | null; profit: number | null }) {
   const revenueNow = now.revenue ?? lock.revenue;
   const profitNow = now.profit ?? lock.profit;
-  const wouldPay = bonusFor({
-    revenue: revenueNow, profit: profitNow, minimum: lock.minimum, stretch: lock.curveTop,
-    curvePastTop: lock.pastRecord != null, climbUntil: lock.pastRecord === "curve-to-stretch" ? lock.stretch : null,
-  }, lock.scheme).paid;
+  const wouldPay = (lock.pastRecord === "bonus"
+    ? bonusFor({ revenue: revenueNow, profit: profitNow, minimum: lock.minimum, stretch: lock.stretch, recordAt: lock.bestMonth?.revenue }, lock.scheme)
+    : bonusFor({
+        revenue: revenueNow, profit: profitNow, minimum: lock.minimum, stretch: lock.curveTop,
+        curvePastTop: lock.pastRecord != null, climbUntil: lock.pastRecord === "curve-to-stretch" ? lock.stretch : null,
+      }, lock.scheme)).paid;
   return {
     revenueNow,
     profitNow,

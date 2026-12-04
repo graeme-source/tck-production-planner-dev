@@ -28,7 +28,7 @@ import { PageHeader } from "@/components/page-header";
 import { SaveChip } from "@/components/save-chip";
 import { cn } from "@/lib/utils";
 import {
-  DEFAULT_BONUS_SCHEME, bestMonthInPlay, bonusFor, curveTop, bonusLadder, bonusRevenue, lockFigures, lockedVsNow, monthsAwaitingProfit, revenueBonus,
+  DEFAULT_BONUS_SCHEME, DEFAULT_RECORD_BONUS, bestMonthInPlay, bonusFor, bonusLadder, bonusRevenue, lockFigures, lockedVsNow, monthsAwaitingProfit, recordExtra,
   type BonusLock, type BonusMonthEntry, type BonusScheme,
 } from "@/lib/staff-bonus";
 
@@ -233,15 +233,16 @@ function Loaded({ data }: { data: SchemeResponse }) {
 
   const min = Number(minimum) || 0;
   const str = Number(stretch) || min;
-  // The curve tops out at the best-ever month when that's below the stretch
-  // (Graeme, 29 Nov 2026) — lib/staff-bonus.ts curveTop.
-  // His on/off switch for it (2 Dec 2026): off = the stretch target alone.
+  // The scale always runs minimum → stretch; reaching the best month so far
+  // adds a fixed extra on top (Graeme, 4 Dec 2026 — lib/staff-bonus.ts
+  // recordExtra). His on/off switch: off = no best-month extra.
   const recordMonth = data.bestMonths?.[month] ?? null;
   const best = bestMonthInPlay(scheme, recordMonth);
   const bestOn = scheme.useBestMonth !== false;
-  const top = curveTop(min, str, best?.revenue);
-  const bestTop = best != null && top !== str ? best : null;
-  const ladder = useMemo(() => (min > 0 ? bonusLadder(min, top, scheme, bestTop != null, str) : []), [min, top, str, scheme, bestTop != null]);
+  const top = str;
+  const bestTop: BestMonth | null = null;
+  const recordPays = scheme.recordBonus ?? DEFAULT_RECORD_BONUS;
+  const ladder = useMemo(() => (min > 0 ? bonusLadder(min, str, scheme, false, null, best?.revenue) : []), [min, str, scheme, best?.revenue]);
 
   // ── Autosave the scheme ──────────────────────────────────────────────
   const save = useMutation({
@@ -300,9 +301,9 @@ function Loaded({ data }: { data: SchemeResponse }) {
                 <MoneyField label="Minimum target" value={minimum} onChange={setMinimum} />
                 <MoneyField label="Stretch target" value={stretch} onChange={setStretch} placeholder="Not set" />
               </div>
-              {bestTop && (
+              {best && recordPays > 0 && (
                 <p className="text-sm rounded-xl bg-primary/10 px-3 py-2">
-                  <strong>Best month so far: {monthLabel(bestTop.month)}, {gbp(bestTop.revenue)}.</strong> That's under the stretch, so the bonus reaches {gbp(scheme.atStretch)} there, and past it the same climb carries on, getting steeper, all the way to the stretch target of {gbp(str)}, where it pays {gbp(revenueBonus(str, min, top, scheme, true, str))}. Up to the best month, nothing changes.
+                  <strong>Best month so far: {monthLabel(best.month)}, {gbp(best.revenue)}.</strong> Reach that and there's an extra {gbp(recordPays)} on top of the normal bonus. The climb from minimum to stretch is the same either way.
                 </p>
               )}
               {targetsChanged && (
@@ -318,7 +319,7 @@ function Loaded({ data }: { data: SchemeResponse }) {
       {/* ── What it pays ── */}
       <section className="rounded-2xl border-2 border-border bg-card p-5 space-y-3">
         <h2 className="text-xl font-bold flex items-center gap-2"><TableProperties className="w-6 h-6 text-primary" /> What it pays</h2>
-        <p className="text-sm text-muted-foreground">For {gbp(min)} minimum and {gbp(str)} stretch{bestTop ? `, topping out at the best month so far (${gbp(bestTop.revenue)})` : ""}. "Profit needed" is the profit for the bonus in full: the {scheme.profitFloorPct}% we keep plus the bonus.</p>
+        <p className="text-sm text-muted-foreground">For {gbp(min)} minimum and {gbp(str)} stretch{best && recordPays > 0 ? `, with ${gbp(recordPays)} extra from the best month so far (${gbp(best.revenue)})` : ""}. "Profit needed" is the profit for the bonus in full: the {scheme.profitFloorPct}% we keep plus the bonus.</p>
         <div className="overflow-x-auto">
           <table className="w-full text-base">
             <thead>
@@ -330,8 +331,8 @@ function Loaded({ data }: { data: SchemeResponse }) {
             </thead>
             <tbody>
               {ladder.map(r => (
-                <tr key={r.revenue} className={cn("border-b border-border/50", r.revenue === top && "font-bold bg-primary/5")}>
-                  <td className="py-2 pr-3 tabular-nums">{gbp(r.revenue)}{r.revenue === min ? " (minimum)" : r.revenue === top ? (bestTop ? " (best month)" : " (stretch)") : r.revenue === str ? " (stretch)" : ""}</td>
+                <tr key={r.revenue} className={cn("border-b border-border/50", r.revenue === str && "font-bold bg-primary/5")}>
+                  <td className="py-2 pr-3 tabular-nums">{gbp(r.revenue)}{r.revenue === min ? " (minimum)" : ""}{r.revenue === str ? " (stretch)" : ""}{best && r.revenue === Math.round(best.revenue) ? ` (best month, +${gbp(recordExtra(r.revenue, min, best.revenue, scheme))})` : ""}</td>
                   <td className="py-2 px-3 tabular-nums text-right">{gbp(r.bonus)}</td>
                   <td className="py-2 pl-3 tabular-nums text-right">{gbp(r.profitNeeded)}</td>
                 </tr>
@@ -361,11 +362,11 @@ function Loaded({ data }: { data: SchemeResponse }) {
         </div>
         <div className="rounded-xl border-2 border-border p-3 flex items-center gap-3 flex-wrap">
           <div className="flex-1 min-w-[16rem]">
-            <span id="best-month-switch" className="block text-base font-semibold">Top out at our best month so far</span>
+            <span id="best-month-switch" className="block text-base font-semibold">Extra for reaching our best month so far</span>
             <span className="block text-sm text-muted-foreground">
               {bestOn
-                ? "On: when the stretch target is above our best month, the bonus reaches the stretch bonus at the best month and keeps climbing past it."
-                : "Off: the bonus climbs to the stretch target only. The best month is ignored."}
+                ? `On: a month that reaches our best month so far gets ${gbp(recordPays)} on top of the normal bonus.`
+                : "Off: no extra. The best month is ignored."}
               {recordMonth ? ` Best month before ${monthLabel(month)}: ${monthLabel(recordMonth.month)}, ${gbp(recordMonth.revenue)}.` : ""}
             </span>
           </div>
@@ -384,7 +385,8 @@ function Loaded({ data }: { data: SchemeResponse }) {
           <SchemeField label="Bonus at stretch" prefix="£" value={scheme.atStretch} onChange={setNum("atStretch")} />
           <SchemeField label="Extra above stretch" prefix="£" value={scheme.perStep} onChange={setNum("perStep")} />
           <SchemeField label="…for every" prefix="£" value={scheme.step} onChange={setNum("step")} />
-          <SchemeField label="Most it ever pays" prefix="£" value={scheme.maxBonus} onChange={setNum("maxBonus")} />
+          <SchemeField label="Most it pays before the best-month extra" prefix="£" value={scheme.maxBonus} onChange={setNum("maxBonus")} />
+          <SchemeField label="Extra for reaching our best month" prefix="£" value={recordPays} onChange={setNum("recordBonus")} />
           <SchemeField label="Profit we always keep" suffix="% of revenue" value={scheme.profitFloorPct} onChange={setNum("profitFloorPct")} />
           <SchemeField label="Employer NI on top" suffix="%" value={scheme.employerNiPct} onChange={setNum("employerNiPct")} />
           <div className="space-y-1">
@@ -401,7 +403,7 @@ function Loaded({ data }: { data: SchemeResponse }) {
           </div>
         </div>
         <p className="text-sm text-muted-foreground">
-          Revenue is that month's sales after refunds. Profit leaves out capital spending and one-offs you choose to leave out. Under the minimum there's no bonus; it climbs from the minimum bonus to the stretch bonus, then adds the extra for every step above stretch up to the most it pays. {bestOn ? "" : "(Switched off at the moment: "}When the stretch is above our best month so far, the climb reaches the stretch bonus at the best month instead, and past that record it keeps climbing on the same curve, steeper as it goes, up to the most it pays.{bestOn ? "" : ")"} It's never paid from profit below the share we always keep.
+          Revenue is that month's sales after refunds. Profit leaves out capital spending and one-offs you choose to leave out. Under the minimum there's no bonus; it climbs from the minimum bonus to the stretch bonus, then adds the extra for every step above stretch up to the most it pays. {bestOn ? "" : "(Switched off at the moment: "}A month that reaches our best month so far gets a fixed extra on top; the climb itself doesn't change.{bestOn ? "" : ")"} It's never paid from profit below the share we always keep.
         </p>
       </section>
     </div>
@@ -503,7 +505,7 @@ function MonthLoaded({ data, isFuture, min, str, best, top, bestTop, scheme, tar
       : data.qboError ? `${data.qboError}. Type the figure instead.`
         : data.revenue?.complete ? "QuickBooks has no figure yet. Type it instead."
           : "QuickBooks fills this once the month has finished, or type a figure.";
-  const result = rev != null && pro != null ? bonusFor({ revenue: rev, profit: pro, minimum: min, stretch: top, curvePastTop: bestTop != null, climbUntil: bestTop != null ? str : null }, scheme) : null;
+  const result = rev != null && pro != null ? bonusFor({ revenue: rev, profit: pro, minimum: min, stretch: str, recordAt: best?.revenue }, scheme) : null;
 
   // ── Projected (a month still running) ──
   // The Numbers forecast: finished days plus today (at its hourly pace, or
@@ -519,7 +521,7 @@ function MonthLoaded({ data, isFuture, min, str, best, top, bestTop, scheme, tar
     todayEnd: dayForecast(running.todaySoFar, shareOfDayDone(dayPace?.sales, londonHoursGone(new Date()))),
   }).estimatedMonthlyRevenue : null;
   const projected = projectedRevenue != null
-    ? bonusFor({ revenue: projectedRevenue, profit: pro ?? Number.POSITIVE_INFINITY, minimum: min, stretch: top, curvePastTop: bestTop != null, climbUntil: bestTop != null ? str : null }, scheme)
+    ? bonusFor({ revenue: projectedRevenue, profit: pro ?? Number.POSITIVE_INFINITY, minimum: min, stretch: str, recordAt: best?.revenue }, scheme)
     : null;
 
   // ── Lock it in (finished months only) ──
@@ -689,7 +691,7 @@ function LockedCard({ lock, month, revenueNow, profitNow, onUnlock, unlocking, e
       <p className="text-5xl font-black tabular-nums">{gbp(lock.paid)}</p>
       <p className="text-base">
         Paid on {gbp(lock.revenue)} revenue and {gbp(lock.profit)} profit ({lock.profitSource === "typed" ? "your figure" : "QuickBooks"}),
-        with {gbp(lock.minimum)} minimum and {gbp(lock.stretch)} stretch{lock.bestMonth ? `, topping out at ${monthLabel(lock.bestMonth.month)}'s ${gbp(lock.bestMonth.revenue)}` : ""}.
+        with {gbp(lock.minimum)} minimum and {gbp(lock.stretch)} stretch{lock.bestMonth ? (lock.pastRecord === "bonus" ? `, plus ${gbp(lock.scheme.recordBonus ?? 0)} for reaching ${monthLabel(lock.bestMonth.month)}'s ${gbp(lock.bestMonth.revenue)}` : `, topping out at ${monthLabel(lock.bestMonth.month)}'s ${gbp(lock.bestMonth.revenue)}`) : ""}.
         Cost with NI {gbp(lock.cost)}.
       </p>
       <NowVsPaid v={v} paid={lock.paid} profitKnown={profitNow != null} />
