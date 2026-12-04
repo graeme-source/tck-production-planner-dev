@@ -13,6 +13,7 @@ import { SmartAddBox } from "@/components/smart-add/smart-add-box";
 import { CuriosityTimeCard } from "@/components/curiosity-time";
 import { FriedChickenSubmitStock } from "@/components/fried-chicken/submit-stock";
 import { cn } from "@/lib/utils";
+import { PlanProductionDisplay, isPlanProductionType } from "./plan-production-display";
 import { toast } from "@/hooks/use-toast";
 import { useGuardedAction, guardedFetch } from "@/hooks/use-guarded-action";
 import { useAuth } from "@/contexts/auth-context";
@@ -1667,6 +1668,11 @@ function DynamicDataDisplay({ type, data, loading, planId }: { type: string; dat
   // Today's Factory Number count (24 Nov 2026): so the team can see it's
   // done before they tick it; ticking it signs the count off and clears the
   // 3pm reminder, even if only the changed products were updated.
+  // The day's total batches and packs (#419 — ovens panibois checks).
+  if (isPlanProductionType(type)) {
+    return <PlanProductionDisplay type={type} data={data} loading={loading} />;
+  }
+
   if (type === "factory_number_count") {
     if (loading) {
       return <div className="mb-4 p-3 bg-secondary/30 rounded-lg flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="w-4 h-4 animate-spin" /> Checking today's count…</div>;

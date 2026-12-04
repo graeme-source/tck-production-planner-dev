@@ -69,10 +69,12 @@ describe("cardActions — the right action in the right place", () => {
     expect(a.canApprove).toBe(true);
     expect(a.approveBlocked).toBe(false);
   });
-  it("no Approve while Claude is still asking — reply instead", () => {
-    const a = cardActions({ ...base, questionForGraeme: "Fixed or tapped?" });
-    expect(a.canApprove).toBe(false);
-    expect(a.approveBlocked).toBe(true);
+  // Regression (Graeme, 4 Dec 2026, issue #419): an optional question from
+  // Claude hid the Approve button, so the fix couldn't be approved as proposed.
+  it("an open question from Claude does not hide Approve — you can answer or approve", () => {
+    const a = cardActions({ ...base, questionForGraeme: "Boxes as well?" });
+    expect(a.canApprove).toBe(true);
+    expect(a.approveBlocked).toBe(false);
     expect(a.openQuestion).toBe(true);
     expect(a.canReply).toBe(true);
   });

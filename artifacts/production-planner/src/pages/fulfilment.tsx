@@ -22,6 +22,8 @@ import {
   isCollection,
   isDispatchTagged,
   boxCategoryOf,
+  LARGE_BOX_THRESHOLD_SETTING,
+  largeBoxThresholdFrom,
   passesLabelFilter,
   isCourierOrder,
   LABEL_KIND_FILTERS,
@@ -1849,7 +1851,19 @@ export default function Fulfilment() {
   const unfulfilledOrders = allUnfulfilledOrders.filter(isDispatchTagged);
   const untaggedOrders = allUnfulfilledOrders.filter(o => !isDispatchTagged(o));
 
-  const getOrderCategory = (order: ShopifyOrder): BoxCategory => boxCategoryOf(order);
+  // Small or large the way the label is booked: weight overrules a stale
+  // Small Box tag (#424). Until the limit loads, the tag alone decides.
+  const { data: largeBoxFromGrams } = useQuery({
+    queryKey: ["app-setting", LARGE_BOX_THRESHOLD_SETTING],
+    staleTime: 10 * 60 * 1000,
+    queryFn: async () => {
+      const res = await fetch(`${BASE}/api/app-settings/${LARGE_BOX_THRESHOLD_SETTING}`, { credentials: "include" });
+      if (res.status === 404) return largeBoxThresholdFrom(null);
+      if (!res.ok) throw new Error("Could not load the large-box limit");
+      return largeBoxThresholdFrom(((await res.json()) as { value?: string }).value);
+    },
+  });
+  const getOrderCategory = (order: ShopifyOrder): BoxCategory => boxCategoryOf(order, largeBoxFromGrams);
 
   // ── Wave filters ───────────────────────────────────────────────────────
   // The operator narrows the day's orders to the wave they want to pick, then

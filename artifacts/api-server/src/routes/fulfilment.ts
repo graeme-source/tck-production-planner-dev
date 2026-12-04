@@ -19,7 +19,8 @@ import { batchBookNeedsFixPermission, FIX_PERMISSION_MESSAGE } from "../lib/apc-
 import { sendEmail } from "../lib/email";
 import { createShipment, addParcel, cancelShipment, fetchLabel, isConfigured as isApcConfigured, trainingCredentialsConfigured, APC_TRAINING_BASE, checkPostcodeService, lookupOrderByReference, lookupOrdersByReference, lookupOrderByWaybill, parseApcBarcode, waybillCore, apcTrackingUrl, type ApcOrderLookup } from "../services/apc";
 import { decrementFridgeForShopifyOrder } from "../lib/inventory-sync";
-import { declaredParcelWeightKg, isLargeBox } from "../lib/parcel-weight";
+import { boxSizeCategory, declaredParcelWeightKg, isLargeBox } from "../lib/parcel-weight";
+import { loadLargeBoxThresholdGrams } from "../lib/box-size-threshold";
 import { APC_NO_SERVICE_TAG, isNoServiceFailure, isDataFixableFailure } from "../lib/apc-failure-tags";
 import { settledOrders } from "../lib/order-age";
 import { dispatchProgressForTag } from "../services/dispatch-progress";
@@ -628,13 +629,12 @@ router.get("/scan-queue", requireFulfilmentAccess, async (req: Request, res: Res
 
     if (category && category !== "all") {
       const wanted = category.toLowerCase();
+      // Small or large the way the label is booked — weight overrules a
+      // stale Small Box tag (#424, lib/parcel-weight.ts boxSizeCategory).
+      const largeFromGrams = await loadLargeBoxThresholdGrams();
       queue = queue.filter(o => {
-        const tags = o.tags.split(",").map(t => t.trim().toLowerCase());
-        if (wanted === "small box") return tags.includes("small box");
-        if (wanted === "large box") return tags.includes("large box");
-        if (wanted === "wholesale") return tags.includes("wholesale");
-        if (wanted === "other") {
-          return !tags.includes("small box") && !tags.includes("large box") && !tags.includes("wholesale");
+        if (wanted === "small box" || wanted === "large box" || wanted === "wholesale" || wanted === "other") {
+          return boxSizeCategory(o.tags, o.total_weight, largeFromGrams) === wanted;
         }
         return true;
       });
@@ -2059,17 +2059,14 @@ router.post("/tag-dispatch-bulk", requireFeature("ability.tag_dispatch"), async 
     // Even when ids are supplied, only ever tag orders that are genuinely
     // untagged and unfulfilled *within this date tag* — a stale or hand-crafted
     // id can't reach an order outside the day being picked.
+    // Small or large the way the label is booked — weight overrules a stale
+    // Small Box tag (#424, lib/parcel-weight.ts boxSizeCategory).
+    const largeFromGrams = orderIds || category === "all" ? 0 : await loadLargeBoxThresholdGrams();
     const toTag = orderIds
       ? untagged.filter(o => orderIds.includes(o.id))
       : category === "all"
         ? untagged
-        : untagged.filter(o => {
-            const tags = o.tags.split(",").map(t => t.trim().toLowerCase());
-            if (category === "wholesale") return tags.includes("wholesale");
-            if (category === "large box") return tags.includes("large box");
-            if (category === "small box") return tags.includes("small box");
-            return !tags.includes("wholesale") && !tags.includes("large box") && !tags.includes("small box");
-          });
+        : untagged.filter(o => boxSizeCategory(o.tags, o.total_weight, largeFromGrams) === category);
 
     let tagged = 0;
     const postcodeIssues: Array<{ orderName: string; reason: string }> = [];
@@ -2197,11 +2194,8 @@ async function buildPreflight(tag: string, dispatchDate: Date, chargebackHeld: R
 
   for (const order of orders) {
     const tags = order.tags.split(",").map(t => t.trim().toLowerCase());
-    const boxCategory: PreflightOrder["boxCategory"] =
-      tags.includes("wholesale") ? "wholesale"
-        : tags.includes("large box") ? "large box"
-          : tags.includes("small box") ? "small box"
-            : "other";
+    // The pile it shows under matches the label it will be booked on (#424).
+    const boxCategory: PreflightOrder["boxCategory"] = boxSizeCategory(order.tags, order.total_weight, weightThresholdG);
 
     const row: PreflightOrder = {
       orderId: order.id,
