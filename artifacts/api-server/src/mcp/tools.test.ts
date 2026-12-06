@@ -15,9 +15,10 @@ const m = vi.hoisted(() => ({
   email: vi.fn(),
   packaging: vi.fn(),
   log: vi.fn(),
+  connect: vi.fn(),
 }));
 
-vi.mock("@workspace/db", () => ({ db: { execute: m.execute } }));
+vi.mock("@workspace/db", () => ({ db: { execute: m.execute }, pool: { connect: m.connect } }));
 vi.mock("../lib/finance/profit-tracker-load", () => ({ loadQboBuckets: m.buckets }));
 vi.mock("../lib/finance/qbo", () => ({ qboConfigured: () => true, qboReport: m.report }));
 vi.mock("../lib/finance/qbo-open-bills", () => ({ loadOpenBills: m.bills }));
@@ -52,7 +53,7 @@ describe("the tools: read-only, compact, totals only", () => {
     expect(TOOLS.map(t => t.name)).toEqual([
       "list_available_data", "get_pnl", "get_balance_sheet", "get_cash_position", "get_sales_summary",
       "get_cohorts", "get_production_summary", "get_ad_summary", "get_email_summary", "get_packaging_check",
-      "get_prep_times",
+      "get_prep_times", "describe_data", "run_query",
     ]);
     for (const t of TOOLS) expect(t.description.length).toBeGreaterThan(40);
   });
@@ -210,5 +211,54 @@ describe("the safety wrapper", () => {
     const out = await runTool({ name: "t", title: "t", description: "d", input: {}, run: async () => ({ summary: "fine", n: 1 }) }, {}, who);
     expect(out).toEqual({ content: [{ type: "text", text: '{"summary":"fine","n":1}' }] });
     expect(m.log).toHaveBeenCalledWith(expect.objectContaining({ ok: true }));
+  });
+});
+
+// Graeme, 6 Dec 2026: the open lookup reads any Planner table, read only,
+// with sign-in material and customer contact details left out.
+describe("run_query", () => {
+  const client = { query: vi.fn(), release: vi.fn() };
+  beforeEach(async () => {
+    (await import("./data-lookup")).forgetCatalogue();
+    client.query.mockReset(); client.release.mockReset(); m.connect.mockReset(); m.execute.mockReset();
+    m.connect.mockResolvedValue(client);
+    m.execute.mockResolvedValue(rows([{ t: "app_users", c: "name", d: "text" }, { t: "app_users", c: "password_hash", d: "text" }]));
+  });
+
+  it("runs the lookup read-only behind the stand-in tables, then rolls back", async () => {
+    client.query.mockImplementation(async (q: unknown) => typeof q === "string" ? {} : { fields: [{ name: "name" }], rows: [["Ada"], ["Bo"]] });
+    const out = await tool("run_query").run({ sql: "SELECT name FROM app_users" });
+    expect(out).toMatchObject({ columns: ["name"], rows: [["Ada"], ["Bo"]], truncated: false });
+    const sent = client.query.mock.calls.map(c => typeof c[0] === "string" ? c[0] : (c[0] as { text: string }).text);
+    expect(sent[0]).toBe("BEGIN TRANSACTION READ ONLY");
+    expect(sent[1]).toMatch(/statement_timeout/);
+    expect(sent[2]).toContain(`"app_users" AS (SELECT "name" FROM public."app_users")`);
+    expect(sent[2]).toContain("LIMIT 201");
+    expect(sent[3]).toBe("ROLLBACK");
+    expect(client.release).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses a write or a way round, without opening a connection", async () => {
+    await expect(tool("run_query").run({ sql: "DELETE FROM app_users" })).rejects.toBeInstanceOf(ToolInputError);
+    await expect(tool("run_query").run({ sql: "SELECT password_hash FROM public.app_users" })).rejects.toBeInstanceOf(ToolInputError);
+    expect(m.connect).not.toHaveBeenCalled();
+  });
+
+  it("says why a mistyped query failed, and still rolls back", async () => {
+    client.query.mockImplementation(async (q: unknown) => { if (typeof q === "string") return {}; throw Object.assign(new Error('column "nme" does not exist'), { code: "42703" }); });
+    await expect(tool("run_query").run({ sql: "SELECT nme FROM app_users" })).rejects.toThrow(/column "nme" does not exist/);
+    expect(client.release).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("describe_data", () => {
+  it("lists a table's readable columns and names the ones held back", async () => {
+    (await import("./data-lookup")).forgetCatalogue();
+    m.execute.mockReset();
+    m.execute.mockResolvedValue(rows([{ t: "app_users", c: "name", d: "text" }, { t: "app_users", c: "pin_hash", d: "text" }, { t: "sessions", c: "sess", d: "json" }]));
+    const out = await tool("describe_data").run({ table: "app_users" });
+    expect(out).toMatchObject({ columns: [{ column: "name", type: "text" }], withheld_columns: [{ column: "pin_hash", why: "sign-in or key" }] });
+    const hidden = await tool("describe_data").run({ table: "sessions" });
+    expect(hidden).toMatchObject({ columns: [] });
   });
 });

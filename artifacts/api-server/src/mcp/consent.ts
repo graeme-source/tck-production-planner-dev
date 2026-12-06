@@ -91,8 +91,9 @@ router.get("/consent", async (req: Request, res: Response) => {
       <h1>Allow ${esc(client?.client_name ?? "Claude")} to read the TCK Planner?</h1>
       <p>Read-only. It can see:</p>
       <ul><li>P&amp;L, balance sheet and cash position</li><li>Sales, customers (totals only) and cohorts</li>
-      <li>Production, capacity and staffing hours</li><li>Ad spend and email revenue</li></ul>
-      <p>It can't change, send or delete anything, and it never sees customer names, emails or addresses.</p>
+      <li>Production, capacity and staffing hours</li><li>Ad spend and email revenue</li>
+      <li>Any other record in the Planner, including stock, recipes, purchasing and the People section</li></ul>
+      <p>It can't change, send or delete anything, and it never sees customer names, emails or addresses, or anyone's password, PIN or keys.</p>
       <form method="post" action="/mcp-auth/consent"><input type="hidden" name="r" value="${esc(id)}"><input type="hidden" name="csrf" value="${esc(csrf)}">
       <div class="row"><button class="deny" name="decision" value="deny">Deny</button><button class="allow" name="decision" value="allow">Allow</button></div></form>`));
   });

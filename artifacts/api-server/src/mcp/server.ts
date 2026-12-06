@@ -48,7 +48,7 @@ export async function runTool(tool: ToolDef, args: Record<string, unknown>, who:
 
 export function buildMcpServer(): McpServer {
   const server = new McpServer({ name: "tck-planner", version: "1.0.0" }, {
-    instructions: "Read-only figures from The Calzone Kitchen's Planner: P&L, balance sheet, cash, sales, cohorts, production, ads, email and packaging stock. Totals only — no customer details. Each result starts with a one-line summary. Call list_available_data if unsure what's covered.",
+    instructions: "Read-only access to The Calzone Kitchen's Planner. Ready-made figures: P&L, balance sheet, cash, sales, cohorts, production, ads, email and packaging stock. For anything else the Planner records, use describe_data to find the table and run_query to read it (one SELECT, read only). No customer contact details, passwords or keys are ever returned. Each result starts with a one-line summary. Call list_available_data if unsure what's covered.",
   });
   for (const tool of TOOLS) {
     server.registerTool(tool.name, {
