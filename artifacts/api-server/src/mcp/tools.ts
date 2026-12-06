@@ -19,7 +19,7 @@ import type { Granularity } from "../lib/sales-trend";
 import { getEmailRevenue } from "../lib/klaviyo-email-revenue";
 import { loadBatchCeilings } from "../lib/batch-ceiling-settings";
 import { londonDateString } from "../lib/london-time";
-import { balanceHeadline, balanceSheetLines, groupDays, monthEnd, monthStart, monthsBetween, pnlAccountRows, pnlRows, round2, words, type BucketTotals, type DayFigures, type ReportRow } from "./tool-shapes";
+import { balanceHeadline, balanceSheetLines, groupDays, monthEnd, monthStart, monthsBetween, pnlAccountRows, pnlRows, prepTimeRows, round2, words, type BucketTotals, type DayFigures, type ReportRow } from "./tool-shapes";
 
 const MONTH = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "YYYY-MM");
 const DATE = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD");
@@ -74,6 +74,7 @@ export const TOOLS: ToolDef[] = [
         klaviyo: { connected: (klaviyo.rows[0]?.n ?? 0) > 0, tools: ["get_email_summary"] },
         production_plans: { ...range(plans), tools: ["get_production_summary"] },
         team_efficiency_days: { ...range(eff), tools: ["get_production_summary"], note: "Packs made, paid hours and headcount per production day." },
+        prep_timings: { tools: ["get_prep_times"], note: "Prep minutes and prep labour per batch of each recipe, from timings recorded on the prep stations." },
         packaging_stock: { tools: ["get_packaging_check"], note: "Live: courier boxes, insulation and ice packs against the next 7 days' booked orders." },
       };
       return { summary: `Orders ${sources.shopify_orders.from} to ${sources.shopify_orders.to}; QuickBooks ${sources.quickbooks.connected ? "connected" : "not connected"}; Klaviyo ${sources.klaviyo.connected ? "connected" : "not connected"}.`, today: londonDateString(), sources };
@@ -400,6 +401,27 @@ export const TOOLS: ToolDef[] = [
           runs_out_on: i.runsOutOn, short_by: i.shortBy, order_by: i.orderBy, day_by_day: i.projection,
           kanban_level: i.kanbanLevel, card_pulled_or_ordered: i.cardPulled, lead_time_days: i.leadTimeDays,
         })),
+      };
+    },
+  },
+  {
+    name: "get_prep_times",
+    title: "Prep time and prep labour per recipe",
+    description: "Read only. Prep minutes and prep labour cost per batch of each live recipe, worked out from the timings recorded on the prep stations (how long each prep item takes per kg or per count, times how much of it a batch uses). Lists each recipe's prep items with their minutes and whether they have been timed yet, plus each prep item's measured rate and how many timed sessions are behind it. Counts only, no names of people.",
+    input: { days: z.number().int().min(7).max(1095).optional().describe("How many days back to read timings (default 90; use a large number for everything recorded)") },
+    async run(a) {
+      // Loaded on demand: it pulls in the recipe costing.
+      const { buildPrepTimesReport } = await import("../services/prep-times-report");
+      const r = await buildPrepTimesReport(typeof a["days"] === "number" ? a["days"] : undefined);
+      const shaped = prepTimeRows(r.recipes, r.items);
+      const menu = shaped.recipes.filter(x => x.on_menu);
+      const span = menu.length ? `${menu[menu.length - 1]!.prep_minutes_per_batch} to ${menu[0]!.prep_minutes_per_batch} minutes a batch across ${menu.length} recipes on the menu` : "no recipe on the menu has prep items";
+      return {
+        summary: `Prep timings from ${r.data.firstDay ?? "n/a"} to ${r.data.lastDay ?? "n/a"} (${r.data.days} production days, ${r.data.sessionsCounted} timed sessions): ${span}.`,
+        window_days: r.windowDays,
+        timings: { first_day: r.data.firstDay, last_day: r.data.lastDay, production_days: r.data.days, timed_sessions: r.data.sessionsCounted, sessions_ignored: r.data.sessionsIgnored, people_timed: r.data.people, still_collecting: r.data.collecting },
+        labour: { rate_per_hour: r.labour.ratePerHour, prep_crew: r.labour.prepCrew, settings_still_default: r.labour.defaulted },
+        ...shaped,
       };
     },
   },

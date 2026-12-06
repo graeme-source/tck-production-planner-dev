@@ -152,8 +152,8 @@ export async function loadLabourSettings(): Promise<{ settings: LabourSettings; 
   return parseLabourSettings(stored);
 }
 
-export async function loadSessions(): Promise<{ sessions: TimingSession[]; breaks: TimingBreak[] }> {
-  const window = sql`NOW() - make_interval(days => ${REPORT_WINDOW_DAYS})`;
+export async function loadSessions(windowDays = REPORT_WINDOW_DAYS): Promise<{ sessions: TimingSession[]; breaks: TimingBreak[] }> {
+  const window = sql`NOW() - make_interval(days => ${windowDays})`;
   const [sessionRows, completionRows, breakRows] = await Promise.all([
     db.execute<{ id: number; user_id: number | null; ingredient_id: number | null; sub_recipe_id: number | null; opened_ms: number; closed_ms: number | null; flag: string | null; pauses: Array<{ from: number; to: number }> | null }>(sql`
       SELECT id, user_id, ingredient_id, sub_recipe_id,
@@ -266,9 +266,11 @@ async function loadRecipeGraph() {
   return { recipes: recipes.rows, usageRecipes, ingredientMap, subMap };
 }
 
-export async function buildPrepTimesReport(): Promise<PrepTimesReport> {
+/** @param windowDays how far back to read timings (default the report's 90
+ *  days; the connector can ask for everything recorded). */
+export async function buildPrepTimesReport(windowDays = REPORT_WINDOW_DAYS): Promise<PrepTimesReport> {
   const [{ sessions, breaks }, graph, labour, measuredBuild] = await Promise.all([
-    loadSessions(),
+    loadSessions(windowDays),
     loadRecipeGraph(),
     loadLabourSettings(),
     loadBuildSuggestions(new Date(Date.now() - BUILD_HISTORY_DAYS * 86_400_000)),
@@ -395,7 +397,7 @@ export async function buildPrepTimesReport(): Promise<PrepTimesReport> {
 
   const days = [...new Set(clean.map(c => londonDay(c.completedAt)))].sort();
   return {
-    windowDays: REPORT_WINDOW_DAYS,
+    windowDays,
     labour: { ...settings, defaulted: labour.defaulted, settingKeys: { ...LABOUR_SETTING_KEYS } },
     buildHistoryDays: BUILD_HISTORY_DAYS,
     data: {

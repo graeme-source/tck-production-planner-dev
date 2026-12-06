@@ -52,6 +52,7 @@ describe("the tools: read-only, compact, totals only", () => {
     expect(TOOLS.map(t => t.name)).toEqual([
       "list_available_data", "get_pnl", "get_balance_sheet", "get_cash_position", "get_sales_summary",
       "get_cohorts", "get_production_summary", "get_ad_summary", "get_email_summary", "get_packaging_check",
+      "get_prep_times",
     ]);
     for (const t of TOOLS) expect(t.description.length).toBeGreaterThan(40);
   });

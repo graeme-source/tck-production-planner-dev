@@ -106,6 +106,50 @@ export function pnlAccountRows(accounts: readonly PnlAccountIn[], monthCount: nu
     }));
 }
 
+// ── Prep time per recipe ───────────────────────────────────────────────────
+
+export interface PrepRecipeIn {
+  name: string; category: string | null; isDraft: boolean; onMenu: boolean; packsPerBatch: number;
+  prepMinutes: number; prepLabour: number; prepConfidence: string | null; timedItems: number; totalItems: number;
+  lineMinutes: number | null; lineLabour: number | null;
+  lines: Array<{ name: string; minutes: number | null; status: string; confidence: string | null; grams: number | null; count: number | null; countUnit: string | null }>;
+}
+export interface PrepItemIn {
+  name: string; sessions: number; medianMinutes: number | null; minutesPerKg: number | null; minutesPerCount: number | null;
+  countUnit: string | null; confidence: string; days: number; usedByRecipes: number; quickCompletions: number; unopenedCompletions: number;
+}
+
+/**
+ * Prep minutes and prep labour per batch of each recipe, from the timings
+ * recorded on the prep stations (Graeme, 6 Dec 2026: "how different it is to
+ * prep the calzone from the Margherita, across all the recipes"). Live
+ * recipes only, slowest to prep first, each with its prep items so the
+ * difference can be traced. No names of people — counts only.
+ */
+export function prepTimeRows(recipes: readonly PrepRecipeIn[], items: readonly PrepItemIn[]) {
+  const r1 = (n: number | null) => (n == null ? null : Math.round(n * 10) / 10);
+  const live = recipes.filter(r => !r.isDraft && r.totalItems > 0);
+  return {
+    recipes: [...live].sort((a, b) => b.prepMinutes - a.prepMinutes || a.name.localeCompare(b.name)).map(r => ({
+      recipe: r.name, category: r.category, on_menu: r.onMenu, packs_per_batch: r.packsPerBatch,
+      prep_minutes_per_batch: r1(r.prepMinutes), prep_labour_per_batch: round2(r.prepLabour),
+      prep_items_timed: r.timedItems, prep_items_total: r.totalItems, confidence: r.prepConfidence,
+      line_minutes_per_batch: r1(r.lineMinutes), line_labour_per_batch: r.lineLabour == null ? null : round2(r.lineLabour),
+      items: r.lines.map(l => ({
+        item: l.name, minutes: r1(l.minutes), status: l.status, confidence: l.confidence,
+        per_batch: l.grams != null ? `${Math.round(l.grams)} g` : l.count != null ? `${r1(l.count)} ${l.countUnit ?? ""}`.trim() : null,
+      })),
+    })),
+    items: [...items].sort((a, b) => b.sessions - a.sessions || a.name.localeCompare(b.name)).map(i => ({
+      item: i.name, timed_sessions: i.sessions, days: i.days, median_minutes: r1(i.medianMinutes),
+      minutes_per_kg: i.minutesPerKg == null ? null : round2(i.minutesPerKg),
+      minutes_per_count: i.minutesPerCount == null ? null : round2(i.minutesPerCount), count_unit: i.countUnit,
+      confidence: i.confidence, used_by_recipes: i.usedByRecipes,
+      quick_ticks: i.quickCompletions, ticked_without_timing: i.unopenedCompletions,
+    })),
+  };
+}
+
 // ── Balance sheet ──────────────────────────────────────────────────────────
 
 interface ColData { value?: string }

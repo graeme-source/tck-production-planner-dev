@@ -146,3 +146,28 @@ describe("the accounts behind the P&L totals (Graeme, 4 Dec 2026)", () => {
     expect(out.map(a => a.account)).toEqual(["Packaging"]);
   });
 });
+
+import { prepTimeRows } from "./tool-shapes";
+
+describe("prep time per recipe (Graeme, 6 Dec 2026)", () => {
+  const recipe = (name: string, prepMinutes: number, over: Record<string, unknown> = {}) => ({
+    name, category: "calzone", isDraft: false, onMenu: true, packsPerBatch: 5, prepMinutes, prepLabour: prepMinutes / 60 * 17.05,
+    prepConfidence: "settling", timedItems: 1, totalItems: 2, lineMinutes: 3.04, lineLabour: 3.456,
+    lines: [{ name: "Onions", minutes: prepMinutes, status: "timed", confidence: "settling", grams: 812.4, count: null, countUnit: null },
+      { name: "Basil", minutes: null, status: "not_measured", confidence: null, grams: null, count: 2, countUnit: "bunch" }],
+    ...over,
+  });
+  it("slowest to prep first, with each prep item and what a batch uses", () => {
+    const out = prepTimeRows([recipe("Margherita", 4.26), recipe("Meat Feast", 11.04)], []);
+    expect(out.recipes.map(r => r.recipe)).toEqual(["Meat Feast", "Margherita"]);
+    expect(out.recipes[1]).toMatchObject({ prep_minutes_per_batch: 4.3, prep_labour_per_batch: 1.21, prep_items_timed: 1, prep_items_total: 2 });
+    expect(out.recipes[1]!.items).toEqual([
+      { item: "Onions", minutes: 4.3, status: "timed", confidence: "settling", per_batch: "812 g" },
+      { item: "Basil", minutes: null, status: "not_measured", confidence: null, per_batch: "2 bunch" },
+    ]);
+  });
+  it("leaves out drafts and recipes with nothing to prep", () => {
+    const out = prepTimeRows([recipe("Draft", 5, { isDraft: true }), recipe("Dip", 0, { totalItems: 0, lines: [] }), recipe("Margherita", 4)], []);
+    expect(out.recipes.map(r => r.recipe)).toEqual(["Margherita"]);
+  });
+});
