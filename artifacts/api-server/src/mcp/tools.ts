@@ -239,7 +239,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: "get_production_summary",
     title: "Production, capacity and staffing",
-    description: "Production by day or week for up to 92 days: calzone batches and mac & cheese packs planned, packs made and despatched, the daily batch capacity (DPT total), utilisation, paid production hours, headcount and the team efficiency score. Asked for a single day, it also gives prep time and prep labour per recipe from every prep timing recorded (the same as get_prep_times).",
+    description: "Production by day or week for up to 92 days: calzone batches and mac & cheese packs planned, packs made and despatched, the daily batch capacity (DPT total), utilisation, paid production hours, headcount and the team efficiency score, plus the batches planned of each recipe over the range. Asked for a single day, it also gives prep time and prep labour per recipe from every prep timing recorded (the same as get_prep_times).",
     input: {
       from: DATE.describe("First day, YYYY-MM-DD"),
       to: DATE.describe("Last day, YYYY-MM-DD (at most 92 days)"),
@@ -249,7 +249,7 @@ export const TOOLS: ToolDef[] = [
       const from = String(a["from"]); const to = String(a["to"]);
       if (from > to || daysBetween(from, to) > 92) throw new ToolInputError("from must be on or before to, at most 92 days");
       const week = a["group_by"] === "week";
-      const [planned, eff, ceilings] = await Promise.all([
+      const [planned, eff, byRecipe, ceilings] = await Promise.all([
         db.execute<{ d: string; calzone: string; mac: string; other: string }>(sql`
           SELECT p.plan_date::text AS d,
                  COALESCE(sum(i.batches_target) FILTER (WHERE r.category ILIKE '%calzone%'), 0)::text AS calzone,
@@ -261,6 +261,13 @@ export const TOOLS: ToolDef[] = [
         db.execute<{ d: string; packs_by_line: Record<string, number> | null; packs_despatched: number; paid_hours: string; headcount: number; efficiency_pct: string | null; status: string }>(sql`
           SELECT date::text AS d, packs_by_line, packs_despatched, paid_hours::text AS paid_hours, headcount, efficiency_pct::text AS efficiency_pct, status
             FROM team_efficiency_days WHERE date BETWEEN ${from} AND ${to}`),
+        // The mix: batches planned of each recipe, and on how many days
+        // (Graeme, 6 Dec 2026 — to weigh prep time by what's really made).
+        db.execute<{ recipe: string; category: string | null; batches: string; days: string }>(sql`
+          SELECT r.name AS recipe, r.category, sum(i.batches_target)::text AS batches, count(DISTINCT p.plan_date)::text AS days
+            FROM production_plans p JOIN production_plan_items i ON i.plan_id = p.id JOIN recipes r ON r.id = i.recipe_id
+           WHERE p.plan_date BETWEEN ${from} AND ${to} AND i.batches_target > 0
+           GROUP BY r.name, r.category ORDER BY sum(i.batches_target) DESC`),
         loadBatchCeilings(),
       ]);
       const cap = ceilings.withDoughPrep;
@@ -310,6 +317,7 @@ export const TOOLS: ToolDef[] = [
         summary: `${from} to ${to}: ${batches.toLocaleString("en-GB")} calzone batches planned over ${days} production days (capacity ${cap}/day), ${Math.round(hours).toLocaleString("en-GB")} paid production hours.`,
         daily_capacity_batches: cap,
         periods,
+        by_recipe: (byRecipe?.rows ?? []).map(r => ({ recipe: r.recipe, category: r.category, batches_planned: round2(Number(r.batches)), days_made: Number(r.days) })),
         // One day asked for: the prep times too, from everything recorded.
         ...(from === to ? { prep_times: await prepTimes(PREP_TIMES_ALL_DAYS).catch(err => ({ error: err instanceof Error ? err.message : "Couldn't work out prep times" })) } : {}),
       };

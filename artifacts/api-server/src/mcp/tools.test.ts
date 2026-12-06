@@ -126,8 +126,10 @@ describe("the tools: read-only, compact, totals only", () => {
   it("get_production_summary: planned vs capacity, hours; week grouping; at most 92 days", async () => {
     m.execute
       .mockResolvedValueOnce(rows([{ d: "2026-11-30", calzone: "100", mac: "40", other: "0" }, { d: "2026-12-01", calzone: "110", mac: "30", other: "5" }]))
-      .mockResolvedValueOnce(rows([{ d: "2026-11-30", packs_by_line: { calzone: 500, mac: 40 }, packs_despatched: 520, paid_hours: "80", headcount: 10, efficiency_pct: "98", status: "ok" }]));
-    const out = await tool("get_production_summary").run({ from: "2026-11-30", to: "2026-12-01", group_by: "week" }) as unknown as { periods: Array<Record<string, unknown>> };
+      .mockResolvedValueOnce(rows([{ d: "2026-11-30", packs_by_line: { calzone: 500, mac: 40 }, packs_despatched: 520, paid_hours: "80", headcount: 10, efficiency_pct: "98", status: "ok" }]))
+      .mockResolvedValueOnce(rows([{ recipe: "Margherita", category: "Calzones", batches: "60", days: "2" }]));
+    const out = await tool("get_production_summary").run({ from: "2026-11-30", to: "2026-12-01", group_by: "week" }) as unknown as { periods: Array<Record<string, unknown>>; by_recipe: unknown[] };
+    expect(out.by_recipe).toEqual([{ recipe: "Margherita", category: "Calzones", batches_planned: 60, days_made: 2 }]);
     // Mon 30 Nov and Tue 1 Dec are one week.
     expect(out.periods).toEqual([expect.objectContaining({
       week_starting: "2026-11-30", production_days: 2, calzone_batches_planned: 210, capacity_batches: 220, utilisation_pct: 95.45,
