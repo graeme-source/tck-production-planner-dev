@@ -28,6 +28,7 @@ const { gbp, pct1 } = words;
 export class ToolInputError extends Error {}
 
 const PNL_ACCOUNT_MONTHS = 6;
+const PREP_TIMES_ALL_DAYS = 1095;
 
 function months(from: string, to: string, max: number): string[] {
   const m = monthsBetween(from, to, max);
@@ -238,7 +239,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: "get_production_summary",
     title: "Production, capacity and staffing",
-    description: "Production by day or week for up to 92 days: calzone batches and mac & cheese packs planned, packs made and despatched, the daily batch capacity (DPT total), utilisation, paid production hours, headcount and the team efficiency score.",
+    description: "Production by day or week for up to 92 days: calzone batches and mac & cheese packs planned, packs made and despatched, the daily batch capacity (DPT total), utilisation, paid production hours, headcount and the team efficiency score. Asked for a single day, it also gives prep time and prep labour per recipe from every prep timing recorded (the same as get_prep_times).",
     input: {
       from: DATE.describe("First day, YYYY-MM-DD"),
       to: DATE.describe("Last day, YYYY-MM-DD (at most 92 days)"),
@@ -309,6 +310,8 @@ export const TOOLS: ToolDef[] = [
         summary: `${from} to ${to}: ${batches.toLocaleString("en-GB")} calzone batches planned over ${days} production days (capacity ${cap}/day), ${Math.round(hours).toLocaleString("en-GB")} paid production hours.`,
         daily_capacity_batches: cap,
         periods,
+        // One day asked for: the prep times too, from everything recorded.
+        ...(from === to ? { prep_times: await prepTimes(PREP_TIMES_ALL_DAYS).catch(err => ({ error: err instanceof Error ? err.message : "Couldn't work out prep times" })) } : {}),
       };
     },
   },
@@ -410,22 +413,28 @@ export const TOOLS: ToolDef[] = [
     description: "Read only. Prep minutes and prep labour cost per batch of each live recipe, worked out from the timings recorded on the prep stations (how long each prep item takes per kg or per count, times how much of it a batch uses). Lists each recipe's prep items with their minutes and whether they have been timed yet, plus each prep item's measured rate and how many timed sessions are behind it. Counts only, no names of people.",
     input: { days: z.number().int().min(7).max(1095).optional().describe("How many days back to read timings (default 90; use a large number for everything recorded)") },
     async run(a) {
-      // Loaded on demand: it pulls in the recipe costing.
-      const { buildPrepTimesReport } = await import("../services/prep-times-report");
-      const r = await buildPrepTimesReport(typeof a["days"] === "number" ? a["days"] : undefined);
-      const shaped = prepTimeRows(r.recipes, r.items);
-      const menu = shaped.recipes.filter(x => x.on_menu);
-      const span = menu.length ? `${menu[menu.length - 1]!.prep_minutes_per_batch} to ${menu[0]!.prep_minutes_per_batch} minutes a batch across ${menu.length} recipes on the menu` : "no recipe on the menu has prep items";
-      return {
-        summary: `Prep timings from ${r.data.firstDay ?? "n/a"} to ${r.data.lastDay ?? "n/a"} (${r.data.days} production days, ${r.data.sessionsCounted} timed sessions): ${span}.`,
-        window_days: r.windowDays,
-        timings: { first_day: r.data.firstDay, last_day: r.data.lastDay, production_days: r.data.days, timed_sessions: r.data.sessionsCounted, sessions_ignored: r.data.sessionsIgnored, people_timed: r.data.people, still_collecting: r.data.collecting },
-        labour: { rate_per_hour: r.labour.ratePerHour, prep_crew: r.labour.prepCrew, settings_still_default: r.labour.defaulted },
-        ...shaped,
-      };
+      return prepTimes(typeof a["days"] === "number" ? a["days"] : undefined);
     },
   },
 ];
+
+/** Prep minutes and labour per recipe (get_prep_times; also a one-day
+ *  get_production_summary, for connections that haven't picked the new tool up). */
+async function prepTimes(days?: number) {
+  // Loaded on demand: it pulls in the recipe costing.
+  const { buildPrepTimesReport } = await import("../services/prep-times-report");
+  const r = await buildPrepTimesReport(days);
+  const shaped = prepTimeRows(r.recipes, r.items);
+  const menu = shaped.recipes.filter(x => x.on_menu);
+  const span = menu.length ? `${menu[menu.length - 1]!.prep_minutes_per_batch} to ${menu[0]!.prep_minutes_per_batch} minutes a batch across ${menu.length} recipes on the menu` : "no recipe on the menu has prep items";
+  return {
+    summary: `Prep timings from ${r.data.firstDay ?? "n/a"} to ${r.data.lastDay ?? "n/a"} (${r.data.days} production days, ${r.data.sessionsCounted} timed sessions): ${span}.`,
+    window_days: r.windowDays,
+    timings: { first_day: r.data.firstDay, last_day: r.data.lastDay, production_days: r.data.days, timed_sessions: r.data.sessionsCounted, sessions_ignored: r.data.sessionsIgnored, people_timed: r.data.people, still_collecting: r.data.collecting },
+    labour: { rate_per_hour: r.labour.ratePerHour, prep_crew: r.labour.prepCrew, settings_still_default: r.labour.defaulted },
+    ...shaped,
+  };
+}
 
 /** Cash forecast days → weekly totals (Monday-starting). */
 function weekly(days: Array<{ date: string; ins: Array<{ amount: number }>; outs: Array<{ amount: number }>; closing: number }>) {
