@@ -394,12 +394,15 @@ router.get("/calculate", async (req, res) => {
     }));
   timer.mark("ledger");
   const prepCheckedAt: Record<number, string | undefined> = { ...stockCheckTimestamps };
+  const ledgerTimingIds = new Set<number>();
   for (const iid of ingredientIds) {
     const lineStock = lineStockFor(iid, ingredientLookup[iid]?.stockCheckEnabled ?? false);
-    if (lineStock.outstandingPrepFromNow) prepCheckedAt[iid] = ledgerNow.toISOString();
-    else if (lineStock.basis === "last-check") prepCheckedAt[iid] = lineStock.expectedStock?.basedOnCountAt;
+    if (lineStock.outstandingPrepFromNow) {
+      prepCheckedAt[iid] = ledgerNow.toISOString();
+      ledgerTimingIds.add(iid);
+    } else if (lineStock.basis === "last-check") prepCheckedAt[iid] = lineStock.expectedStock?.basedOnCountAt;
   }
-  const outstandingPrep = await computeOutstandingPrepRaw(prepCheckedAt);
+  const outstandingPrep = await computeOutstandingPrepRaw(prepCheckedAt, ledgerTimingIds);
   const selectedPlanShare = outstandingPrep.byPlan[planId] ?? {};
   const prepOutstandingByIngredient: Record<number, number> = {};
   for (const [iidStr, qty] of Object.entries(outstandingPrep.byIngredient)) {

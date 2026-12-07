@@ -189,42 +189,6 @@ export function outstandingLineQty(args: {
   return total;
 }
 
-/** Still to prep for every TRAY-COUNTED raw meat of one plan item (fix,
- *  7 Dec 2026). The Raw Meat station shows each meat's whole raw quantity
- *  for the run — its direct recipe line AND every sub-recipe it sits in
- *  (Red Wine Braised Beef, Slow-cooked Philly Beef …) — split into trays,
- *  and the team ticks those trays. Still-to-prep used to read only direct
- *  recipe lines, so a meat reached through a sub-recipe never came off the
- *  count: on Fri 4 Dec 5.8 kg of diced beef still to prep for Monday read
- *  as available, and Tuesday's order came out 5 kg short.
- *
- *  Meats with no tray capacity (trays null) aren't here: the station has
- *  nothing to tick for them, so the caller keeps the old tin rule for a
- *  direct line and leaves a sub-recipe-only meat out. Pure. */
-export function trayMeatOutstanding(args: {
-  meats: ReadonlyMap<number, { rawQty: number; trays: number | null }>;
-  /** Earliest tick per tray number (ms) for this meat on this plan item. */
-  tickedAtMs: (ingredientId: number) => ReadonlyMap<number, number>;
-  /** When this meat's stock figure was counted (ms); null = every tray counts. */
-  checkedAtMs: (ingredientId: number) => number | null;
-  /** Limit to these tray numbers (deferred trays on a backlog plan). */
-  only?: (ingredientId: number) => ReadonlySet<number> | undefined;
-}): Map<number, number> {
-  const out = new Map<number, number>();
-  for (const [ingredientId, meat] of args.meats) {
-    if (meat.trays == null) continue;
-    const qty = outstandingLineQty({
-      unitCount: meat.trays,
-      rawQty: meat.rawQty,
-      tickedAtMs: args.tickedAtMs(ingredientId),
-      checkedAtMs: args.checkedAtMs(ingredientId),
-      only: args.only?.(ingredientId),
-    });
-    if (qty > 0) out.set(ingredientId, qty);
-  }
-  return out;
-}
-
 /** Raw quantity (ingredient's own unit) a line needs for a whole plan item:
  *  per-portion × portions × batches, plus the day's Mix +g, cooked → raw
  *  through the processing ratio. Identical to outstanding-prep's maths. */

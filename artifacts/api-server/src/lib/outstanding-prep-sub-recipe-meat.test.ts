@@ -15,11 +15,14 @@
  *    count was 1.7 kg (= 7.5 − 5.8).
  */
 import { describe, expect, it } from "vitest";
-import { trayMeatOutstanding, rawMeatTrayCount } from "./stock-usage-rules";
+import { rawMeatTrayCount } from "./stock-usage-rules";
 import { chooseOrderStock } from "./stock-ledger";
 import { orderShortfallQty } from "./order-line-stock";
+import { componentOutstanding, itemUseComponents, type ItemUseInput, type StockFigureTime } from "./committed-use-rules";
 
 const BEEF = 154;
+const MUSHROOMS = 122;
+const ONIONS = 50;
 const beefPerBatch = 0.13 * 10 * (0.97 / 1.5278); // raw kg per batch of recipe 42
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -27,52 +30,101 @@ const countAt = Date.parse("2026-12-03T11:46:00Z");
 const deliveredAt = Date.parse("2026-12-04T07:13:00Z");
 const orderedAt = Date.parse("2026-12-04T14:33:00Z");
 const trayTickedAt = Date.parse("2026-12-06T11:35:00Z");
+const thursdayCount: StockFigureTime = { atMs: countAt, day: "2026-12-03", ledger: false };
+
+/** Plan 242's recipe 42 item as the Orders page sees it on Fri 4 Dec. */
+function plan242Item(over: Partial<ItemUseInput> = {}): ItemUseInput {
+  const braiseKg = 0.13 * 10 * 7;
+  const raw = round2(beefPerBatch * 7);
+  return {
+    scope: { prepWhen: "today", inWindow: false, prepDay: "2026-12-04" },
+    batches: 7,
+    direct: [],
+    subs: [{
+      subRecipeId: 76,
+      channel: "build",
+      madeOnProductionDay: false,
+      madeAtMs: null,
+      components: [
+        { ingredientId: BEEF, rawQty: braiseKg * 0.97 / 1.5278 },
+        { ingredientId: MUSHROOMS, rawQty: braiseKg * 0.65 / 1.5278 },
+      ],
+    }],
+    trayMeats: new Map([[BEEF, { rawQty: raw, trays: rawMeatTrayCount({ meatKg: raw, marinadeKg: 0, capacityKg: 22 }) }]]),
+    ticks: () => new Map(),
+    deferred: () => new Set(),
+    mixingDone: [],
+    buildDone: [],
+    ...over,
+  };
+}
+const outstandingFor = (iid: number, input: ItemUseInput, at: StockFigureTime = thursdayCount) =>
+  round2(itemUseComponents(input).filter(c => c.ingredientId === iid).reduce((s, c) => s + componentOutstanding(c, at), 0));
 
 describe("still to prep includes raw meat inside sub-recipes (4 Dec beef)", () => {
-  // Plan 242's beef run, as the Raw Meat station shows it (loadRawMeatRuns).
-  const plan242Raw = round2(beefPerBatch * 7);
-  const plan242Trays = rawMeatTrayCount({ meatKg: plan242Raw, marinadeKg: 0, capacityKg: 22 });
-
   it("the station shows one 5.8 kg tray of beef for Monday's 7 batches", () => {
-    expect(plan242Raw).toBeCloseTo(5.78, 2);
-    expect(plan242Trays).toBe(1);
+    expect(round2(beefPerBatch * 7)).toBeCloseTo(5.78, 2);
+    expect(plan242Item().trayMeats.get(BEEF)?.trays).toBe(1);
   });
 
   it("an unticked tray (ticked only on Sunday) still comes off Friday's stock", () => {
-    const out = trayMeatOutstanding({
-      meats: new Map([[BEEF, { rawQty: plan242Raw, trays: plan242Trays }]]),
-      tickedAtMs: () => new Map([[1, trayTickedAt]]),
-      checkedAtMs: () => countAt,
-    });
-    expect(out.get(BEEF)).toBeCloseTo(5.78, 2);
+    expect(outstandingFor(BEEF, plan242Item())).toBeCloseTo(5.78, 2);
+    // Ordering on Friday, the Sunday tick hadn't happened yet.
+    expect(outstandingFor(BEEF, plan242Item({ ticks: () => new Map([[1, trayTickedAt]]) }))).toBeCloseTo(5.78, 2);
   });
 
   it("a tray ticked before the count is already inside the count", () => {
-    const out = trayMeatOutstanding({
-      meats: new Map([[BEEF, { rawQty: plan242Raw, trays: plan242Trays }]]),
-      tickedAtMs: () => new Map([[1, countAt - 60_000]]),
-      checkedAtMs: () => countAt,
-    });
-    expect(out.has(BEEF)).toBe(false);
+    expect(outstandingFor(BEEF, plan242Item({ ticks: () => new Map([[1, countAt - 60_000]]) }))).toBe(0);
   });
 
-  it("a meat with no tray capacity is left to the old tin rule", () => {
-    const out = trayMeatOutstanding({
-      meats: new Map([[BEEF, { rawQty: plan242Raw, trays: null }]]),
-      tickedAtMs: () => new Map(),
-      checkedAtMs: () => null,
-    });
-    expect(out.size).toBe(0);
+  it("the braise's other ingredients go with the beef tray", () => {
+    expect(outstandingFor(MUSHROOMS, plan242Item())).toBeCloseTo(3.87, 2);
+    expect(outstandingFor(MUSHROOMS, plan242Item({ ticks: iid => new Map(iid === BEEF ? [[1, countAt - 60_000]] : []) }))).toBe(0);
   });
 
-  it("a backlog plan only counts its deferred trays", () => {
-    const out = trayMeatOutstanding({
-      meats: new Map([[BEEF, { rawQty: 8, trays: 2 }]]),
-      tickedAtMs: () => new Map(),
-      checkedAtMs: () => countAt,
-      only: () => new Set([2]),
+  it("Fri 4 Dec, ordering for plan 243: plan 242's braise mushrooms and onions come off too", () => {
+    // 7 batches × 1.3 kg of braise = 9.1 kg; 0.65 and 0.30 kg per 1.5278 kg.
+    const braiseKg = 0.13 * 10 * 7;
+    const input = plan242Item({
+      subs: [{
+        subRecipeId: 76,
+        channel: "build",
+        madeOnProductionDay: false,
+        madeAtMs: null,
+        components: [
+          { ingredientId: BEEF, rawQty: braiseKg * 0.97 / 1.5278 },
+          { ingredientId: MUSHROOMS, rawQty: braiseKg * 0.65 / 1.5278 },
+          { ingredientId: ONIONS, rawQty: braiseKg * 0.30 / 1.5278 },
+        ],
+      }],
     });
-    expect(out.get(BEEF)).toBe(4);
+    // Last checked Thu 3 Dec; the beef tray wasn't ticked until Sunday.
+    expect(outstandingFor(MUSHROOMS, input)).toBeCloseTo(3.87, 2);
+    expect(outstandingFor(ONIONS, input)).toBeCloseTo(1.79, 2);
+    // Counted again after the tray was ticked: already off the shelf.
+    const afterTick = plan242Item({ ...input, ticks: iid => new Map(iid === BEEF ? [[1, trayTickedAt]] : []) });
+    const sundayCount: StockFigureTime = { atMs: trayTickedAt + 60_000, day: "2026-12-06", ledger: false };
+    expect(outstandingFor(MUSHROOMS, afterTick, sundayCount)).toBe(0);
+    expect(outstandingFor(ONIONS, afterTick, sundayCount)).toBe(0);
+  });
+
+  it("a made-ahead sub-recipe with no raw-meat trays is still to use until a count on its prep day", () => {
+    const input = plan242Item({
+      trayMeats: new Map(),
+      subs: [{ subRecipeId: 9, channel: "build", madeOnProductionDay: false, madeAtMs: null, components: [{ ingredientId: ONIONS, rawQty: 2 }] }],
+    });
+    expect(outstandingFor(ONIONS, input)).toBe(2);
+    expect(outstandingFor(ONIONS, input, { atMs: orderedAt, day: "2026-12-04", ledger: false })).toBe(0);
+  });
+
+  it("a past prep day only counts its deferred trays", () => {
+    const input = plan242Item({
+      scope: { prepWhen: "past", inWindow: false, prepDay: "2026-12-03" },
+      trayMeats: new Map([[BEEF, { rawQty: 8, trays: 2 }]]),
+      subs: [],
+      deferred: () => new Set([2]),
+    });
+    expect(outstandingFor(BEEF, input)).toBe(4);
   });
 
   it("Friday's order for Tuesday: ~1.7 kg available and 6 packs (15 kg) suggested", () => {
@@ -100,11 +152,7 @@ describe("still to prep includes raw meat inside sub-recipes (4 Dec beef)", () =
     expect(orderedAt).toBeLessThan(trayTickedAt);
 
     // Plan 242's share (not the selected plan's) of still-to-prep.
-    const prepOutstandingQty = trayMeatOutstanding({
-      meats: new Map([[BEEF, { rawQty: plan242Raw, trays: plan242Trays }]]),
-      tickedAtMs: () => new Map(),
-      checkedAtMs: () => countAt,
-    }).get(BEEF) ?? 0;
+    const prepOutstandingQty = outstandingFor(BEEF, plan242Item());
     expect(round2(stock.stockOnHand - prepOutstandingQty)).toBeCloseTo(1.72, 2);
 
     const totalRequired = round2(beefPerBatch * 15); // plan 243
