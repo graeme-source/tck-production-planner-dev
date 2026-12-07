@@ -25,7 +25,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { ShopifyOrderNumber } from "@/components/shopify-order-link";
 import { fetchTrackerSettings, gbp, gbp0, pct, placedLabel, saveTrackerSetting, type OrderRow, type Prediction, type TrackerSettings } from "./profit-tracker-api";
 import { orderAverages } from "@/lib/order-averages";
-import { ORDER_KIND_PILL, orderKindRank, orderKinds } from "@/lib/order-kind";
+import { ORDER_KIND_PILL, orderKind, orderKindRank } from "@/lib/order-kind";
 import { canGiveCost } from "@/lib/give-cost";
 import { GiveCostPanel, type CostableProduct } from "./give-cost-panel";
 
@@ -190,11 +190,10 @@ export function OrderAnalysis({ data }: { data: Prediction }) {
                     )}
                   </td>
                   <td className="px-3 py-2 whitespace-nowrap">
-                    <span className="inline-flex gap-1">
-                      {orderKinds(o.tags).map(k => (
-                        <span key={k} title={ORDER_KIND_PILL[k].title} className={cn("rounded-full px-2 py-0.5 text-xs font-semibold leading-4 text-white", ORDER_KIND_PILL[k].className)}>{ORDER_KIND_PILL[k].text}</span>
-                      ))}
-                    </span>
+                    {(() => {
+                      const k = orderKind(o.tags);
+                      return k ? <span title={ORDER_KIND_PILL[k].title} className={cn("inline-block rounded-full px-2 py-0.5 text-xs font-semibold leading-4 text-white", ORDER_KIND_PILL[k].className)}>{ORDER_KIND_PILL[k].text}</span> : null;
+                    })()}
                   </td>
                   <td className="px-3 py-1 whitespace-nowrap">
                     <button
