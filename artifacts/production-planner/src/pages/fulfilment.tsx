@@ -33,6 +33,7 @@ import {
 import { clampBoxes, localDeliveryBoxLabels, localDeliveryLabelHtml, MAX_LOCAL_BOXES } from "@/lib/local-delivery-label";
 import { shouldReclaimScanFocus } from "@/lib/scan-focus";
 import { ApcBatchBookingDialog } from "@/components/apc-batch-booking";
+import { bookingRunLabel, useBookingRun } from "@/hooks/use-booking-run";
 import { BookingIssuesButton } from "@/components/apc-booking-issues/issues-button";
 import { enqueueComplete, resumeQueue, setQueueHandlers, type CompleteResult as QueuedCompleteResult } from "@/lib/fulfil-queue";
 import { useFulfilQueue } from "@/components/fulfil-attempts/use-fulfil-queue";
@@ -2099,6 +2100,11 @@ export default function Fulfilment() {
   };
 
   const [showBatchBooking, setShowBatchBooking] = useState(false);
+  // A booking run going anywhere. With our own dialog open it is either ours
+  // or the dialog is already showing it, so the page button only cares when
+  // the dialog is shut.
+  const bookingRun = useBookingRun();
+  const othersBookingRun = showBatchBooking ? null : bookingRun;
   // Today's saved booking-issues report (Graeme, 2026-10-09) — reopened
   // from stored data, never by booking again.
   const [showBookingIssues, setShowBookingIssues] = useState(false);
@@ -2276,9 +2282,22 @@ export default function Fulfilment() {
     }
   }
 
+  // Someone else's booking run has just finished: read the orders again, so
+  // this screen shows their labels instead of offering to book them.
+  const sawOthersRun = useRef(false);
+  useEffect(() => {
+    if (othersBookingRun) { sawOthersRun.current = true; return; }
+    if (!sawOthersRun.current) return;
+    sawOthersRun.current = false;
+    void refetch(); void refetchBooked(); void refetchProgress();
+    // The refetch functions are stable enough; only the run ending fires this.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [othersBookingRun]);
+
   /** One tap: tag every order waiting for approval, then open the booking —
    *  orders change through the day, so the tagging always comes first. */
   async function bookWithTagging() {
+    if (othersBookingRun) return;
     if (toTag.length > 0) {
       if (!canTagDispatch) {
         toast({ title: "Tagging needs permission", description: "Ask an admin for “Tag orders for dispatch” (Settings → Team & Access).", variant: "destructive" });
@@ -4671,9 +4690,13 @@ export default function Fulfilment() {
                 className="text-sm font-semibold text-muted-foreground underline underline-offset-2 hover:text-foreground">
                 Carry on without {needLabelCount === 1 ? "it" : "them"}
               </button>
-              <button onClick={() => void bookWithTagging()} disabled={bulkTagging}
+              {/* One booking run at a time (7 Dec 2026): while someone else is
+                  booking, this is off on every screen, without a refresh. */}
+              <button onClick={() => void bookWithTagging()} disabled={bulkTagging || !!othersBookingRun}
                 className="px-5 py-3 rounded-xl text-base font-bold bg-blue-600 text-white hover:bg-blue-700 transition-colors flex items-center gap-2 disabled:opacity-60">
-                {bulkTagging ? <><Loader2 className="w-5 h-5 animate-spin" /> Tagging the orders…</> : <><PackageCheck className="w-5 h-5" /> Book APC labels</>}
+                {othersBookingRun ? <><Loader2 className="w-5 h-5 animate-spin" /> {bookingRunLabel(othersBookingRun)}</>
+                  : bulkTagging ? <><Loader2 className="w-5 h-5 animate-spin" /> Tagging the orders…</>
+                  : <><PackageCheck className="w-5 h-5" /> Book APC labels</>}
               </button>
             </div>
           </div>

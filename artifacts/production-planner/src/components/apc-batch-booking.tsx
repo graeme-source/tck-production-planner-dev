@@ -20,7 +20,8 @@
  *
  * Nothing is booked without the operator seeing stages 1 and 2.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { BOOKING_RUN_KEY, bookingRunLabel, useBookingRun } from "@/hooks/use-booking-run";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import {
   Loader2, AlertTriangle, CheckCircle2, XCircle, PackageCheck,
@@ -304,9 +305,28 @@ export function ApcBatchBookingDialog({ tag, adminBase, onClose, onBooked, onOpe
   // Every ready order is ticked once the preflight arrives (Graeme, 9 Nov
   // 2026); "Needs a look" orders still have to be ticked by hand.
   const [selected, setSelected] = useState<Set<number>>(new Set());
+  // Someone else's booking run (ours shows as the "booking" stage). While it
+  // is going nothing can be booked from here; when it ends the list is read
+  // again, because what was "ready" a minute ago is now booked.
+  const run = useBookingRun();
+  const otherRun = stage === "booking" || stage === "report" ? null : run;
+  const [reload, setReload] = useState(0);
+  const hadOtherRun = useRef(false);
+  useEffect(() => {
+    if (otherRun) { hadOtherRun.current = true; return; }
+    if (hadOtherRun.current) {
+      hadOtherRun.current = false;
+      setStage(s => (s === "confirm" ? "review" : s));
+      setReload(n => n + 1);
+      onBooked();
+    }
+    // onBooked is the page's refetch; only the run ending should fire this.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [otherRun]);
 
   useEffect(() => {
     let cancelled = false;
+    setLoading(true);
     fetch(`${BASE}/api/fulfilment/batch-preflight?tag=${encodeURIComponent(tag)}`, { credentials: "include" })
       .then(async r => {
         const d = await r.json();
@@ -319,7 +339,7 @@ export function ApcBatchBookingDialog({ tag, adminBase, onClose, onBooked, onOpe
       .catch(e => { if (!cancelled) setError(e instanceof Error ? e.message : "Preflight failed"); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [tag]);
+  }, [tag, reload]);
 
   const selectable: PreflightOrder[] = preflight ? [...preflight.ready, ...preflight.needsReview] : [];
   const toBook = selectable.filter(o => selected.has(o.orderId));
@@ -351,7 +371,7 @@ export function ApcBatchBookingDialog({ tag, adminBase, onClose, onBooked, onOpe
   const readyLargeCount = preflight ? preflight.ready.filter(o => o.boxCategory === "large box" || o.boxCategory === "wholesale").length : 0;
 
   async function book() {
-    if (toBook.length === 0) return;
+    if (toBook.length === 0 || otherRun) return;
     setStage("booking");
     try {
       const res = await fetch(`${BASE}/api/fulfilment/batch-book`, {
@@ -362,6 +382,7 @@ export function ApcBatchBookingDialog({ tag, adminBase, onClose, onBooked, onOpe
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Booking failed");
+      setError(null);
       setReport(data as BookResponse);
       setStage("report");
       onBooked();
@@ -369,6 +390,10 @@ export function ApcBatchBookingDialog({ tag, adminBase, onClose, onBooked, onOpe
     } catch (e) {
       setError(e instanceof Error ? e.message : "Booking failed");
       setStage("review");
+      // Refused because someone else is booking, or it fell over part-way:
+      // either way the list on screen is out of date.
+      setReload(n => n + 1);
+      void qc.invalidateQueries({ queryKey: BOOKING_RUN_KEY });
     }
   }
 
@@ -412,6 +437,13 @@ export function ApcBatchBookingDialog({ tag, adminBase, onClose, onBooked, onOpe
         {error && (
           <div className="flex items-start gap-2 text-sm text-destructive bg-destructive/10 rounded-xl px-3 py-2.5">
             <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" /> <span>{error}</span>
+          </div>
+        )}
+
+        {otherRun && (
+          <div className="flex items-start gap-2 text-sm font-semibold text-amber-900 dark:text-amber-100 bg-amber-100 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 rounded-xl px-3 py-2.5">
+            <Loader2 className="w-4 h-4 flex-shrink-0 mt-0.5 animate-spin" />
+            <span>{bookingRunLabel(otherRun)}. Nothing can be booked from here until that finishes; this list will update by itself.</span>
           </div>
         )}
 
@@ -498,7 +530,7 @@ export function ApcBatchBookingDialog({ tag, adminBase, onClose, onBooked, onOpe
               <button onClick={onClose} className="px-4 py-2 border border-border rounded-xl text-sm font-medium hover:bg-secondary/50">Cancel</button>
               <button
                 onClick={() => setStage("confirm")}
-                disabled={toBook.length === 0 || !preflight.codesConfigured}
+                disabled={toBook.length === 0 || !preflight.codesConfigured || !!otherRun}
                 className="px-4 py-2 bg-primary text-primary-foreground rounded-xl text-sm font-semibold hover:bg-primary/90 disabled:opacity-40"
               >
                 {bookButtonLabel(toBook.map(o => o.orderId), preflight.ready.map(o => o.orderId))}
@@ -530,7 +562,7 @@ export function ApcBatchBookingDialog({ tag, adminBase, onClose, onBooked, onOpe
             <div className="flex items-center gap-3">
               <button onClick={() => setStage("review")} className="px-4 py-2 border border-border rounded-xl text-sm font-medium hover:bg-secondary/50">Back</button>
               <div className="flex-1" />
-              <button onClick={book} className="px-5 py-2.5 bg-red-600 text-white rounded-xl text-sm font-bold hover:bg-red-700">
+              <button onClick={book} disabled={!!otherRun} className="px-5 py-2.5 bg-red-600 text-white rounded-xl text-sm font-bold hover:bg-red-700 disabled:opacity-40">
                 Yes — book {toBook.length} now
               </button>
             </div>

@@ -16,6 +16,8 @@ import { rescheduleEmailFor, CUSTOMER_EMAIL_BCC } from "../lib/apc-issue-emails"
 import { validate } from "../middleware/validate";
 import { requireFeature, userCan } from "../lib/feature-access";
 import { batchBookNeedsFixPermission, FIX_PERMISSION_MESSAGE } from "../lib/apc-batch-book-access";
+import { bookingBusyMessage } from "../lib/apc-booking-run";
+import { acquireBookingRun, currentBookingRun } from "../services/apc-booking-run";
 import { sendEmail } from "../lib/email";
 import { createShipment, addParcel, cancelShipment, fetchLabel, isConfigured as isApcConfigured, trainingCredentialsConfigured, APC_TRAINING_BASE, checkPostcodeService, lookupOrderByReference, lookupOrdersByReference, lookupOrderByWaybill, parseApcBarcode, waybillCore, apcTrackingUrl, type ApcOrderLookup } from "../services/apc";
 import { decrementFridgeForShopifyOrder } from "../lib/inventory-sync";
@@ -2332,6 +2334,22 @@ router.post("/batch-book", requireFulfilmentAccess, async (req: Request, res: Re
   const dispatchDate = parsed.data.dispatchDate ? new Date(parsed.data.dispatchDate) : new Date(tag);
   const bookedBy = await resolveUserName(req);
 
+  // One booking run at a time (7 Dec 2026: two computers booked the same
+  // orders at once and 89 got two consignments). A second run is refused
+  // here, whatever the other screen had loaded; see lib/apc-booking-run.ts.
+  let lock: Awaited<ReturnType<typeof acquireBookingRun>>;
+  try {
+    lock = await acquireBookingRun({ tag, byUserId: req.session.userId ?? null, byName: bookedBy, total: orderIds.length });
+  } catch (lockErr) {
+    console.error("[Fulfilment] batch-book could not take the booking lock:", lockErr instanceof Error ? lockErr.message : lockErr);
+    res.status(503).json({ error: "Couldn't start booking just now — nothing was booked. Try again in a moment." });
+    return;
+  }
+  if (!lock.ok) {
+    res.status(409).json({ error: bookingBusyMessage(lock.running), running: lock.running });
+    return;
+  }
+
   try {
     const [smallWeekday, largeWeekday, smallFriday, largeFriday, weightThreshStr, testModeSetting] = await Promise.all([
       getAppSetting("apc_service_code_small_weekday"),
@@ -2383,6 +2401,7 @@ router.post("/batch-book", requireFulfilmentAccess, async (req: Request, res: Re
     let postcodeContext: ReturnType<typeof loadPostcodeContext> | undefined;
 
     for (const order of orders) {
+      lock.progress(results.length);
       const tagsLower = order.tags.split(",").map(t => t.trim().toLowerCase());
       // Tagging comes FIRST. A courier label commits us to shipping the
       // order, so it must never run ahead of the approval that says the
@@ -2645,7 +2664,16 @@ router.post("/batch-book", requireFulfilmentAccess, async (req: Request, res: Re
     const msg = err instanceof Error ? err.message : String(err);
     console.error("[Fulfilment] batch-book error:", msg);
     res.status(502).json({ error: msg });
+  } finally {
+    await lock.release();
   }
+});
+
+// GET /batch-book/status — is a booking run going right now, whose, and how
+// far has it got? Every packing screen asks every few seconds, so the Book
+// button is switched off everywhere the moment someone starts.
+router.get("/batch-book/status", requireFulfilmentAccess, (_req: Request, res: Response) => {
+  res.json({ running: currentBookingRun() });
 });
 
 // GET /booked-not-dispatched?tag= — end of day: consignments raised for this
