@@ -9,7 +9,7 @@
  */
 import { Router, type IRouter, type Request, type Response } from "express";
 import * as z from "zod";
-import { requireFounder } from "../middleware/founder-access";
+import { requireFinanceAccess } from "../middleware/finance-access";
 import { validateQuery } from "../middleware/validate";
 import { londonDateString } from "../lib/london-time";
 import { loadPnlByMonth } from "../lib/finance/qbo-pnl-by-month-load";
@@ -17,7 +17,8 @@ import { defaultPnlMonths, monthsBetween } from "../lib/finance/qbo-pnl-by-month
 import { loadUnpostedSpend } from "../lib/finance/unposted-spend";
 
 const router: IRouter = Router();
-router.use(requireFounder);
+// The founder and the accountants: the P&L is a Finance tab too (7 Dec 2026).
+router.use(requireFinanceAccess);
 
 const MONTH = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
 const byMonthQuery = z.object({

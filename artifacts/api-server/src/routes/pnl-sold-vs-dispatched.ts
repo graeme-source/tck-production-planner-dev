@@ -15,7 +15,7 @@ import { Router, type IRouter, type Request, type Response } from "express";
 import { sql } from "drizzle-orm";
 import * as z from "zod";
 import { db } from "@workspace/db";
-import { requireFounder } from "../middleware/founder-access";
+import { requireFinanceAccess } from "../middleware/finance-access";
 import { validateQuery } from "../middleware/validate";
 import { londonDateString, addDaysToDateString } from "../lib/london-time";
 import { getCachedOrderSummaries } from "../lib/orders-cache";
@@ -25,7 +25,8 @@ import {
 } from "../lib/pnl-sold-vs-dispatched";
 
 const router: IRouter = Router();
-router.use(requireFounder);
+// The founder and the accountants: the P&L is a Finance tab too (7 Dec 2026).
+router.use(requireFinanceAccess);
 
 /** First APC scan was 06:45 on 30 Jul 2026 — no cross-check before that. */
 const APC_FROM = "2026-07-30";

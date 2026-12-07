@@ -269,6 +269,7 @@ function Router() {
               <Route path="/station-changes" component={StationChangesPage} />
               <Route path="/finance/cash-flow" component={FinancePage} />
               <Route path="/finance/payroll" component={FinancePage} />
+              <Route path="/finance/pnl" component={FinancePage} />
               <Route path="/finance/deliveries" component={FinancePage} />
               <Route path="/finance/inbox" component={FinancePage} />
               <Route path="/finance/invoices" component={FinancePage} />

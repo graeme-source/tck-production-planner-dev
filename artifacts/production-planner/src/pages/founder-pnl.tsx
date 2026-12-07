@@ -15,6 +15,30 @@ import { SoldVsDispatchedCard } from "@/components/finance/sold-vs-dispatched-ca
 import { ProfitTrackerCard } from "@/components/founder/profit-tracker-card";
 import { PredictedVsActual, TrackerSetup } from "@/components/founder/tracker-calibration";
 
+/**
+ * The P&L itself, without a page round it — the same on The Business and as
+ * Finance → P&L (Graeme, 7 Dec 2026: "exactly the same page accessible from
+ * the finance page ... so my accounting team can look at it as well"). The
+ * accountants read it; only the founder changes the tracker's prices and
+ * grouping (the server refuses anyone else).
+ */
+export function PnlPanels({ canEdit }: { canEdit: boolean }) {
+  return (
+    <>
+      <PnlByMonthCard />
+      <SoldVsDispatchedCard />
+      <ProfitTrackerCard />
+      <PredictedVsActual />
+      {canEdit ? <TrackerSetup /> : (
+        <fieldset disabled className="min-w-0 space-y-2">
+          <p className="text-sm font-semibold text-muted-foreground">Only Graeme can change the tracker's prices and grouping below.</p>
+          <TrackerSetup />
+        </fieldset>
+      )}
+    </>
+  );
+}
+
 export default function FounderPnL() {
   // Founder only — not grantable. A Business grantee who types the URL
   // lands on a tab they can open instead of a page of 403s.
@@ -25,11 +49,7 @@ export default function FounderPnL() {
     <div className="space-y-6">
       <FounderNav />
       <PageHeader title="P&L" description="QuickBooks month by month, and what our costings say we're making now" />
-      <PnlByMonthCard />
-      <SoldVsDispatchedCard />
-      <ProfitTrackerCard />
-      <PredictedVsActual />
-      <TrackerSetup />
+      <PnlPanels canEdit />
     </div>
   );
 }

@@ -5,6 +5,7 @@ import { Link, Redirect, useLocation } from "wouter";
 import { isFounderEmail } from "@workspace/feature-registry";
 import { CashFlowPanel } from "@/pages/finance-cash-flow";
 import { PayrollPanel } from "@/pages/finance-payroll";
+import { PnlPanels } from "@/pages/founder-pnl";
 import { DeliveriesPanel } from "@/pages/finance-deliveries";
 import { CategorySelect, categoryName, useFinanceCategories } from "@/components/finance/category-select";
 import { CategoriesEditor } from "@/components/finance/categories-editor";
@@ -45,6 +46,7 @@ import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMe
 import {
   ArrowUpDown,
   Banknote,
+  BarChart3,
   Filter as FilterIcon,
   Download,
   ExternalLink,
@@ -260,6 +262,8 @@ const FINANCE_TABS = [
   { href: "/finance/deliveries", label: "Deliveries", key: "deliveries", icon: Truck },
   { href: "/finance/cash-flow", label: "Cash flow", key: "cash-flow", icon: LineChart },
   { href: "/finance/payroll", label: "Payroll", key: "payroll", icon: Banknote },
+  // The same P&L as The Business → P&L, for the accounts team (7 Dec 2026).
+  { href: "/finance/pnl", label: "P&L", key: "pnl", icon: BarChart3 },
 ] as const;
 
 /**
@@ -288,7 +292,7 @@ export default function FinancePage() {
   if (!allowed) return <Redirect to="/" />;
   // Finance opens on the Inbox — where the accounts team work (Graeme,
   // 19 Nov 2026). Invoices has its own address now: /finance/invoices.
-  const tab = location.startsWith("/finance/cash-flow") ? "cash-flow" : location.startsWith("/finance/payroll") ? "payroll"
+  const tab = location.startsWith("/finance/pnl") ? "pnl" : location.startsWith("/finance/cash-flow") ? "cash-flow" : location.startsWith("/finance/payroll") ? "payroll"
     : location.startsWith("/finance/invoices") ? "invoices" : location.startsWith("/finance/deliveries") ? "deliveries" : "inbox";
   return (
     <div className="space-y-5">
@@ -298,6 +302,8 @@ export default function FinancePage() {
         ? "Everything to be processed: invoices not yet posted, and card transactions that have their invoice."
         : tab === "deliveries"
         ? "Every delivery taken in at goods-in, and which invoice it was for."
+        : tab === "pnl"
+        ? "QuickBooks month by month, and what our costings say we're making now."
         : tab === "payroll"
         ? "The monthly payroll report from Planday (25th to 24th): hours, pay, sick days, joiners and leavers — download or email it."
         : "Card transactions that still need their invoice, and every invoice we hold."} />
@@ -327,7 +333,7 @@ export default function FinancePage() {
       {(tab === "inbox" || tab === "invoices") && <FinanceSearchBar value={searchAll} onChange={setSearchAll} />}
       {(tab === "inbox" || tab === "invoices") && searchAll.trim()
         ? <FinanceSearchResults query={searchAll} onOpen={() => setSearchAll("")} />
-        : tab === "cash-flow" ? <CashFlowPanel /> : tab === "payroll" ? <PayrollPanel /> : tab === "inbox" ? <InboxTab /> : tab === "deliveries" ? <DeliveriesPanel /> : <InvoicesTab />}
+        : tab === "pnl" ? <div className="space-y-6"><PnlPanels canEdit={founder} /></div> : tab === "cash-flow" ? <CashFlowPanel /> : tab === "payroll" ? <PayrollPanel /> : tab === "inbox" ? <InboxTab /> : tab === "deliveries" ? <DeliveriesPanel /> : <InvoicesTab />}
     </div>
   );
 }

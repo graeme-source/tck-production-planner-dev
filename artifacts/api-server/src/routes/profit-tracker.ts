@@ -24,6 +24,7 @@ import { db } from "@workspace/db";
 import { sql } from "drizzle-orm";
 import { requireFounder } from "../middleware/founder-access";
 import { requireFounderArea } from "../middleware/founder-area-access";
+import { financeAccessOr, requireFinanceAccess } from "../middleware/finance-access";
 import { validate, validateQuery } from "../middleware/validate";
 import { addDaysToDateString, londonDateString } from "../lib/london-time";
 import { accountKey, BUCKETS, BUCKET_LABELS, type Bucket } from "../lib/finance/profit-tracker";
@@ -56,7 +57,7 @@ const predictQuery = z.object({ from: DATE.optional(), to: DATE.optional() });
 
 // Read-only and shown on Numbers, so the Numbers grant opens it (the
 // founder always passes). Everything after this line stays founder only.
-router.get("/predict", requireFounderArea("founder.numbers"), validateQuery(predictQuery), async (_req: Request, res: Response) => {
+router.get("/predict", financeAccessOr(requireFounderArea("founder.numbers")), validateQuery(predictQuery), async (_req: Request, res: Response) => {
   const q = res.locals["query"] as z.infer<typeof predictQuery>;
   const today = londonDateString();
   const to = q.to ?? today;
@@ -74,11 +75,13 @@ router.get("/predict", requireFounderArea("founder.numbers"), validateQuery(pred
 
 // The target order margin etc. colour "Every order" on Numbers — reading
 // them takes the Numbers grant; changing them (PUT) stays founder only.
-router.get("/settings", requireFounderArea("founder.numbers"), async (_req: Request, res: Response) => {
+router.get("/settings", financeAccessOr(requireFounderArea("founder.numbers")), async (_req: Request, res: Response) => {
   res.json(await readTrackerSettings());
 });
 
-router.use(requireFounder);
+// Reading is for the founder and the accountants (the P&L is a Finance tab
+// too — Graeme, 7 Dec 2026); changing anything (PUT) stays founder only.
+router.use(requireFinanceAccess);
 
 router.get("/compare", async (_req: Request, res: Response) => {
   try {
@@ -105,7 +108,7 @@ const groupBody = z.object({
   bucket: z.enum(BUCKETS).nullable(),
 });
 
-router.put("/groups", validate(groupBody), async (req: Request, res: Response) => {
+router.put("/groups", requireFounder, validate(groupBody), async (req: Request, res: Response) => {
   const b = req.body as z.infer<typeof groupBody>;
   const who = await db.execute<{ name: string }>(sql`SELECT name FROM app_users WHERE id = ${req.session.userId ?? 0}`);
   await setAccountBucket(b.name, accountKey(b.name), b.bucket as Bucket | null, who.rows[0]?.name ?? null);
@@ -118,7 +121,7 @@ const settingBody = z.object({
   value: z.number().min(0).max(100000),
 }).refine(b => b.key !== "overhead_average_months" || b.value === 3 || b.value === 6, "Average over 3 or 6 months");
 
-router.put("/settings", validate(settingBody), async (req: Request, res: Response) => {
+router.put("/settings", requireFounder, validate(settingBody), async (req: Request, res: Response) => {
   const b = req.body as { key: TrackerSettingKey; value: number };
   await writeTrackerSetting(b.key, b.value);
   res.json(await readTrackerSettings());
