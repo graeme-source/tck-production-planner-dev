@@ -310,8 +310,8 @@ export function PackingStation({ plan }: { plan: ProductionPlanDetail }) {
       </div>
 
       {/* Close down the packing and wrapping shift (Graeme, 24 Nov 2026):
-          what's left until everything is packed, wrapped and checked, then
-          the button. Same card on the wrapping station. */}
+          a big button once everything is packed and wrapped, nothing before.
+          Same card on the wrapping station. */}
       <ShiftCloseDownCard date={plan.planDate} />
 
       {loading && !progress && (

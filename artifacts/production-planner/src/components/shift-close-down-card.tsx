@@ -1,8 +1,8 @@
 /**
  * "Close down the packing and wrapping shift" (Graeme, 24 Nov 2026) — on the
- * Packing and the Wrapping station. Offered once everything is packed, every
- * recipe is wrapped and the packing and wrapping opening, cleaning and
- * closing checks are all actioned; until then it says what's left. Closing
+ * Packing and the Wrapping station. A big button, shown only once everything
+ * is packed and every recipe is wrapped; until then nothing shows, and the
+ * checklists come after (7 Dec 2026: no "still to do" panel). Closing
  * down stops the paid hours counted in the room run rate at that moment —
  * nothing else changes. The rules are on the server
  * (api lib/shift-close-down.ts); this card only shows them.
@@ -108,38 +108,27 @@ export function ShiftCloseDownCard({ date }: { date: string }) {
     );
   }
 
-  if (!s.canClose) {
-    return (
-      <div className="rounded-2xl border border-border bg-card p-4">
-        <p className="text-base font-semibold text-muted-foreground flex items-center gap-2">
-          <LogOut className="w-5 h-5" /> {LABEL}
-        </p>
-        <p className="text-sm text-muted-foreground mt-1">
-          <span className="font-medium text-foreground">Still to do: </span>
-          {s.outstanding.join(" · ")}
-        </p>
-      </div>
-    );
-  }
+  // Nothing until it can be pressed (Graeme, 7 Dec 2026: "We don't need this
+  // panel ... telling people what to do. We just want to show the close-down
+  // button big and obvious once everything has been done."). The server
+  // still refuses an early close-down and says what's left.
+  if (!s.canClose) return null;
 
   return (
     <div className="rounded-2xl border-2 border-emerald-400 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/30 p-4 space-y-3">
-      <p className="text-base text-emerald-900 dark:text-emerald-100">
-        Everything's packed, wrapped and checked. Close down now and the room score stops counting time from here — stay on for improvements, it won't cost you.
-      </p>
       {confirming === "close" ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <button
             onClick={() => act.mutate("close")}
             disabled={act.isPending}
-            className="min-h-16 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-lg font-semibold flex items-center justify-center gap-2 disabled:opacity-60"
+            className="min-h-24 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-2xl font-bold flex items-center justify-center gap-2 disabled:opacity-60"
           >
             {act.isPending ? <Loader2 className="w-5 h-5 animate-spin" /> : <CheckCircle2 className="w-5 h-5" />}
             Yes, close down
           </button>
           <button
             onClick={() => setConfirming(null)}
-            className="min-h-16 rounded-2xl border border-border bg-background text-lg font-medium"
+            className="min-h-24 rounded-2xl border border-border bg-background text-xl font-medium"
           >
             Not yet
           </button>
@@ -147,9 +136,9 @@ export function ShiftCloseDownCard({ date }: { date: string }) {
       ) : (
         <button
           onClick={() => setConfirming("close")}
-          className="w-full min-h-16 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-lg font-semibold flex items-center justify-center gap-3 active:scale-[0.98] transition"
+          className="w-full min-h-24 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-2xl font-bold flex items-center justify-center gap-3 active:scale-[0.98] transition"
         >
-          <LogOut className="w-6 h-6" /> {LABEL}
+          <LogOut className="w-8 h-8" /> {LABEL}
         </button>
       )}
     </div>

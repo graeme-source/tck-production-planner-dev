@@ -10,16 +10,15 @@
  * shows every order fulfilled (the packing station's "All dispatched!").
  * "Everything wrapped" = every main-kitchen, non-prep-only recipe on the
  * day's plan is marked wrapping complete (the wrapping station's "All
- * wrapped"). "Checks actioned" = findMissingChecklistItems has nothing left
- * for packing or wrapping (ticked, or "can't do" with a reason).
+ * wrapped"). Checklists are not part of it (7 Dec 2026): the team closes
+ * down when production is done, then does its checks.
  */
 import { db, productionPlansTable, productionPlanItemsTable, recipesTable } from "@workspace/db";
 import { and, eq, gte, lte, sql } from "drizzle-orm";
 import { mainKitchenItems } from "@workspace/production-schedule";
 import { dispatchProgressForTag } from "./dispatch-progress";
-import { findMissingChecklistItems } from "../routes/checklists";
 import { addDaysIso } from "../lib/team-efficiency-labour";
-import { CLOSE_DOWN_STATIONS, closeDownOutstanding, recipesStillToWrap } from "../lib/shift-close-down";
+import { closeDownOutstanding, recipesStillToWrap } from "../lib/shift-close-down";
 
 export interface CloseDownRecord {
   /** UTC instant, ISO with Z — for the screen. */
@@ -80,7 +79,7 @@ async function wrappingItems(day: string): Promise<Array<{ wrappingComplete: boo
 
 /** What's still to do before the day's shift can be closed down. */
 export async function closeDownOutstandingFor(day: string): Promise<string[]> {
-  const [ordersToPack, items, ...missing] = await Promise.all([
+  const [ordersToPack, items] = await Promise.all([
     // Orders packed today are tagged with tomorrow's delivery date — the
     // packing station's own rule (plan date + 1).
     dispatchProgressForTag(addDaysIso(day, 1))
@@ -90,13 +89,8 @@ export async function closeDownOutstandingFor(day: string): Promise<string[]> {
         return null;
       }),
     wrappingItems(day),
-    ...CLOSE_DOWN_STATIONS.map(s => findMissingChecklistItems(day, day, s)),
   ]);
-  return closeDownOutstanding({
-    ordersToPack,
-    recipesToWrap: recipesStillToWrap(items),
-    missingChecks: missing.flat().filter(m => m.planDate === day),
-  });
+  return closeDownOutstanding({ ordersToPack, recipesToWrap: recipesStillToWrap(items) });
 }
 
 export async function closeDownStatus(day: string): Promise<CloseDownStatus> {

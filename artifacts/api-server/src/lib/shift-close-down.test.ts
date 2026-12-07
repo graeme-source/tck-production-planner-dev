@@ -47,30 +47,16 @@ describe("paidHoursUpTo", () => {
 });
 
 describe("closeDownOutstanding", () => {
-  it("is empty when everything is done", () => {
-    expect(closeDownOutstanding({ ordersToPack: 0, recipesToWrap: 0, missingChecks: [] })).toEqual([]);
+  it("is empty when everything is packed and wrapped", () => {
+    expect(closeDownOutstanding({ ordersToPack: 0, recipesToWrap: 0 })).toEqual([]);
   });
-  it("lists what's left in plain words", () => {
-    expect(closeDownOutstanding({
-      ordersToPack: 3,
-      recipesToWrap: 1,
-      missingChecks: [
-        { stationType: "wrapping", category: "closing" },
-        { stationType: "wrapping", category: "closing" },
-        { stationType: "packing", category: "opening" },
-      ],
-    })).toEqual([
-      "3 orders still to pack",
-      "1 recipe still to wrap",
-      "Packing opening checklist: 1 item left",
-      "Wrapping closing checklist: 2 items left",
-    ]);
-  });
-  it("ignores other stations' checklists", () => {
-    expect(closeDownOutstanding({ ordersToPack: 0, recipesToWrap: 0, missingChecks: [{ stationType: "ovens", category: "closing" }] })).toEqual([]);
+  it("lists what's left in plain words — production only, never checklists", () => {
+    // Graeme, 7 Dec 2026: the team closes down once packing and wrapping are
+    // done, then does its checklists, so nothing about checks appears here.
+    expect(closeDownOutstanding({ ordersToPack: 3, recipesToWrap: 1 })).toEqual(["3 orders still to pack", "1 recipe still to wrap"]);
   });
   it("blocks when the orders can't be read rather than assuming they're packed", () => {
-    expect(closeDownOutstanding({ ordersToPack: null, recipesToWrap: 0, missingChecks: [] })).toHaveLength(1);
+    expect(closeDownOutstanding({ ordersToPack: null, recipesToWrap: 0 })).toHaveLength(1);
   });
 });
 
