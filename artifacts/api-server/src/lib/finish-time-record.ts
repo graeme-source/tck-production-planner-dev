@@ -25,7 +25,7 @@
  * behind the dashboard's "Est. finish". services/finish-time-record.ts reads
  * and writes the data.
  */
-import { finishFrom, minutesAtRate, type FinishBreak } from "@workspace/production-schedule";
+import { finishFrom, minutesAtRate, prepDayMinutes, type FinishBreak } from "@workspace/production-schedule";
 import type { FinishTimeBasis } from "@workspace/db";
 import type { PrepStandard } from "./finish-times";
 import { earnedHours, type RoomWeights } from "./room-kpi";
@@ -137,14 +137,15 @@ export function morningEstimates(inputs: MorningInputs): MorningEstimate[] {
   }
 
   const p = inputs.prep;
-  if (p && p.standard.batches > 0 && p.standard.hours > 0) {
-    const people = p.people != null && p.people > 0 ? p.people : 1;
-    const personMinutes = (p.batches / p.standard.batches) * p.standard.hours * 60;
+  const prepMinutes = p ? prepDayMinutes(p.batches, p.standard) : null;
+  if (p && prepMinutes != null) {
+    // Not divided by the rota's headcount: the standard is the prep team as
+    // it works (7 Dec 2026: two on the rota halved a 130-batch day to 12:03).
     const prep = estimate(
       "prep", startMinutes, breaks, p.batches, "batches",
       Math.round((p.standard.batches / p.standard.hours) * 100) / 100,
-      personMinutes / people,
-      { people, peopleKnown: p.people != null && p.people > 0 },
+      prepMinutes,
+      { fixedMinutes: p.standard.fixedMinutes, ...(p.people != null && p.people > 0 ? { peopleOnRota: p.people } : {}) },
     );
     if (prep) out.push(prep);
   }

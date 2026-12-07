@@ -13,9 +13,14 @@ export interface FinishTimeBasis {
   workMinutes: number;
   /** Break minutes added (their standard cost). */
   breakMinutes: number;
-  /** Prep only: people it was shared between, and whether the rota said so. */
+  /** Prep, records up to 6 Dec 2026 only: people the day was shared between,
+   *  and whether the rota said so. Prep is no longer divided by people. */
   people?: number;
   peopleKnown?: boolean;
+  /** Prep, from 7 Dec 2026: the part of the day that doesn't depend on its
+   *  size, and (for information only) the people the rota had on prep. */
+  fixedMinutes?: number;
+  peopleOnRota?: number;
   /** The room (and, before 3 Dec 2026, wrapping): held to the line's last batch. */
   waitsForLine?: boolean;
   /** The packing and wrapping room only — amount/perHour above are its

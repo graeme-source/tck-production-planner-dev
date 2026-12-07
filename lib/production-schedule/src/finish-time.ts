@@ -86,3 +86,32 @@ export function formatDuration(minutes: number): string {
   if (h === 0) return `${r}m`;
   return r === 0 ? `${h}h` : `${h}h ${r}m`;
 }
+
+// ── Prep: how long a prep day is ────────────────────────────────────────────
+
+/** The prep day as it is normally staffed (the prep shift, with the usual
+ *  help from the line): `batches` calzone batches take `hours`, and
+ *  `fixedMinutes` of that is the same whatever the size of the day. */
+export interface PrepDayStandard { batches: number; hours: number; fixedMinutes?: number }
+
+/**
+ * Working minutes for a prep day of `batches` (Graeme, 7 Dec 2026: "130
+ * batches is definitely a full day … somewhere around 4:00 or 3:30").
+ *
+ *   the fixed part + (batches ÷ the standard's batches) × the rest of its day
+ *
+ * The fixed part is why an 80-batch day doesn't finish at lunchtime: over
+ * 28 Oct to 4 Dec 2026 prep ran from about 07:20 to 14:15 on 80 batches and
+ * 06:30 to 15:30 on 120 to 130. It is NOT divided by the people on the rota:
+ * days with one person ticking prep and days with seven finished at the same
+ * time, so the standard already is the team as it works. Null when the
+ * standard is unusable.
+ */
+export function prepDayMinutes(batches: number, std: PrepDayStandard): number | null {
+  if (!Number.isFinite(batches) || batches < 0) return null;
+  if (!(std.batches > 0) || !(std.hours > 0)) return null;
+  const full = std.hours * 60;
+  const fixed = Math.min(full, Math.max(0, Number.isFinite(std.fixedMinutes) ? (std.fixedMinutes as number) : 0));
+  if (batches === 0) return 0;
+  return fixed + (batches / std.batches) * (full - fixed);
+}

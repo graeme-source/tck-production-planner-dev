@@ -23,7 +23,7 @@
 // Nothing here looks at shift hours or any KPI score. The rule is
 // @workspace/production-schedule finish-time.ts; the facts come from
 // GET /api/finish-times/today. Pure.
-import { breaksStillAhead, finishFrom, formatClock, formatDuration, minutesAtRate, type FinishBreak } from "@workspace/production-schedule";
+import { breaksStillAhead, finishFrom, formatClock, formatDuration, minutesAtRate, prepDayMinutes, type FinishBreak } from "@workspace/production-schedule";
 import type { PrepStandards, PrepWork } from "./prep-work-left";
 
 // ── Facts (GET /api/finish-times/today) ─────────────────────────────────────
@@ -59,9 +59,10 @@ export interface FinishTimesFacts {
     closedDown?: boolean;
   } | null;
   prep: {
-    /** Graeme's standard: one person comfortably preps `batches` in `hours`
-     *  (`goodDayBatches` on a good day). */
-    standard: { batches: number; goodDayBatches: number; hours: number };
+    /** The prep day's standard: `batches` is a full day of `hours`
+     *  (`goodDayBatches` on a good day), `fixedMinutes` of it the same
+     *  whatever the day's size. */
+    standard: { batches: number; goodDayBatches: number; hours: number; fixedMinutes?: number };
     /** Item timings — only to share the day between its tasks. */
     standards: PrepStandards;
     people: number | null;
@@ -246,50 +247,48 @@ function roomFinish(facts: FinishTimesFacts, counts: RoomCounts): TileFinish | n
 
 export interface PrepReading {
   batches: number;
-  /** One person's hours for the whole prep at the standard, in minutes. */
-  totalPersonMinutes: number;
+  /** The whole prep day at the standard, in working minutes. */
+  totalMinutes: number;
   /** The same on a good day. */
-  goodDayPersonMinutes: number;
+  goodDayMinutes: number;
   /** What's still to do: the whole, less the share of it already ticked
    *  (shared by what each task takes, so the raw meat counts for more than
    *  the basil). */
-  leftPersonMinutes: number;
-  people: number;
-  peopleKnown: boolean;
+  leftMinutes: number;
   finish: TileFinish | null;
 }
 
 /**
- * Prep at Graeme's standard: batches ÷ (110 batches in 8 hours) is the day
- * for one person. The item timings never set the day's length (that came out
- * at 18 hours for an 85-batch day); they only say what share of it is left.
+ * Prep against the day's standard (prepDayMinutes): 130 batches is a full
+ * 8-hour day. The item timings never set the day's length (that came out at
+ * 18 hours for an 85-batch day); they only say what share of it is left.
+ * The people on the rota don't shorten it either (7 Dec 2026: two on the
+ * rota showed 12:03 for a 130-batch day that finishes about 15:30).
  */
 export function prepReading(facts: FinishTimesFacts, work: PrepWork | null, batches: number): PrepReading | null {
   const p = facts.prep;
-  if (!p || !(batches > 0) || !(p.standard.batches > 0) || !(p.standard.hours > 0)) return null;
-  const total = (batches / p.standard.batches) * p.standard.hours * 60;
-  const goodDay = (batches / Math.max(p.standard.batches, p.standard.goodDayBatches)) * p.standard.hours * 60;
+  if (!p || !(batches > 0)) return null;
+  const total = prepDayMinutes(batches, p.standard);
+  const goodDay = prepDayMinutes(batches, { ...p.standard, batches: Math.max(p.standard.batches, p.standard.goodDayBatches) });
+  if (total == null || goodDay == null) return null;
   const leftShare = !work ? 1
     : work.totalMinutes > 0 ? Math.min(1, Math.max(0, work.leftMinutes / work.totalMinutes))
     : work.tasks > 0 ? work.tasksLeft / work.tasks : 1;
   const left = total * leftShare;
-  const people = p.people != null && p.people > 0 ? p.people : 1;
   const f = left > 0 ? finishFrom({
     clockMinutes: facts.nowMinutes,
-    workMinutes: left / people,
+    workMinutes: left,
     breaks: breaksStillAhead(facts.dayBreaks, facts.nowMinutes),
   }) : null;
-  const std = `${rate(p.standard.batches)} batches in ${rate(p.standard.hours)} hours`;
+  const std = `${rate(p.standard.batches)} batches is a full ${rate(p.standard.hours)}-hour day`;
   return {
     batches,
-    totalPersonMinutes: total,
-    goodDayPersonMinutes: goodDay,
-    leftPersonMinutes: left,
-    people,
-    peopleKnown: p.people != null && p.people > 0,
+    totalMinutes: total,
+    goodDayMinutes: goodDay,
+    leftMinutes: left,
     finish: f ? tile(f.finishMinutes,
-      `${batches} batches is ${formatDuration(total)} for one person (${std}; ${formatDuration(goodDay)} on a good day). `
-      + `${formatDuration(left)} left, ${people === 1 ? "one person" : `${people} people`} on prep`
+      `${batches} batches is ${formatDuration(total)} of prep (${std}; ${formatDuration(goodDay)} on a good day). `
+      + `${formatDuration(left)} left`
       + withBreaks(f.breaksAdded.map(b => b.label)) + ".") : null,
   };
 }

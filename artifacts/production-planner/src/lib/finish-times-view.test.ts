@@ -17,7 +17,7 @@ const facts = (over: Partial<FinishTimesFacts> = {}): FinishTimesFacts => ({
   },
   room: { wrappingPerHour: 115, packingPerHour: 55, todayWrappingPerHour: 100, todayPackingPerHour: null },
   prep: {
-    standard: { batches: 110, goodDayBatches: 138, hours: 8 },
+    standard: { batches: 130, goodDayBatches: 138, hours: 8, fixedMinutes: 180 },
     standards: { items: {}, fallbackMinutes: 8 },
     people: 1,
   },
@@ -137,48 +137,49 @@ describe("the packing and wrapping shift's tiles", () => {
 });
 
 describe("prep", () => {
-  it("is batches against Graeme's standard — 85 batches is about 6 hours for one person, not 18", () => {
+  it("is batches against the day's standard — 85 batches is about 6 hours, not 18", () => {
     // Regression (3 Dec 2026): hours built up from item timings said 18h 7m
-    // for an 85-batch day. At 110 batches in 8 hours it is 6h 11m.
+    // for an 85-batch day. Three fixed hours + 85/130 of the other five: 6h 16m.
     const p = prepReading(facts(), null, 85)!;
-    expect(Math.round(p.totalPersonMinutes)).toBe(371);
-    // On a good day (138 in 8 hours): 4h 56m.
-    expect(Math.round(p.goodDayPersonMinutes)).toBe(296);
+    expect(Math.round(p.totalMinutes)).toBe(376);
+    // On a good day (138 is the full day): 6h 5m.
+    expect(Math.round(p.goodDayMinutes)).toBe(365);
   });
 
-  it("110 batches is exactly the 8-hour day", () => {
-    expect(prepReading(facts(), null, 110)!.totalPersonMinutes).toBe(480);
+  it("130 batches is exactly the 8-hour day", () => {
+    expect(prepReading(facts(), null, 130)!.totalMinutes).toBe(480);
+  });
+
+  it("130 batches with nothing ticked at 07:00 finishes about 16:00, whoever is on the rota", () => {
+    // Regression (Graeme, 7 Dec 2026): the tile said 12:03 for 130 batches at
+    // 07:00 because two people were on a prep shift and the day was halved;
+    // with the rota unknown it had said 18:01. "130 batches is definitely a
+    // full day … somewhere around 4:00 or 3:30."
+    const at7 = facts({ nowMinutes: 7 * 60 });
+    const times = [1, 2, 5, null].map(people =>
+      prepReading({ ...at7, prep: { ...at7.prep!, people } }, work({ leftMinutes: 240, tasksLeft: 35 }), 130)!.finish!.time);
+    // 07:00 + 8h, + both breaks (22 + 42).
+    expect(times).toEqual(["16:04", "16:04", "16:04", "16:04"]);
   });
 
   it("takes off the share already done, weighted by what each task takes", () => {
-    // 90 of 240 weighted minutes left = 37.5% of 371 = 139 minutes:
-    // from 11:00 that is 13:19, + lunch = 14:01.
+    // 90 of 240 weighted minutes left = 37.5% of 376 = 141 minutes:
+    // from 11:00 that is 13:21, + lunch = 14:03.
     const p = prepReading(facts(), work(), 85)!;
-    expect(Math.round(p.leftPersonMinutes)).toBe(139);
-    expect(p.finish!.time).toBe("14:01");
+    expect(Math.round(p.leftMinutes)).toBe(141);
+    expect(p.finish!.time).toBe("14:03");
   });
 
-  it("shares what's left between the people on prep today", () => {
-    const f = facts();
-    const p = prepReading({ ...f, prep: { ...f.prep!, people: 2 } }, work(), 85)!;
-    // 70 minutes each: 12:10, before lunch.
-    expect(p.finish!.time).toBe("12:10");
-    expect(p.peopleKnown).toBe(true);
-  });
-
-  it("assumes one person when the rota can't say, and goes by tasks when nothing is timed", () => {
-    const f = facts();
-    const p = prepReading({ ...f, prep: { ...f.prep!, people: null } }, work({ totalMinutes: 0, leftMinutes: 0, tasks: 10, tasksLeft: 5 }), 110)!;
-    expect(p.people).toBe(1);
-    expect(p.peopleKnown).toBe(false);
-    expect(p.leftPersonMinutes).toBe(240);
+  it("goes by tasks when nothing is timed", () => {
+    const p = prepReading(facts(), work({ totalMinutes: 0, leftMinutes: 0, tasks: 10, tasksLeft: 5 }), 130)!;
+    expect(p.leftMinutes).toBe(240);
   });
 
   it("has no time once all prep is ticked, or with nothing to prep for", () => {
     expect(prepReading(facts(), work({ leftMinutes: 0, tasksLeft: 0 }), 85)!.finish).toBeNull();
     expect(prepReading(facts(), work(), 0)).toBeNull();
     expect(tileFinishTimes(facts(), none, null).prep).toBeNull();
-    expect(tileFinishTimes(facts(), none, { work: work(), batches: 85 }).prep!.time).toBe("14:01");
+    expect(tileFinishTimes(facts(), none, { work: work(), batches: 85 }).prep!.time).toBe("14:03");
   });
 });
 

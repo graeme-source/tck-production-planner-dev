@@ -88,24 +88,31 @@ export function stationCount(items: ReadonlyArray<{ target: number; done: number
 // ── Prep: the zoomed-out standard ───────────────────────────────────────────
 
 /**
- * Graeme's own standard for prep (3 Dec 2026): "we can comfortably do 110
- * batches in 8 hours. We can probably do 138 batches in 8 hours on a good
- * day." One person, a whole prep day. The finish time uses the comfortable
- * figure. (The first version built the hours up from each item's timed
- * minutes and came out at 18 hours for an 85-batch day — "wildly
- * inaccurate" — so the timings now only say how the day's work is shared
- * between its tasks, never how long the day is.) Overridden by app_settings
- * 'finish_time_prep_standard' (JSON, same shape).
+ * The prep day's standard. Graeme, 7 Dec 2026: "130 batches is definitely a
+ * full day … we'd expect this to be somewhere around 4:00 or 3:30", and on
+ * 3 Dec: "we can probably do 138 batches in 8 hours on a good day". So 130
+ * batches is the 8-hour day, and three hours of every prep day are taken to
+ * be the same whatever its size (the fit to 28 Oct to 4 Dec 2026: see
+ * prepDayMinutes in @workspace/production-schedule).
+ *
+ * Two earlier versions were wrong. Hours built up from each item's timed
+ * minutes said 18 hours for 85 batches. Then 110 batches in 8 hours for ONE
+ * person, divided by the people on the rota, said 18:01 with the rota
+ * unknown and 12:03 with two people on it, for the same 130 batches. The
+ * item timings still only share the day between its tasks. Overridden by
+ * app_settings 'finish_time_prep_standard' (JSON, same shape).
  */
 export interface PrepStandard {
-  /** Calzone batches one person comfortably preps in `hours`. */
+  /** Calzone batches that make a full prep day of `hours`. */
   batches: number;
   /** The same on a good day. */
   goodDayBatches: number;
   hours: number;
+  /** Minutes of a prep day that don't depend on its size. */
+  fixedMinutes: number;
 }
 
-export const DEFAULT_PREP_STANDARD: Readonly<PrepStandard> = { batches: 110, goodDayBatches: 138, hours: 8 };
+export const DEFAULT_PREP_STANDARD: Readonly<PrepStandard> = { batches: 130, goodDayBatches: 138, hours: 8, fixedMinutes: 180 };
 
 export const PREP_STANDARD_SETTING = "finish_time_prep_standard";
 
@@ -122,5 +129,9 @@ export function prepStandard(saved: string | null | undefined): PrepStandard {
   out.hours = take(p.hours, 24) ?? out.hours;
   // A good day is never slower than a comfortable one.
   out.goodDayBatches = Math.max(out.batches, take(p.goodDayBatches, 2000) ?? out.goodDayBatches);
+  const fixed = p.fixedMinutes;
+  if (typeof fixed === "number" && Number.isFinite(fixed) && fixed >= 0) out.fixedMinutes = fixed;
+  // The fixed part can't be longer than the day it is part of.
+  out.fixedMinutes = Math.min(out.fixedMinutes, out.hours * 60);
   return out;
 }

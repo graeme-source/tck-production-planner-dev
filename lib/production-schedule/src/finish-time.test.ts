@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { breaksStillAhead, finishFrom, formatDuration, minutesAtRate, type FinishBreak } from "./finish-time";
+import { breaksStillAhead, finishFrom, formatDuration, minutesAtRate, prepDayMinutes, type FinishBreak } from "./finish-time";
 
 const snack: FinishBreak = { id: "morning", label: "Morning break", anchorMinutes: 9 * 60 + 15, minutes: 22 };
 const lunch: FinishBreak = { id: "lunch", label: "Lunch", anchorMinutes: 12 * 60 + 15, minutes: 42 };
@@ -68,5 +68,23 @@ describe("formatDuration", () => {
     expect(formatDuration(120)).toBe("2h");
     expect(formatDuration(45)).toBe("45m");
     expect(formatDuration(-3)).toBe("0m");
+  });
+});
+
+describe("prepDayMinutes", () => {
+  const std = { batches: 130, hours: 8, fixedMinutes: 180 };
+  it("130 batches is the full 8-hour day (Graeme, 7 Dec 2026)", () => {
+    expect(prepDayMinutes(130, std)).toBe(480);
+  });
+  it("keeps the fixed part on a smaller day: 80 batches is about 6 hours, not under 5", () => {
+    expect(Math.round(prepDayMinutes(80, std)!)).toBe(365);
+    expect(Math.round(prepDayMinutes(80, { batches: 130, hours: 8 })!)).toBe(295);
+  });
+  it("is nothing for no batches, and null for an unusable standard", () => {
+    expect(prepDayMinutes(0, std)).toBe(0);
+    expect(prepDayMinutes(100, { batches: 0, hours: 8 })).toBeNull();
+    expect(prepDayMinutes(-1, std)).toBeNull();
+    // A fixed part longer than the day is capped at the day.
+    expect(prepDayMinutes(65, { batches: 130, hours: 2, fixedMinutes: 500 })).toBe(120);
   });
 });

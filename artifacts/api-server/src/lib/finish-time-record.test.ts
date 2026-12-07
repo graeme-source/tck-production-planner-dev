@@ -12,7 +12,7 @@ const inputs = (over: Partial<MorningInputs> = {}): MorningInputs => ({
   cleanDownMinutes: { building: 45 },
   line: { batches: 130, perHour: 20 },
   room: { orders: 110, packs: 460, deliveries: 0, deliveryLines: 0, weights },
-  prep: { batches: 110, standard: { batches: 110, goodDayBatches: 138, hours: 8 }, people: 1 },
+  prep: { batches: 130, standard: { batches: 130, goodDayBatches: 138, hours: 8, fixedMinutes: 180 }, people: 1 },
   ...over,
 });
 
@@ -54,15 +54,16 @@ describe("the morning estimate", () => {
     expect(packOnly.basis.waitsForLine).toBeUndefined();
   });
 
-  it("prep: Graeme's standard, shared between the people on the rota", () => {
-    // 110 batches is the 8-hour day: 07:00 → 15:00, + 64 of breaks = 16:04.
+  it("prep: the day's standard, not shared between the people on the rota", () => {
+    // 130 batches is the 8-hour day: 07:00 → 15:00, + 64 of breaks = 16:04.
     expect(of(inputs(), "prep")!.estimateMinutes).toBe(16 * 60 + 4);
-    // Two people: 4h each → 11:00 + 22 = 11:22.
+    // Regression (7 Dec 2026): two on the rota halved it (12:03 on the tile).
     const two = of(inputs({ prep: { ...inputs().prep!, people: 2 } }), "prep")!;
-    expect(two.estimateMinutes).toBe(11 * 60 + 22);
-    expect(two.basis).toMatchObject({ people: 2, peopleKnown: true, perHour: 13.75 });
-    // The rota can't say: one person, and the record says it was a guess.
-    expect(of(inputs({ prep: { ...inputs().prep!, people: null } }), "prep")!.basis).toMatchObject({ people: 1, peopleKnown: false });
+    expect(two.estimateMinutes).toBe(16 * 60 + 4);
+    expect(two.basis).toMatchObject({ peopleOnRota: 2, perHour: 16.25, fixedMinutes: 180, workMinutes: 480 });
+    expect(of(inputs({ prep: { ...inputs().prep!, people: null } }), "prep")!.basis.peopleOnRota).toBeUndefined();
+    // A smaller day keeps its three fixed hours: 80 batches is 180 + 80/130 × 300 = 365 minutes.
+    expect(of(inputs({ prep: { ...inputs().prep!, batches: 80 } }), "prep")!.basis.workMinutes).toBe(365);
   });
 
   it("doesn't depend on when it is worked out — nothing in it looks at the clock or at progress", () => {

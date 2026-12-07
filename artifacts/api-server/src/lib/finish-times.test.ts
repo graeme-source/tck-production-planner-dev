@@ -44,15 +44,17 @@ describe("stationCount", () => {
 });
 
 describe("prepStandard", () => {
-  it("starts from Graeme's figures: 110 batches in 8 hours, 138 on a good day", () => {
-    // Regression (3 Dec 2026): hours built up from item timings gave 18h 7m
-    // for an 85-batch day. The day's length now comes from this standard.
-    expect(prepStandard(null)).toEqual({ batches: 110, goodDayBatches: 138, hours: 8 });
+  it("starts from Graeme's figures: 130 batches is a full 8-hour day, 138 on a good day", () => {
+    // Regression (7 Dec 2026): 110 in 8 hours for one person, divided by the
+    // rota, gave 18:01 or 12:03 for a 130-batch day that finishes about 15:30.
+    expect(prepStandard(null)).toEqual({ batches: 130, goodDayBatches: 138, hours: 8, fixedMinutes: 180 });
   });
   it("takes saved values over the defaults and ignores nonsense", () => {
-    expect(prepStandard('{"batches":120,"hours":8.25}')).toEqual({ batches: 120, goodDayBatches: 138, hours: 8.25 });
-    expect(prepStandard('{"batches":-5,"hours":"all day","goodDayBatches":0}')).toEqual({ batches: 110, goodDayBatches: 138, hours: 8 });
-    expect(prepStandard("not json")).toEqual({ batches: 110, goodDayBatches: 138, hours: 8 });
+    expect(prepStandard('{"batches":120,"hours":8.25,"fixedMinutes":150}')).toEqual({ batches: 120, goodDayBatches: 138, hours: 8.25, fixedMinutes: 150 });
+    expect(prepStandard('{"batches":-5,"hours":"all day","goodDayBatches":0,"fixedMinutes":-1}')).toEqual({ batches: 130, goodDayBatches: 138, hours: 8, fixedMinutes: 180 });
+    expect(prepStandard("not json")).toEqual({ batches: 130, goodDayBatches: 138, hours: 8, fixedMinutes: 180 });
+    // The fixed part can't be longer than the day.
+    expect(prepStandard('{"hours":2,"fixedMinutes":500}').fixedMinutes).toBe(120);
   });
   it("never lets a good day be slower than a comfortable one", () => {
     expect(prepStandard('{"batches":150}').goodDayBatches).toBe(150);
