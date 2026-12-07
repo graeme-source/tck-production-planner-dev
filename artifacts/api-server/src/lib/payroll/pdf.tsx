@@ -24,6 +24,9 @@ export interface PayrollPdfInput {
     holidayHours: number; holidayPay: number;
     sspEstimate?: number;
   };
+  /** Bonuses locked in for the month before — gross, on top of gross pay. */
+  bonuses?: Array<{ name: string; monthLabel: string; amount: number; grossPay: number | null; totalWithBonus: number }>;
+  bonusTotal?: number;
   sick: Array<{ name: string; date: string; hours: number | null; ssp?: number | null; contractDaysPerWeek: number | null; contractHoursPerWeek: number | null }>;
   /** Statutory Sick Pay estimate per person — for the accountant to check. */
   ssp?: Array<{ name: string; sickDays: number; total: number; byHandDays?: number; awe: number | null; weeklySsp: number | null; qualifyingDaysPerWeek: number | null; notes: string[] }>;
@@ -109,6 +112,14 @@ const COLS: Col[] = [
   { key: "rate", label: "Rate", flex: 1, num: true },
   { key: "gross", label: "Gross pay", flex: 1.3, num: true },
 ];
+const BONUS_COLS: Col[] = [
+  { key: "name", label: "Name", flex: 3, num: false },
+  { key: "for", label: "Bonus for", flex: 2, num: false },
+  { key: "pay", label: "Gross pay", flex: 1.5, num: true },
+  { key: "bonus", label: "Bonus (gross)", flex: 1.5, num: true },
+  { key: "total", label: "Total gross", flex: 1.5, num: true, bold: true },
+];
+
 const OFFICE_COLS: Col[] = [
   { key: "name", label: "Name", flex: 3, num: false },
   { key: "work", label: "Work", flex: 2.4, num: false },
@@ -296,6 +307,24 @@ function PayrollDocument({ data }: { data: PayrollPdfInput }) {
         <View style={s.totalRow} wrap={false}>
           <Cells values={["Total", hrs(data.totals.productionHours + data.totals.officeHours), hrs(data.totals.holidayHours), hrs(data.totals.hours), "", gbp(data.totals.grossPay)]} />
         </View>
+
+        {data.bonuses && data.bonuses.length > 0 ? (
+          <>
+            <Text style={s.h2}>Bonuses to add to pay</Text>
+            <Text style={{ color: MUTED, marginBottom: 3 }}>Gross, before tax and National Insurance. Not in the gross pay above — please add to that person's pay.</Text>
+            <View style={s.headRow}>
+              <Cells cols={BONUS_COLS} values={BONUS_COLS.map(c => c.label)} style={s.th} />
+            </View>
+            {data.bonuses.map((b, i) => (
+              <View key={i} style={s.row} wrap={false}>
+                <Cells cols={BONUS_COLS} values={[b.name, b.monthLabel, b.grossPay != null ? gbp(b.grossPay) : "—", gbp(b.amount), gbp(b.totalWithBonus)]} />
+              </View>
+            ))}
+            <View style={s.totalRow} wrap={false}>
+              <Cells cols={BONUS_COLS} values={["Total bonuses", "", "", gbp(data.bonusTotal ?? 0), ""]} />
+            </View>
+          </>
+        ) : null}
 
         {data.totals.officeHours > 0 ? (
           <>

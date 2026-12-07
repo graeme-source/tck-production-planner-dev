@@ -8,6 +8,9 @@
  *                         only marks them after their last payroll). No take-home estimate —
  *                         Graeme removed it 2026-10-26; the bureau's
  *                         figures are the only net pay.
+ *                         Plus the bonuses Graeme has locked in for the
+ *                         month before (lib/payroll/bonus-lines.ts,
+ *                         7 Dec 2026): gross, added to that person's pay.
  *   GET  /pdf?from&to     the same as a PDF
  *   POST /email           { from, to, emails[], note? } — PDF + joiners'
  *                         starter forms, logged (migration 0266)
@@ -35,6 +38,7 @@ import type { PayrollData } from "../lib/payroll/report-data";
 import { renderPayrollPdf, type PayrollPdfInput } from "../lib/payroll/pdf";
 import { sendPayrollEmail } from "../lib/payroll/email";
 import { loadStarterDocs } from "../lib/payroll/starter-docs";
+import { loadPayrollBonuses } from "../lib/payroll/bonus-load";
 import monthEndRouter from "./payroll-month-end";
 
 const router: IRouter = Router();
@@ -109,7 +113,11 @@ async function buildReport(from: string, to: string, demo = false) {
     SELECT id, name, to_char(last_day, 'YYYY-MM-DD') AS date, note, added_by_name AS "addedBy"
       FROM payroll_leavers WHERE period_from = ${from} ORDER BY last_day, name
   `)).rows;
-  return { ...data, joiners, leavers, joinerDocs };
+  // Sample data has made-up people, so no real bonus goes beside them.
+  const bonus = demo && DEMO_ALLOWED
+    ? { bonuses: [], bonusTotal: 0, bonusMonth: null }
+    : await loadPayrollBonuses(to, data.people);
+  return { ...data, joiners, leavers, joinerDocs, ...bonus };
 }
 
 /** "Wed 14 Oct 2026" — the PDF prints these as given. */
@@ -128,6 +136,8 @@ function pdfInput(r: Awaited<ReturnType<typeof buildReport>>): PayrollPdfInput {
       office: p.office,
     })),
     totals: r.totals,
+    bonuses: r.bonuses.map(b => ({ name: b.name, monthLabel: b.monthLabel, amount: b.amount, grossPay: b.grossPay, totalWithBonus: b.totalWithBonus })),
+    bonusTotal: r.bonusTotal,
     sick: r.sick.map(s => ({ name: s.name, date: ukDay(s.date), hours: s.hours, ssp: s.ssp, contractDaysPerWeek: s.contractDaysPerWeek, contractHoursPerWeek: s.contractHoursPerWeek })),
     ssp: r.ssp,
     joiners: r.joiners.map(j => ({ name: j.name, date: ukDay(j.date), documents: j.documents })),

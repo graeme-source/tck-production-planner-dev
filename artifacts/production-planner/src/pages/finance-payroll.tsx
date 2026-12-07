@@ -8,7 +8,7 @@
  */
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Briefcase, Download, FileText, Loader2, Mail, Plus, Thermometer, UserMinus, UserPlus, Users, X } from "lucide-react";
+import { Briefcase, Download, Gift, FileText, Loader2, Mail, Plus, Thermometer, UserMinus, UserPlus, Users, X } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { PayrollAccountantEmail, useAccountantEmail } from "@/components/payroll-accountant-email";
@@ -30,7 +30,11 @@ interface Sick { plandayEmployeeId: number; name: string; date: string; hours: n
 interface Ssp { plandayEmployeeId: number; name: string; sickDays: number; total: number; byHandDays: number; awe: number | null; weeklySsp: number | null; qualifyingDaysPerWeek: number | null; notes: string[] }
 interface Change { plandayEmployeeId: number; name: string; date: string; documents?: string[] }
 interface Leaver { id: number; name: string; date: string; note: string | null; addedBy: string | null }
+/** A bonus locked in on The Business → Bonus calculator for the month
+ *  before: gross, on top of that person's gross pay (Graeme, 7 Dec 2026). */
+interface Bonus { appUserId: number; plandayEmployeeId: number | null; name: string; month: string; monthLabel: string; amount: number; grossPay: number | null; totalWithBonus: number }
 interface Report {
+  bonuses?: Bonus[]; bonusTotal?: number;
   period: Period; periods: Period[]; current: Period;
   people: Person[]; sick: Sick[]; ssp: Ssp[]; joiners: Change[]; leavers: Leaver[];
   rateChanges?: Array<{ plandayEmployeeId: number; name: string; previousRate: number; newRate: number; effectiveFrom: string }>;
@@ -92,6 +96,8 @@ export function PayrollPanel() {
   // The month end this pay period runs into — 25 Oct – 24 Nov carries
   // November (Graeme, 1 Dec 2026). Its report is a panel in the period.
   const monthEnd = r ? monthEndForPeriodEnd(r.period.to) : null;
+  const bonuses = r?.bonuses ?? [];
+  const bonusTotal = r?.bonusTotal ?? 0;
 
   return (
     <div className="space-y-5">
@@ -125,7 +131,7 @@ export function PayrollPanel() {
           <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
             <Big label="People paid" value={String(r.people.length)} sub={r.period.label} />
             <Big label="Total paid hours" value={hrs(r.totals.hours)} sub={r.totals.holidayHours > 0 ? `incl. ${hrs(r.totals.holidayHours)} holiday` : undefined} />
-            <Big label="Gross pay" value={gbp(r.totals.grossPay)} sub="production + holiday + office" />
+            <Big label="Gross pay" value={gbp(r.totals.grossPay)} sub={bonusTotal > 0 ? `+ ${gbp(bonusTotal)} bonus = ${gbp(r.totals.grossPay + bonusTotal)}` : "production + holiday + office"} />
             <Big label="Office work" value={gbp(r.totals.officePay)} sub={`${hrs(r.totals.officeHours)} · included in hours`} />
           </div>
 
@@ -154,7 +160,7 @@ export function PayrollPanel() {
                     1 Dec 2026 — same as Booking issues and Reasons to Buy):
                     name and hours, how they were made up, then the money. */}
                 <div className="space-y-2">
-                  {r.people.map(p => (
+                  {r.people.map(p => { const bonus = bonuses.find(b => b.plandayEmployeeId === p.plandayEmployeeId); return (
                     <div key={p.plandayEmployeeId} className="rounded-2xl border-2 border-border p-3 flex flex-wrap items-center gap-x-6 gap-y-2">
                       {/* Wraps by the space it has, not the screen width: beside
                           the Send box the column is narrow even on a big screen. */}
@@ -181,15 +187,39 @@ export function PayrollPanel() {
                         {p.officeHours > 0 && (
                           <p><span className="text-xs text-muted-foreground block">Office (included)</span><span className="font-semibold tabular-nums text-muted-foreground">{gbp(p.officePay)}</span></p>
                         )}
-                        <p><span className="text-xs text-muted-foreground block">Total gross</span><span className="font-bold tabular-nums">{gbp(p.grossPay)}</span></p>
+                        <p><span className="text-xs text-muted-foreground block">{bonus ? "Gross pay" : "Total gross"}</span><span className="font-bold tabular-nums">{gbp(p.grossPay)}</span></p>
+                        {bonus && (
+                          <>
+                            <p><span className="text-xs text-muted-foreground block">Bonus · {bonus.monthLabel}</span><span className="font-bold tabular-nums text-primary">+ {gbp(bonus.amount)}</span></p>
+                            <p><span className="text-xs text-muted-foreground block">Total gross with bonus</span><span className="font-bold tabular-nums">{gbp(bonus.totalWithBonus)}</span></p>
+                          </>
+                        )}
                       </div>
                     </div>
-                  ))}
+                  ); })}
                 </div>
                 <p className="text-sm font-semibold mt-3 tabular-nums">
-                  Total {hrs(r.totals.hours)} paid hours · {gbp(r.totals.grossPay)} gross
+                  Total {hrs(r.totals.hours)} paid hours · {gbp(r.totals.grossPay)} gross{bonusTotal > 0 ? ` + ${gbp(bonusTotal)} bonus = ${gbp(r.totals.grossPay + bonusTotal)}` : ""}
                 </p>
               </Section>
+
+              {/* Only bonuses locked in on the Bonus calculator show here; an
+                  unlocked month adds nothing. On the PDF and email too. */}
+              {bonuses.length > 0 && (
+                <Section icon={<Gift className="w-5 h-5" />} title={`Bonuses to add to pay · ${gbp(bonusTotal)}`}>
+                  <p className="text-sm text-muted-foreground">Locked in on the Bonus calculator for the month before. Gross, before tax and National Insurance — on top of gross pay.</p>
+                  <div className="space-y-1.5">
+                    {bonuses.map(b => (
+                      <div key={b.appUserId} className="rounded-xl bg-secondary/50 px-3 py-2 flex flex-wrap items-baseline gap-x-3">
+                        <span className="font-semibold">{b.name}</span>
+                        <span>bonus for {b.monthLabel}</span>
+                        {b.grossPay == null && <span className="text-sm font-semibold text-amber-700 dark:text-amber-300">no shifts on this report — add to their pay</span>}
+                        <span className="ml-auto font-bold tabular-nums">+ {gbp(b.amount)}</span>
+                      </div>
+                    ))}
+                  </div>
+                </Section>
+              )}
 
               {/* Below the line (Graeme, 2026-10-27): shifts in a Planday
                   section other than Production — media, maintenance,
