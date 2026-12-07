@@ -25,19 +25,23 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { ShopifyOrderNumber } from "@/components/shopify-order-link";
 import { fetchTrackerSettings, gbp, gbp0, pct, placedLabel, saveTrackerSetting, type OrderRow, type Prediction, type TrackerSettings } from "./profit-tracker-api";
 import { orderAverages } from "@/lib/order-averages";
+import { ORDER_KIND_PILL, orderKindRank, orderKinds } from "@/lib/order-kind";
 import { canGiveCost } from "@/lib/give-cost";
 import { GiveCostPanel, type CostableProduct } from "./give-cost-panel";
 
 type SortKey =
-  | "name" | "day" | "items" | "revenue" | "shippingCharged" | "discounts" | "productCost" | "boxCost" | "courier"
+  | "name" | "kind" | "day" | "revenue" | "shippingCharged" | "discounts" | "productCost" | "boxCost" | "courier"
   | "paymentFees" | "orderProfit" | "contributionMargin";
 
 const COLUMNS: Array<{ key: SortKey; label: string }> = [
   { key: "name", label: "Order" },
+  // New customer / new subscription / recurring, as a pill. It took the
+  // place of the Items count (Graeme, 7 Dec 2026); what's in an order now
+  // opens from its Placed time.
+  { key: "kind", label: "Type" },
   { key: "day", label: "Placed" },
   // Margin first, then a line, then the breakdown (Graeme, 28 Nov 2026).
   { key: "contributionMargin", label: "Margin" },
-  { key: "items", label: "Items" },
   { key: "revenue", label: "Revenue" },
   { key: "shippingCharged", label: "Shipping" },
   { key: "discounts", label: "Discount" },
@@ -53,6 +57,7 @@ const MONEY = ["revenue", "shippingCharged", "discounts", "productCost", "boxCos
 /** Sort value: "Placed" sorts by the exact time, so the same day's orders stay in order. */
 function sortValue(o: OrderRow, key: SortKey): string | number {
   if (key === "day") return o.createdAt;
+  if (key === "kind") return orderKindRank(o.tags);
   if (key === "contributionMargin") return o.contributionMargin ?? -Infinity;
   return o[key];
 }
@@ -98,7 +103,7 @@ export function OrderAnalysis({ data }: { data: Prediction }) {
   // page of 20 is too few to be a fair average.
   const avg = useMemo(() => orderAverages(rows), [rows]);
 
-  const toggle = (key: SortKey) => { setPage(0); setSort(s => (s.key === key ? { key, asc: !s.asc } : { key, asc: key === "name" })); };
+  const toggle = (key: SortKey) => { setPage(0); setSort(s => (s.key === key ? { key, asc: !s.asc } : { key, asc: key === "name" || key === "kind" })); };
 
   return (
     <div className="space-y-4">
@@ -145,11 +150,10 @@ export function OrderAnalysis({ data }: { data: Prediction }) {
                   for the first order. */}
               {avg.values && (
                 <tr className="border-b-2 border-border bg-primary/5 font-semibold">
-                  <td className="px-3 py-2 whitespace-nowrap" colSpan={2}>
+                  <td className="px-3 py-2 whitespace-nowrap" colSpan={3}>
                     Average <span className="font-normal text-xs text-muted-foreground">of all {avg.count.toLocaleString("en-GB")} order{avg.count === 1 ? "" : "s"}</span>
                   </td>
                   <MarginCell margin={avg.margin} target={target} />
-                  <td className="px-3 py-2 text-right whitespace-nowrap">{avg.values.items.toFixed(1)}</td>
                   {MONEY.map(k => (
                     <td key={k} className="px-3 py-2 text-right whitespace-nowrap">{gbp.format(avg.values![k])}</td>
                   ))}
@@ -157,7 +161,7 @@ export function OrderAnalysis({ data }: { data: Prediction }) {
               )}
               <tr>
                 {COLUMNS.map(c => (
-                  <th key={c.key} className={cn("px-3 py-2 font-semibold whitespace-nowrap", c.key === "name" || c.key === "day" ? "text-left" : "text-right", c.key === "contributionMargin" && MARGIN_DIVIDER)}>
+                  <th key={c.key} className={cn("px-3 py-2 font-semibold whitespace-nowrap", c.key === "name" || c.key === "kind" || c.key === "day" ? "text-left" : "text-right", c.key === "contributionMargin" && MARGIN_DIVIDER)}>
                     <button onClick={() => toggle(c.key)} className="inline-flex items-center gap-1 hover:text-primary">
                       {c.label}
                       {sort.key === c.key && (sort.asc ? <ArrowUp className="w-3 h-3" /> : <ArrowDown className="w-3 h-3" />)}
@@ -185,17 +189,23 @@ export function OrderAnalysis({ data }: { data: Prediction }) {
                       </button>
                     )}
                   </td>
-                  <td className="px-3 py-2 whitespace-nowrap">{placedLabel(o.createdAt, o.day)}</td>
-                  <MarginCell margin={resend ? null : o.contributionMargin} target={target} />
-                  <td className="px-3 py-1 text-right whitespace-nowrap">
+                  <td className="px-3 py-2 whitespace-nowrap">
+                    <span className="inline-flex gap-1">
+                      {orderKinds(o.tags).map(k => (
+                        <span key={k} title={ORDER_KIND_PILL[k].title} className={cn("rounded-full px-2 py-0.5 text-xs font-semibold leading-4 text-white", ORDER_KIND_PILL[k].className)}>{ORDER_KIND_PILL[k].text}</span>
+                      ))}
+                    </span>
+                  </td>
+                  <td className="px-3 py-1 whitespace-nowrap">
                     <button
                       onClick={() => setOpen(o)}
                       title="See what's in this order"
-                      className="h-9 min-w-[2.75rem] px-2 rounded-lg font-semibold text-primary underline decoration-dotted underline-offset-2 hover:bg-secondary"
+                      className="h-9 px-2 -mx-2 rounded-lg underline decoration-dotted underline-offset-2 hover:bg-secondary"
                     >
-                      {o.items}{o.box === "large" ? <span className="ml-1 text-xs font-normal text-muted-foreground no-underline">L</span> : null}
+                      {placedLabel(o.createdAt, o.day)}
                     </button>
                   </td>
+                  <MarginCell margin={resend ? null : o.contributionMargin} target={target} />
                   {MONEY.map(k => (
                     <td key={k} className={`px-3 py-2 text-right whitespace-nowrap ${k === "orderProfit" ? "font-semibold" : ""} ${k === "orderProfit" && o[k] < 0 && !resend ? "text-red-600" : ""}`}>
                       {gbp.format(o[k])}
