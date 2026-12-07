@@ -31,7 +31,7 @@ import { recordIngredientCount } from "../services/ingredient-stock";
 import { dailyUse, daysOfStockLeft, orderByDate, stockLeftLabel, supplierOrderWeekdays } from "../lib/kanban-stock-left";
 import { createStageTimer } from "../lib/stage-timer";
 import { readCacheMiddleware } from "../lib/request-read-cache";
-import { orderLineStock, type OrderLineStock } from "../lib/order-line-stock";
+import { orderLineStock, orderShortfallQty, type OrderLineStock } from "../lib/order-line-stock";
 import { londonDateString, londonEndOfDay, londonMinuteOfDay, londonStartOfDay, londonWeekdayName } from "../lib/london-time";
 import { kanbanOrderPacks, packsToBaseQty, positivePalletSize } from "@workspace/units";
 import { PLACED_ORDER_STATUSES, suppliersOrderedToday, type OrderedTodaySupplier } from "../lib/ordered-today";
@@ -631,7 +631,7 @@ router.get("/calculate", async (req, res) => {
     // Prep still to be done today consumes counted stock before tonight —
     // counted 0 with 3 kg outstanding means effectively −3, so order more.
     const prepOutstandingQty = prepOutstandingByIngredient[iid] ?? 0;
-    const rawOrderQty = Math.max(0, ing.totalRequired + surplusTarget + prepOutstandingQty - stockOnHand - inboundQty);
+    const rawOrderQty = orderShortfallQty({ totalRequired: ing.totalRequired, surplusTarget, prepOutstandingQty, stockOnHand, inboundQty });
     let packsToOrder = packWeight > 0 ? Math.ceil(rawOrderQty / packWeight) : 0;
     // A scanned kanban is a person at the shelf saying "we're low — order
     // one kanban's worth", so it FLOORS the suggestion at the kanban order

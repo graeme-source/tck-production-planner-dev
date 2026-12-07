@@ -94,3 +94,18 @@ export function orderLineStock(args: {
     expectedAtLastCount,
   };
 }
+
+/** The quantity (native unit) an Orders line is short by: what the selected
+ *  plan needs plus surplus, plus prep still to come off the counted stock,
+ *  less the stock figure and what's already due in. Never below 0. The
+ *  page's stock-edit recompute (production-planner lib/order-line-surplus.ts)
+ *  does the same sum and must stay in step. */
+export function orderShortfallQty(args: {
+  totalRequired: number;
+  surplusTarget: number;
+  prepOutstandingQty: number;
+  stockOnHand: number;
+  inboundQty: number;
+}): number {
+  return Math.max(0, args.totalRequired + args.surplusTarget + args.prepOutstandingQty - args.stockOnHand - args.inboundQty);
+}

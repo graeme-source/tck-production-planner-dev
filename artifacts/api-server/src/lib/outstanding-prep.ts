@@ -3,8 +3,8 @@ import { sql } from "drizzle-orm";
 import { londonDateString } from "./london-time";
 import { mixExtraFor } from "./mix-extra";
 import { loadRecipeMixExtras } from "./mix-extra-loader";
-import { directLineChannel, lineRawQtyForItem, outstandingLineQty, prepUnitCount } from "./stock-usage-rules";
-import { loadRawMeatTrays } from "./raw-meat-trays";
+import { directLineChannel, lineRawQtyForItem, outstandingLineQty, prepUnitCount, trayMeatOutstanding } from "./stock-usage-rules";
+import { loadRawMeatRuns, type RawMeatRun } from "./raw-meat-trays";
 
 // ── Outstanding prep for TODAY, in raw ingredient units ────────────────────
 //
@@ -45,6 +45,13 @@ import { loadRawMeatTrays } from "./raw-meat-trays";
 // plus raw_meat; that endpoint was retired 2026-10-13). Base/sauce
 // sub-recipe production and dough are out: their raw consumption isn't
 // tin-tracked, so there's nothing reliable to deduct from.
+//
+// Raw meat is the exception (7 Dec 2026): the Raw Meat station shows and
+// ticks trays for a meat's WHOLE run, sub-recipes included (diced beef in
+// Red Wine Braised Beef), so tray-counted meats are taken from the same
+// resolved run the station uses (loadRawMeatRuns → trayMeatOutstanding),
+// not from direct recipe lines alone. Before this, 5.8 kg of beef still to
+// prep on Fri 4 Dec read as available and Tuesday's order came out short.
 
 export interface OutstandingPrep {
   /** Plans whose prep day is today (usually one; empty when none). Deferral
@@ -119,6 +126,14 @@ export async function computeOutstandingPrepRaw(
     completedAtByTin.set(`${c.plan_id}_${c.recipe_id}_${c.ingredient_id}_${c.tin_number}`, new Date(c.completed_at));
   }
 
+  // Recipes with any sub-recipe line: a raw meat can hide inside one, so
+  // their raw meat runs are loaded even without a direct raw meat line.
+  const subRecipeUsersRes = await db.execute(sql`
+    SELECT DISTINCT recipe_id FROM recipe_sub_recipes
+    WHERE recipe_id IN (SELECT recipe_id FROM production_plan_items WHERE plan_id IN (${idList}))
+  `);
+  const recipesWithSubRecipes = new Set((subRecipeUsersRes.rows as any[]).map(r => Number(r.recipe_id)));
+
   const deferralsRes = await db.execute(sql`
     SELECT plan_id, recipe_id, ingredient_id, tin_number
     FROM prep_deferrals
@@ -153,9 +168,22 @@ export async function computeOutstandingPrepRaw(
     `);
     // Main prep makes each recipe's Mix +g once a day (lib/mix-extra.ts).
     const mixExtras = await loadRecipeMixExtras(item.recipe_id);
-    // Raw Meat station trays, counted exactly as the station counts them
-    // (#320) — loaded only when this recipe has a raw meat to prep.
-    let rawMeatTrays: Map<number, number | null> | null = null;
+    // Raw Meat station runs (raw kg + trays), counted exactly as the station
+    // counts them (#320) — loaded when this recipe has a raw meat line or a
+    // sub-recipe a raw meat could sit in.
+    const hasDirectRawMeat = (rowsRes.rows as any[]).some(r => r.category === "raw_meat");
+    const meatRuns: Map<number, RawMeatRun> = hasDirectRawMeat || recipesWithSubRecipes.has(Number(item.recipe_id))
+      ? await loadRawMeatRuns({
+          recipeId: item.recipe_id,
+          portionsPerBatch: Number(item.portions_per_batch) || 10,
+          batchesTarget: batches,
+        })
+      : new Map();
+    const addQty = (ingredientId: number, qty: number) => {
+      byIngredient[ingredientId] = (byIngredient[ingredientId] ?? 0) + qty;
+      (byPlan[item.plan_id] ??= {})[ingredientId] = ((byPlan[item.plan_id] ?? {})[ingredientId] ?? 0) + qty;
+    };
+    const tinKeyFor = (ingredientId: number, tin: number) => `${item.plan_id}_${item.recipe_id}_${ingredientId}_${tin}`;
 
     for (const row of rowsRes.rows as any[]) {
       // Only lines weighed into prep tins (lib/stock-usage-rules.ts — the
@@ -169,13 +197,8 @@ export async function computeOutstandingPrepRaw(
         ingredientName: row.ingredient_name ?? null,
       }) !== "prep") continue;
 
-      if (row.category === "raw_meat" && rawMeatTrays == null) {
-        rawMeatTrays = await loadRawMeatTrays({
-          recipeId: item.recipe_id,
-          portionsPerBatch: Number(item.portions_per_batch) || 10,
-          batchesTarget: batches,
-        });
-      }
+      // A tray-counted meat is done below, from its whole run.
+      if (row.category === "raw_meat" && meatRuns.get(row.ingredient_id)?.trays != null) continue;
 
       // The station's own tins/trays (#320 + #325): the Raw Meat station's
       // trays for a meat with a tray capacity, Main Prep's one-tin-per-
@@ -187,7 +210,6 @@ export async function computeOutstandingPrepRaw(
         mixingTinOverride: item.mixing_tin_override ?? null,
         tinOverride: overrideMap.get(`${item.plan_id}_${item.recipe_id}_${row.ingredient_id}`) ?? null,
         oneTinPerRecipe: !!row.one_tin_per_recipe,
-        rawMeatTrays: row.category === "raw_meat" ? rawMeatTrays?.get(row.ingredient_id) ?? null : null,
       });
       if (tinCount <= 0) continue;
 
@@ -201,7 +223,7 @@ export async function computeOutstandingPrepRaw(
       if (rawQty <= 0) continue;
 
       const checkedAtStr = checkedAtByIngredient[row.ingredient_id];
-      const tinKey = (tin: number) => `${item.plan_id}_${item.recipe_id}_${row.ingredient_id}_${tin}`;
+      const tinKey = (tin: number) => tinKeyFor(row.ingredient_id, tin);
       const tickedAtMs = new Map<number, number>();
       for (let tin = 1; tin <= tinCount; tin++) {
         const doneAt = completedAtByTin.get(tinKey(tin));
@@ -224,10 +246,36 @@ export async function computeOutstandingPrepRaw(
         only,
       });
       if (!(qty > 0)) continue;
-      byIngredient[row.ingredient_id] = (byIngredient[row.ingredient_id] ?? 0) + qty;
-      (byPlan[item.plan_id] ??= {})[row.ingredient_id] =
-        ((byPlan[item.plan_id] ?? {})[row.ingredient_id] ?? 0) + qty;
+      addQty(row.ingredient_id, qty);
     }
+
+    // Tray-counted raw meats: the station's whole run (direct lines and
+    // sub-recipes), the station's trays, the same timing and deferral rules.
+    const meatQty = trayMeatOutstanding({
+      meats: meatRuns,
+      tickedAtMs: iid => {
+        const m = new Map<number, number>();
+        const trays = meatRuns.get(iid)?.trays ?? 0;
+        for (let tin = 1; tin <= trays; tin++) {
+          const doneAt = completedAtByTin.get(tinKeyFor(iid, tin));
+          if (doneAt) m.set(tin, doneAt.getTime());
+        }
+        return m;
+      },
+      checkedAtMs: iid => {
+        const at = checkedAtByIngredient[iid];
+        return at ? new Date(at).getTime() : null;
+      },
+      only: isBacklog
+        ? iid => {
+            const set = new Set<number>();
+            const trays = meatRuns.get(iid)?.trays ?? 0;
+            for (let tin = 1; tin <= trays; tin++) if (deferredTins.has(tinKeyFor(iid, tin))) set.add(tin);
+            return set;
+          }
+        : undefined,
+    });
+    for (const [iid, qty] of meatQty) addQty(iid, qty);
   }
 
   for (const k of Object.keys(byIngredient)) {
