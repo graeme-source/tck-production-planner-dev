@@ -33,6 +33,7 @@ import {
 import { clampBoxes, localDeliveryBoxLabels, localDeliveryLabelHtml, MAX_LOCAL_BOXES } from "@/lib/local-delivery-label";
 import { shouldReclaimScanFocus } from "@/lib/scan-focus";
 import { ApcBatchBookingDialog } from "@/components/apc-batch-booking";
+import { ApcDuplicateConsignmentsCard } from "@/components/apc-duplicate-consignments-card";
 import { bookingRunLabel, useBookingRun } from "@/hooks/use-booking-run";
 import { BookingIssuesButton } from "@/components/apc-booking-issues/issues-button";
 import { enqueueComplete, resumeQueue, setQueueHandlers, type CompleteResult as QueuedCompleteResult } from "@/lib/fulfil-queue";
@@ -4679,6 +4680,8 @@ export default function Fulfilment() {
           the dessert labels — shown, not explained: no step pills (Graeme,
           13 Nov 2026). Under the day's headline, above the orders. */}
       <div ref={stepsRef} className="space-y-2 scroll-mt-4">
+        {/* Orders booked twice at APC today (7 Dec 2026): cancel the spares. */}
+        <ApcDuplicateConsignmentsCard onChanged={() => { void refetchBooked(); void refetch(); }} />
         {needLabelCount > 0 && (
           <div className="glass-panel rounded-2xl border-2 border-blue-300 dark:border-blue-800 bg-blue-50/60 dark:bg-blue-950/20 p-4 flex items-center gap-3 flex-wrap">
             <span className="text-lg font-bold text-blue-900 dark:text-blue-200">
