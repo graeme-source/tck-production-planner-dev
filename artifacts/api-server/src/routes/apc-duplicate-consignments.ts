@@ -20,7 +20,7 @@ import { sql } from "drizzle-orm";
 import { validate } from "../middleware/validate";
 import { requireFeature } from "../lib/feature-access";
 import { londonDateString } from "../lib/london-time";
-import { spareConsignments, stillSpare, type LiveConsignment } from "../lib/apc-duplicate-consignments";
+import { SPARE_CANCELLED_REASON, spareCancelledReason, spareConsignments, stillSpare, type LiveConsignment } from "../lib/apc-duplicate-consignments";
 import { bookingBusyMessage } from "../lib/apc-booking-run";
 import { acquireBookingRun } from "../services/apc-booking-run";
 import { markCancelledInApc } from "../lib/apc-consignment-ledger";
@@ -52,7 +52,16 @@ async function apcBase(): Promise<string | undefined> {
 router.get("/duplicate-consignments", requireCourier, async (_req: Request, res: Response) => {
   try {
     const { orders, leftAlone } = spareConsignments(await todaysLive());
-    res.json({ date: londonDateString(), orders, leftAlone, spareCount: orders.reduce((n, o) => n + o.spares.length, 0) });
+    // Spares already cancelled today: the screen says so for the rest of the day.
+    const done = await db.execute<{ n: number }>(sql`
+      SELECT count(*)::int AS n FROM apc_consignments
+       WHERE cancelled_reason LIKE ${SPARE_CANCELLED_REASON + "%"}
+         AND (cancelled_at AT TIME ZONE 'UTC' AT TIME ZONE 'Europe/London')::date = ${londonDateString()}::date`);
+    res.json({
+      date: londonDateString(), orders, leftAlone,
+      spareCount: orders.reduce((n, o) => n + o.spares.length, 0),
+      cancelledToday: done.rows[0]?.n ?? 0,
+    });
   } catch (err) {
     console.error("[apc-duplicates] list failed:", err instanceof Error ? err.message : err);
     res.status(500).json({ error: "Couldn't check for orders booked twice" });
@@ -82,7 +91,7 @@ router.post("/duplicate-consignments/cancel-spares", requireCourier, validate(ca
       lock.progress(cancelled.length + failed.length);
       try {
         await cancelShipment(waybill, base);
-        await markCancelledInApc(waybill, `booked twice — spare cancelled${who ? ` by ${who}` : ""}`);
+        await markCancelledInApc(waybill, spareCancelledReason(who));
         cancelled.push(waybill);
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);

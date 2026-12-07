@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { spareConsignments, stillSpare, type LiveConsignment } from "./apc-duplicate-consignments";
+import { SPARE_CANCELLED_REASON, spareCancelledReason, spareConsignments, stillSpare, type LiveConsignment } from "./apc-duplicate-consignments";
 
 // Graeme, 7 Dec 2026: 89 orders were booked twice. Only the spare may be
 // cancelled — never the label that goes on the box.
@@ -44,5 +44,13 @@ describe("stillSpare", () => {
   it("never cancels the kept label, or anything that isn't a spare any more", () => {
     const { orders } = spareConsignments([row("old", 1, "2026-12-07T08:01:10Z"), row("new", 1, "2026-12-07T08:02:40Z")]);
     expect(stillSpare(["old", "new", "something-else", "old"], orders)).toEqual(["old"]);
+  });
+});
+
+describe("spareCancelledReason", () => {
+  it("always starts with the words the day's count looks for", () => {
+    // The rows cancelled on 7 Dec 2026 say exactly this.
+    expect(spareCancelledReason("Graeme Carter")).toBe("booked twice — spare cancelled by Graeme Carter");
+    expect(spareCancelledReason(null)).toBe(SPARE_CANCELLED_REASON);
   });
 });

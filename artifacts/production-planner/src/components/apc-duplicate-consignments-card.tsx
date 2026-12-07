@@ -5,7 +5,9 @@
  * spare. This card says how many spares there are and cancels them at APC
  * on a confirm — only ever the spare, never the label that goes on the box
  * (the rule is on the server: api lib/apc-duplicate-consignments.ts).
- * Shows nothing when no order is booked twice. Objective C.
+ * A warning only when it's needed (Graeme, 7 Dec 2026): nothing shows on a
+ * day with no order booked twice; on a day spares were cancelled it says
+ * "Duplicates cancelled" for the rest of that day. Objective C.
  */
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -19,6 +21,8 @@ interface Duplicates {
   orders: Array<{ orderId: number; orderName: string | null; keep: string; spares: string[] }>;
   leftAlone: Array<{ orderId: number; orderName: string | null; why: string }>;
   spareCount: number;
+  /** Spares already cancelled at APC today. */
+  cancelledToday?: number;
 }
 interface CancelResult { asked: number; cancelled: number; failed: Array<{ waybill: string; error: string }>; skipped: number }
 
@@ -28,6 +32,7 @@ export function ApcDuplicateConsignmentsCard({ onChanged }: { onChanged?: () => 
   const qc = useQueryClient();
   const [confirming, setConfirming] = useState(false);
   const [result, setResult] = useState<CancelResult | null>(null);
+  const [dismissed, setDismissed] = useState(false);
 
   const q = useQuery<Duplicates>({
     queryKey: KEY,
@@ -35,7 +40,7 @@ export function ApcDuplicateConsignmentsCard({ onChanged }: { onChanged?: () => 
     queryFn: async ({ signal }) => {
       const res = await fetch(`${BASE}/api/fulfilment/duplicate-consignments`, { credentials: "include", signal });
       // No "Book APC labels" permission: nothing to show.
-      if (res.status === 403) return { date: "", orders: [], leftAlone: [], spareCount: 0 };
+      if (res.status === 403) return { date: "", orders: [], leftAlone: [], spareCount: 0, cancelledToday: 0 };
       if (!res.ok) throw new Error("Couldn't check for orders booked twice");
       return res.json();
     },
@@ -63,16 +68,19 @@ export function ApcDuplicateConsignmentsCard({ onChanged }: { onChanged?: () => 
   const d = q.data;
   const spares = d?.orders.flatMap(o => o.spares) ?? [];
   const nothingLeft = spares.length === 0 && (d?.leftAlone.length ?? 0) === 0;
-  if (!d || (nothingLeft && !result)) return null;
+  // The server's count survives a refresh and shows on every screen; the
+  // result just back from a cancel covers the moment before it is re-read.
+  const cancelledToday = Math.max(d?.cancelledToday ?? 0, result?.cancelled ?? 0);
+  if (!d || (nothingLeft && (cancelledToday === 0 || dismissed))) return null;
 
-  if (nothingLeft && result) {
+  if (nothingLeft) {
     return (
       <div className="rounded-2xl border-2 border-emerald-400 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/30 p-4 flex items-center gap-3">
         <CheckCircle2 className="w-6 h-6 text-emerald-600 shrink-0" />
         <p className="flex-1 text-base font-semibold text-emerald-900 dark:text-emerald-100">
-          {result.cancelled} spare {result.cancelled === 1 ? "consignment" : "consignments"} cancelled at APC. Every order now has one label.
+          Duplicates cancelled: {cancelledToday} spare {cancelledToday === 1 ? "consignment" : "consignments"} cancelled at APC today. Every order has one label.
         </p>
-        <button onClick={() => setResult(null)} aria-label="Dismiss" className="p-2 rounded-lg hover:bg-emerald-100 dark:hover:bg-emerald-900/40"><X className="w-5 h-5" /></button>
+        <button onClick={() => setDismissed(true)} aria-label="Dismiss" className="p-2 rounded-lg hover:bg-emerald-100 dark:hover:bg-emerald-900/40"><X className="w-5 h-5" /></button>
       </div>
     );
   }

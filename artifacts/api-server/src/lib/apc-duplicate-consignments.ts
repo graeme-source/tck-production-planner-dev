@@ -53,3 +53,9 @@ export function stillSpare(asked: readonly string[], orders: readonly DuplicateO
   const spares = new Set(orders.flatMap(o => o.spares));
   return [...new Set(asked)].filter(w => spares.has(w));
 }
+
+/** What a cancelled spare's row says, so the day's cancelled spares can be
+ *  counted afterwards (the packing screen says "Duplicates cancelled" for
+ *  the rest of that day). */
+export const SPARE_CANCELLED_REASON = "booked twice — spare cancelled";
+export const spareCancelledReason = (who: string | null): string => `${SPARE_CANCELLED_REASON}${who ? ` by ${who}` : ""}`;
