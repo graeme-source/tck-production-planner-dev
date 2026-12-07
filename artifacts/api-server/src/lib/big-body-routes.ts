@@ -32,4 +32,7 @@ export const BIG_BODY_JSON_ROUTES: Readonly<Record<string, string>> = {
   "/api/recipes/:id/shopify-product/create": "2mb",
   // …and "Add nutrition table" on a recipe's existing products (same PNG).
   "/api/recipes/:id/shopify-product/nutrition": "2mb",
+  // Talking to AI Jane before a report: up to 6 photos she looks at, each
+  // shrunk by the app to ≤1 400 000 base64 characters (checked in the route).
+  "/api/report-chat/live": "10mb",
 };

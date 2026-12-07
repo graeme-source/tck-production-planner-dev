@@ -1,5 +1,5 @@
 import { Fragment, useState, useRef, useEffect, useCallback } from "react";
-import { Send, Loader2, User as UserIcon, Plus, BookOpen, X, Save, MessagesSquare, Trash2, ChefHat, Paperclip, ImageIcon, ArrowLeft } from "lucide-react";
+import { Send, Loader2, User as UserIcon, Plus, BookOpen, X, Save, MessagesSquare, Trash2, ChefHat, Camera, ImageIcon, ArrowLeft } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useTeamListDock, useViewportWidth } from "@/hooks/use-team-list-dock";
 import { janeDockWidth } from "@/lib/jane-dock";
@@ -35,6 +35,8 @@ interface PendingImage {
   previewUrl: string;
   bytes: number;
   name: string;
+  /** The photo itself, so it can go on to a report form (1 Dec 2026, #423). */
+  file: File;
 }
 
 const ALLOWED_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
@@ -181,6 +183,12 @@ export function FoundersAssistant({ open, onClose, isFounder, canDock = false, o
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
+  // Photos sent to Jane in this conversation: when she opens Report issue
+  // they arrive on the form already attached (Graeme, 1 Dec 2026, #423).
+  const sentFilesRef = useRef<File[]>([]);
+  const withPhotos = useCallback((request: JaneFormRequest): JaneFormRequest =>
+    request.kind === "issue" && sentFilesRef.current.length > 0 ? { ...request, files: [...sentFilesRef.current] } : request, []);
   const nextIdRef = useRef(1);
 
   const addFiles = useCallback(async (files: FileList | File[]) => {
@@ -211,6 +219,7 @@ export function FoundersAssistant({ open, onClose, isFounder, canDock = false, o
           previewUrl,
           bytes: f.size,
           name: f.name,
+          file: f,
         }]);
       } catch (err) {
         setError(err instanceof Error ? err.message : "Failed to read image");
@@ -329,6 +338,7 @@ export function FoundersAssistant({ open, onClose, isFounder, canDock = false, o
     const assistantId = nextIdRef.current++;
     setMessages([...history, { id: assistantId, role: "assistant", content: "" }]);
     setInput("");
+    sentFilesRef.current = [...sentFilesRef.current, ...pendingImages.map(p => p.file)];
     clearPendingImages();
     setStreaming(true);
     setError(null);
@@ -415,7 +425,7 @@ export function FoundersAssistant({ open, onClose, isFounder, canDock = false, o
           }
         }
       }
-      if (formToOpen) onOpenForm?.(formToOpen);
+      if (formToOpen) onOpenForm?.(withPhotos(formToOpen));
       loadThreads();
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Network error";
@@ -424,7 +434,7 @@ export function FoundersAssistant({ open, onClose, isFounder, canDock = false, o
     } finally {
       setStreaming(false);
     }
-  }, [messages, streaming, ensureThread, loadThreads, pendingImages, clearPendingImages, onOpenForm]);
+  }, [messages, streaming, ensureThread, loadThreads, pendingImages, clearPendingImages, onOpenForm, withPhotos]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -434,6 +444,7 @@ export function FoundersAssistant({ open, onClose, isFounder, canDock = false, o
   const newConversation = () => {
     if (streaming) return;
     setMessages([welcomeMessage(isFounder)]);
+    sentFilesRef.current = [];
     setAddCards({});
     setActiveThreadId(null);
     setError(null);
@@ -450,6 +461,7 @@ export function FoundersAssistant({ open, onClose, isFounder, canDock = false, o
         ? [welcomeMessage(isFounder)]
         : detail.messages.map(m => ({ id: nextIdRef.current++, role: m.role, content: m.content as MessageContent }));
       setMessages(msgs);
+      sentFilesRef.current = [];
       setActiveThreadId(id);
       setError(null);
       setToolEvents([]);
@@ -468,6 +480,7 @@ export function FoundersAssistant({ open, onClose, isFounder, canDock = false, o
       setThreads(prev => prev.filter(t => t.id !== id));
       if (activeThreadId === id) {
         setActiveThreadId(null);
+        sentFilesRef.current = [];
         setMessages([welcomeMessage(isFounder)]);
       }
     } catch (err) {
@@ -747,7 +760,7 @@ export function FoundersAssistant({ open, onClose, isFounder, canDock = false, o
             {(addCards[msg.id] ?? []).map(card => (
               <div key={card.key} className="pl-10 pr-2">
                 {card.type === "form"
-                  ? <JaneFormCard request={card.request} onOpen={() => onOpenForm?.(card.request)} />
+                  ? <JaneFormCard request={card.request} onOpen={() => onOpenForm?.(withPhotos(card.request))} />
                   : <JaneDraftCard draft={card.draft} />}
               </div>
             ))}
@@ -812,15 +825,38 @@ export function FoundersAssistant({ open, onClose, isFounder, canDock = false, o
               e.target.value = "";
             }}
           />
+          {/* The same two choices as the report form, always on show
+              (Graeme, 1 Dec 2026, #423): the camera, or a photo already taken. */}
+          <input
+            ref={cameraInputRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            className="hidden"
+            onChange={e => {
+              if (e.target.files?.length) addFiles(e.target.files);
+              e.target.value = "";
+            }}
+          />
+          <button
+            type="button"
+            onClick={() => cameraInputRef.current?.click()}
+            disabled={streaming || pendingImages.length >= MAX_IMAGES_PER_MESSAGE}
+            className="flex-shrink-0 w-11 h-11 rounded-xl border border-border bg-background flex items-center justify-center hover:bg-secondary disabled:opacity-40 transition-colors"
+            aria-label="Take photo"
+            title="Take photo"
+          >
+            <Camera className="w-5 h-5" />
+          </button>
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
             disabled={streaming || pendingImages.length >= MAX_IMAGES_PER_MESSAGE}
             className="flex-shrink-0 w-11 h-11 rounded-xl border border-border bg-background flex items-center justify-center hover:bg-secondary disabled:opacity-40 transition-colors"
-            aria-label="Attach image"
-            title="Attach image (or drag & drop)"
+            aria-label="Add from device"
+            title="Add from device (or drag & drop)"
           >
-            <Paperclip className="w-5 h-5" />
+            <ImageIcon className="w-5 h-5" />
           </button>
           <textarea
             value={input}

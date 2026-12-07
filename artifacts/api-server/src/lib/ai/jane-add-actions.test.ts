@@ -38,6 +38,10 @@ describe("janeAddTools", () => {
     expect(kindEnum).toEqual(["improvement", "issue"]);
     expect(tools[0].description).not.toContain("incident");
   });
+  it("tells only people with the accident form not to use it for photos", () => {
+    expect(janeAddTools(ALL)[0].description).toContain("never send anyone to the accident / incident form just to attach a photo");
+    expect(janeAddTools(["improvement", "issue"])[0].description).toContain("never ask them to add those again)");
+  });
   it("offers nothing to someone who can add nothing", () => {
     expect(janeAddTools([])).toEqual([]);
   });

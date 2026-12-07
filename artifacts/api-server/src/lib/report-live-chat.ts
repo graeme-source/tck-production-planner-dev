@@ -18,7 +18,7 @@ import { executeJaneDataTool, janeDataTools } from "./ai/jane-data-tools";
 import { matchesAreaFilter, type TriageStatus } from "./issue-pipeline-rules";
 import { isStillOpen, plainReportStatus, rankBySharedWords } from "./issue-report-check-rules";
 import { londonDateString } from "./london-time";
-import { draftFromTheirWords, keepKnownPath, keepKnownSops, trimLiveHistory, type LiveTurn, type ReportArea } from "./report-live-chat-rules";
+import { draftFromTheirWords, keepKnownPath, keepKnownSops, keepLatestImages, liveTurnContent, trimLiveHistory, type LiveTurn, type ReportArea } from "./report-live-chat-rules";
 
 export interface LiveReply {
   message: string;
@@ -40,6 +40,7 @@ How to help:
 - When you've given a fix, ask whether it sorted it.
 - If it needs a person to fix it (something broken, a bug in the app, a supplier, a decision only a manager or Graeme can make), say so plainly and tell them to tap "Write my report" — you'll write it up from this chat.
 - SAFETY FIRST: if anyone could get hurt or food could be unsafe, tell them to stop, make it safe, tell a manager now, and tap "Write my report" straight away. Don't troubleshoot a safety problem.
+- PHOTOS: they can add photos right here in this chat, with the "Take photo / video" and "Add from device" buttons under the message box. Look at every photo they send and use what you see (a label, damage, a screen, a reading). If a photo would help you understand, ask for one. Photos and videos added in this chat go with the report automatically when they tap "Write my report", so they never need to add them again. You can't watch videos, but they are still attached to the report. A line like "[Added 1 photo]" in their message just marks that they attached something. Never send anyone to the "Report accident / incident / foreign object" form just to attach a photo: that form is only for accidents, injuries and foreign objects.
 - You can't change anything in the app, move stock, or contact anyone. Never claim you have.
 - Call an SOP by its title, never its number (the number means nothing on the floor); the app shows it as a button they can open.
 - Plain, warm, short: two or three sentences, like a helpful colleague on the floor. No headings, no lists of more than three steps, no mention of tools or searching.
@@ -116,7 +117,7 @@ export async function liveTurn(area: ReportArea, history: LiveTurn[], access: Ja
   // Strict only for this chat's own tools: the data tools' filter values are
   // deliberately open-typed, which strict mode rejects.
   const tools = [...strictTools([...BASE_TOOLS, REPLY_TOOL]), ...janeDataTools(access)];
-  const messages: Anthropic.MessageParam[] = trimLiveHistory(history).map(t => ({ role: t.role, content: t.text }));
+  const messages: Anthropic.MessageParam[] = keepLatestImages(trimLiveHistory(history)).map(t => ({ role: t.role, content: liveTurnContent(t) }));
   const seenSops = new Map<number, string>();
   const seenPaths = new Set<string>();
   const openIssues = new Set<number>();
@@ -174,6 +175,7 @@ export async function liveTurn(area: ReportArea, history: LiveTurn[], access: Ja
 const REPORT_PROMPT = `Write the problem report from this chat between a team member and AI Jane at The Calzone Kitchen. It goes to the person who'll fix it, so make it complete and plain:
 - First line: the problem in one sentence.
 - Then short lines: where it happened (station, screen, machine), what they saw, what they already tried (including anything Jane suggested and whether it worked), and anything Jane found (an SOP, an earlier report, figures from the app).
+- "[Added 1 photo]" in a message means they attached a photo or video in the chat. Those are attached to the report automatically: say what they showed if the chat says so, never describe a picture you haven't been told about, and never say a photo is missing.
 - Their words, not Jane's opinions. Name SOPs by title, not number. No headings, no markdown, no greeting. Under 120 words.`;
 
 /** The report, written from the chat; their own words if that fails. */
