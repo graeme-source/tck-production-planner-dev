@@ -28,6 +28,9 @@ export interface JaneFormRequest {
   safety?: boolean;
   mode?: "idea" | "done";
   link?: string;
+  /** Photos sent to Jane in the chat, carried to a form that takes them
+   *  (Report issue, 1 Dec 2026). Added by the chat, never by the event. */
+  files?: File[];
 }
 
 export type TodoPriority = "urgent" | "high" | "normal" | "low";

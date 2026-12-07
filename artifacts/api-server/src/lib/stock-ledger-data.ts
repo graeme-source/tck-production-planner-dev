@@ -66,7 +66,7 @@ export interface LoadedLedger {
 const ms = (v: unknown): number => new Date(v as string).getTime();
 const idList = (ids: number[]) => sql.join(ids.map(id => sql`${id}`), sql`, `);
 
-interface DirectLine {
+export interface DirectLine {
   lineId: number;
   ingredientId: number;
   quantity: number;
@@ -80,14 +80,14 @@ interface DirectLine {
   oneTinPerRecipe: boolean;
 }
 
-interface SubLine {
+export interface SubLine {
   lineId: number;
   subRecipeId: number;
   quantity: number;
   includeInFillingMix: boolean;
 }
 
-interface RecipeShape {
+export interface RecipeShape {
   portionsPerBatch: number;
   packSize: number;
   direct: DirectLine[];
@@ -96,7 +96,7 @@ interface RecipeShape {
 }
 
 /** Channel of a direct line; a marinade line follows its meat. */
-function lineChannel(line: DirectLine, shape: RecipeShape): DirectLineChannel {
+export function lineChannel(line: DirectLine, shape: RecipeShape): DirectLineChannel {
   const info = (l: DirectLine) => ({
     isTopping: l.isTopping, includeInFillingMix: l.includeInFillingMix, category: l.category, ingredientName: l.name,
   });
@@ -107,7 +107,7 @@ function lineChannel(line: DirectLine, shape: RecipeShape): DirectLineChannel {
   return directLineChannel(info(line));
 }
 
-async function loadRecipeShapes(recipeIds: number[]): Promise<Map<number, RecipeShape>> {
+export async function loadRecipeShapes(recipeIds: number[]): Promise<Map<number, RecipeShape>> {
   const shapes = new Map<number, RecipeShape>();
   if (recipeIds.length === 0) return shapes;
   const list = idList(recipeIds);

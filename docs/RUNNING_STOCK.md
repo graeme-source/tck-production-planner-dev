@@ -82,6 +82,12 @@ still-to-prep counts only unticked ones (`isTinOutstanding` with "now"). The
 plan being ordered for already counts its whole requirement, so its own usage
 since the count is added back. Tested in `stock-ledger.test.ts`.
 
+Raw meat counts the Raw Meat station's trays for the meat's whole run,
+sub-recipes included (7 Dec 2026): diced beef inside Red Wine Braised Beef
+is ticked on trays at the station, so its unticked trays come off the stock
+too (`trayMeatOutstanding`, regression test
+`outstanding-prep-sub-recipe-meat.test.ts`).
+
 ## Accuracy (read-only mirror of live, 6 weeks to 14 Oct 2026)
 
 The gap is |counted − expected| as a share of the bigger of the expected stock

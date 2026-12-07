@@ -12,13 +12,22 @@ import { aggregateIngredients, resolveRecipeIngredients, roundByUnit } from "./i
 import { loadRawMeatMarinades } from "./raw-meat-marinades";
 import { stationRawMeatTrays, type TrayMeatRow } from "./stock-usage-rules";
 
-/** Trays per raw meat for one plan item, exactly as the Raw Meat station
- *  computes them. Only raw_meat-category ingredients appear in the map. */
-export async function loadRawMeatTrays(input: {
+/** One raw meat in a recipe run, as the Raw Meat station shows it: its raw
+ *  quantity for the whole run (direct lines AND every sub-recipe it sits in
+ *  — the station aggregates the resolved recipe) and its trays (null = no
+ *  tray capacity, the station shows nothing to tick). */
+export interface RawMeatRun {
+  rawQty: number;
+  trays: number | null;
+}
+
+/** Raw meats for one plan item, exactly as the Raw Meat station computes
+ *  them. Only raw_meat-category ingredients appear in the map. */
+export async function loadRawMeatRuns(input: {
   recipeId: number;
   portionsPerBatch: number;
   batchesTarget: number;
-}): Promise<Map<number, number | null>> {
+}): Promise<Map<number, RawMeatRun>> {
   const { recipeId, portionsPerBatch, batchesTarget } = input;
   if (!(batchesTarget > 0)) return new Map();
   const resolved = await resolveRecipeIngredients(recipeId, portionsPerBatch, { skipToppings: true, mixExtraBatches: batchesTarget });
@@ -44,5 +53,17 @@ export async function loadRawMeatTrays(input: {
     // The station's own figure for the legacy grams-per-kg table.
     legacyRawMeatKgFor: id => (meats.find(m => m.ingredientId === id)?.rawQty ?? 0) / 1000,
   });
-  return stationRawMeatTrays(meats, marinades);
+  const trays = stationRawMeatTrays(meats, marinades);
+  return new Map(meats.map(m => [m.ingredientId, { rawQty: m.rawQty, trays: trays.get(m.ingredientId) ?? null }]));
+}
+
+/** Trays per raw meat for one plan item, exactly as the Raw Meat station
+ *  computes them. Only raw_meat-category ingredients appear in the map. */
+export async function loadRawMeatTrays(input: {
+  recipeId: number;
+  portionsPerBatch: number;
+  batchesTarget: number;
+}): Promise<Map<number, number | null>> {
+  const runs = await loadRawMeatRuns(input);
+  return new Map([...runs].map(([id, r]) => [id, r.trays]));
 }
