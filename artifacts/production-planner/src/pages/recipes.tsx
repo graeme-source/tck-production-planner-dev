@@ -1,6 +1,8 @@
 import { useState, useRef, useEffect, useMemo, useCallback, type ReactNode } from "react";
 import { toGrams, costPerKg, formatCostPerKg } from "@workspace/units";
 import { Link, useSearch } from "wouter";
+import { RecipeCrossSearch } from "@/components/recipe-cross-search";
+import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useListRecipes, useListIngredients, useListSubRecipes, useGetRecipe, useListCategoryDefaults, useGetUpfSummary, getGetRecipeQueryKey, getListRecipesQueryKey, getListIngredientsQueryKey, getGetUpfSummaryQueryKey } from "@workspace/api-client-react";
 import type { Recipe, RecipeDetail, RecipeIngredient, RecipeSubRecipe } from "@workspace/api-client-react";
@@ -1994,6 +1996,7 @@ export default function Recipes() {
 
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState("");
+  const debouncedSearchQuery = useDebouncedValue(searchQuery);
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [coreMenuOnly, setCoreMenuOnly] = useState(false);
   const [viewMode, setViewMode] = useState<"cards" | "table">("table");
@@ -2592,6 +2595,8 @@ export default function Recipes() {
           </table>
         </div>
       )}
+      {/* The same search, run over sub-recipes — only while searching. */}
+      <RecipeCrossSearch show="sub-recipes" query={debouncedSearchQuery} />
     </div>
   );
 }

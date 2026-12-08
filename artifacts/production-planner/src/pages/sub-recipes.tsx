@@ -1,5 +1,7 @@
 import { useState, useEffect, useRef, useMemo, type ReactNode } from "react";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
+import { useSearch } from "wouter";
+import { RecipeCrossSearch } from "@/components/recipe-cross-search";
 import { useListSubRecipes, useListIngredients, useGetSubRecipe, useGetUpfSummary, getGetSubRecipeQueryKey, getGetUpfSummaryQueryKey } from "@workspace/api-client-react";
 import { UpfChip, UpfPercentPill } from "@/components/upf-badge";
 import type { Ingredient, SubRecipeDetail, SubRecipe } from "@workspace/api-client-react";
@@ -1113,6 +1115,18 @@ export default function SubRecipes() {
   const addSubmitRef = useRef<(() => void) | null>(null);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [viewingId, setViewingId] = useState<number | null>(null);
+  // Deep link: /sub-recipes?edit=<id> opens that sub-recipe's editor once the
+  // list loads — the Recipes page's search results link here. Consumed once
+  // so closing the editor doesn't bounce it back open.
+  const searchStr = useSearch();
+  const editParamConsumedRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!subRecipes || editParamConsumedRef.current === searchStr) return;
+    const editId = Number(new URLSearchParams(searchStr).get("edit"));
+    if (!Number.isInteger(editId) || editId <= 0) return;
+    editParamConsumedRef.current = searchStr;
+    if (subRecipes.some(r => r.id === editId)) setEditingId(editId);
+  }, [subRecipes, searchStr]);
   // Same list controls as the recipes page — a sub-recipe is a recipe, so
   // browsing them should feel identical (Graeme, 2026-08-28).
   const [viewMode, setViewMode] = useState<"cards" | "table">("table");
@@ -1390,6 +1404,8 @@ export default function SubRecipes() {
           </div>
         ))}
       </div>
+      {/* The same search, run over recipes — only while searching. */}
+      <RecipeCrossSearch show="recipes" query={debouncedSearch} />
     </div>
   );
 }
