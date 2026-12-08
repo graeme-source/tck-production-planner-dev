@@ -3525,6 +3525,11 @@ async function startup() {
     void refreshSystemUpdatesSnapshot();
     setInterval(() => void refreshSystemUpdatesSnapshot(), 3 * 60 * 60_000).unref();
 
+    // Courier invoices → consignment lines by postcode district (Graeme,
+    // 8 Dec 2026). Read-only on the invoices; see the service.
+    const { startCourierInvoiceReader } = await import("./services/courier-invoice-reader");
+    startCourierInvoiceReader();
+
     // Rotating-special sync: keeps Shopify's `tck.current_special`
     // metafield and `current-special` product tag in step with the
     // planner's is_current_special flag. The planner flip (done after

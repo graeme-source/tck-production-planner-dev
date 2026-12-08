@@ -89,3 +89,4 @@ export * from "./people_pay";
 export * from "./fulfil_attempts";
 export * from "./ingredient_cost_history";
 export * from "./finish_time_records";
+export * from "./courier_invoice_lines";
