@@ -54,7 +54,7 @@ import { Link } from "wouter";
 import { format, parseISO } from "date-fns";
 import { SupplierNotesDialog } from "@/components/supplier-notes-dialog";
 import { useOrderEmailTemplate } from "@/hooks/use-order-email-template";
-import { OrderSplitDialog, OrderSplitsWaiting, useCancelOrderSplit, type OrderSplit } from "@/components/order-split-dialog";
+import { OrderSplitDialog, useCancelOrderSplit, type OrderSplit } from "@/components/order-split-dialog";
 import { splitDateLabel } from "@workspace/business-days";
 import { QrScanner } from "@/components/qr-scanner";
 import {
@@ -2409,9 +2409,10 @@ export default function Orders() {
         </div>
       )}
 
-      {/* Splits saved for another supplier's order day (#248 + #328) —
-          cancellable here until that order is placed. */}
-      {viewFilter === "pending" && <OrderSplitsWaiting onChanged={refreshCalc} />}
+      {/* Splits saved for another supplier's order day (#248 + #328) show on
+          the order lines themselves — where it was split from, and where it
+          lands — and are cancellable there. The separate "Splits waiting"
+          panel is gone (Graeme, 8 Dec 2026). */}
 
       {/* Ordered today → no automatic card today (#351/#384). Tapping a
           name is "Add supplier order" for that supplier. */}
@@ -2812,6 +2813,18 @@ export default function Orders() {
                                 <Scissors className="w-3 h-3" />
                                 {sp.packs} {packNoun(line.unit, sp.packs, line.packName)} split to {sp.targetSupplierName}, {splitDateLabel(sp.targetOrderDate)}
                                 {sp.status === "placed" ? " (ordered)" : ""}
+                                {sp.status === "pending" && (
+                                  <button
+                                    type="button"
+                                    disabled={cancelSplit.isPending}
+                                    onClick={() => {
+                                      if (window.confirm(`Cancel this split? ${sp.packs} ${packNoun(line.unit, sp.packs, line.packName)} of ${line.ingredientName} won't be ordered from ${sp.targetSupplierName}.`)) cancelSplit.mutate(sp.id);
+                                    }}
+                                    className="ml-1 underline underline-offset-2 text-muted-foreground hover:text-destructive"
+                                  >
+                                    Cancel split
+                                  </button>
+                                )}
                               </span>
                             ))}
                             {unconfirmedPriceIds.has(line.ingredientId) && (

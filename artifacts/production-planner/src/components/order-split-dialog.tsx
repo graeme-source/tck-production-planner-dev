@@ -203,7 +203,7 @@ export function OrderSplitDialog({
   );
 }
 
-/** Pending splits, soonest first — the "Splits waiting" panel on Orders. */
+/** Pending splits, soonest first. */
 export function useOrderSplits() {
   return useQuery<OrderSplit[]>({
     queryKey: ORDER_SPLITS_KEY,
@@ -234,53 +234,4 @@ export function useCancelOrderSplit(onDone?: () => void) {
     },
     onError: (err: Error) => toast({ title: "Split not cancelled", description: err.message, variant: "destructive" }),
   });
-}
-
-/** Big-card list of splits still waiting for their order day. */
-export function OrderSplitsWaiting({ onChanged }: { onChanged?: () => void }) {
-  const { data: splits = [] } = useOrderSplits();
-  const cancel = useCancelOrderSplit(onChanged);
-  const [confirmId, setConfirmId] = useState<number | null>(null);
-  if (splits.length === 0) return null;
-  return (
-    <section className="rounded-2xl border-2 border-sky-300 dark:border-sky-800 bg-sky-50 dark:bg-sky-950/30 p-4">
-      <h2 className="text-lg font-semibold flex items-center gap-2 mb-3">
-        <Scissors className="w-5 h-5" /> Splits waiting for their order day
-      </h2>
-      <div className="grid gap-3 grid-cols-1 md:grid-cols-2 xl:grid-cols-3">
-        {splits.map(s => (
-          <div key={s.id} className="rounded-xl bg-background border border-border p-4 flex flex-col gap-2">
-            <div className="text-base font-semibold">{s.packs} × {s.ingredientName ?? `Ingredient #${s.ingredientId}`}</div>
-            <div className="text-sm">
-              On <b>{s.targetSupplierName}</b>&apos;s order, {splitDateLabel(s.targetOrderDate)}
-            </div>
-            <div className="text-xs text-muted-foreground">{s.label}</div>
-            {confirmId === s.id ? (
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  disabled={cancel.isPending}
-                  onClick={() => cancel.mutate(s.id, { onSettled: () => setConfirmId(null) })}
-                  className="flex-1 h-11 rounded-xl bg-destructive text-destructive-foreground font-semibold inline-flex items-center justify-center gap-2"
-                >
-                  {cancel.isPending && <Loader2 className="w-4 h-4 animate-spin" />} Yes, cancel it
-                </button>
-                <button type="button" onClick={() => setConfirmId(null)} className="h-11 px-4 rounded-xl border border-border">
-                  Keep
-                </button>
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setConfirmId(s.id)}
-                className="self-start h-11 px-4 rounded-xl border border-border text-sm font-medium inline-flex items-center gap-1.5 hover:bg-secondary"
-              >
-                <X className="w-4 h-4" /> Cancel split
-              </button>
-            )}
-          </div>
-        ))}
-      </div>
-    </section>
-  );
 }
