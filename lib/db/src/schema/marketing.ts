@@ -2,6 +2,7 @@ import { pgTable, serial, text, integer, timestamp, date, jsonb, boolean, primar
 import { sql } from "drizzle-orm";
 import { usersTable } from "./users";
 import { testBoxesTable } from "./test_boxes";
+import { menuChangesTable } from "./menu_changes";
 
 // Marketing calendar (migrations 0043 + 0135). Planned together by the
 // founder and the marketing team on the Sales & Marketing page. Column names
@@ -32,6 +33,8 @@ export const marketingEventsTable = pgTable("marketing_events", {
   color: text("color"),
   // Set on a test box's own event (migration 0136); dates follow the box.
   testBoxId: integer("test_box_id").references(() => testBoxesTable.id, { onDelete: "set null" }),
+  // Set on a menu change's own event (migration 0426); dates follow it.
+  menuChangeId: integer("menu_change_id").references(() => menuChangesTable.id, { onDelete: "set null" }),
   createdById: integer("created_by_id").references(() => usersTable.id, { onDelete: "set null" }),
   createdByName: text("created_by_name"),
   updatedById: integer("updated_by_id").references(() => usersTable.id, { onDelete: "set null" }),

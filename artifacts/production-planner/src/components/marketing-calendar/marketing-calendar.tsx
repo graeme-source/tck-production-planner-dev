@@ -45,6 +45,7 @@ import { AgendaList } from "./agenda-list";
 import { DraftsSection } from "./drafts-section";
 import { OffersManager } from "./offers-manager";
 import { ReusePhase } from "./reuse-phase";
+import { MenuChangesSection } from "@/components/menu-changes/calendar-section";
 
 const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
@@ -74,6 +75,13 @@ export function MarketingCalendar() {
   const [weeksAhead, setWeeksAhead] = useState(10);
   const [todaySignal, setTodaySignal] = useState(0);
   const [open, setOpen] = useState<{ id: number | null; newOn?: string; key: number } | null>(null);
+  // A menu change's phase opens the menu change, not the phase editor: its
+  // dates and name follow the change (8 Dec 2026).
+  const [menuChangeOpen, setMenuChangeOpen] = useState<number | null>(null);
+  const openPhase = (p: Phase) => {
+    if (p.menuChangeId != null) setMenuChangeOpen(p.menuChangeId);
+    else setOpen({ id: p.id, key: p.id });
+  };
   const [openEmail, setOpenEmail] = useState<CalEmail | null>(null);
   const [offersOpen, setOffersOpen] = useState(false);
   const [reuseOpen, setReuseOpen] = useState(false);
@@ -197,6 +205,10 @@ export function MarketingCalendar() {
       {emailsQ.data?.error && <p className="text-sm text-amber-700 dark:text-amber-400">Klaviyo emails: {emailsQ.data.error}</p>}
       {emailsQ.data && !emailsQ.data.connected && <p className="text-sm text-muted-foreground">Klaviyo isn't connected, so no emails show.</p>}
 
+      {/* Product drops, launches and recipes leaving: each is a phase below
+          and drives the ordering advice on the Orders page. */}
+      <MenuChangesSection today={today} openId={menuChangeOpen} onOpen={setMenuChangeOpen} />
+
       {/* Drafts with no send date aren't on any day — their own collapsible
           section, above the list and the month grid alike. */}
       <DraftsSection drafts={undated} canApprove={canApprove} onOpenEmail={setOpenEmail} />
@@ -211,7 +223,7 @@ export function MarketingCalendar() {
           canApprove={canApprove}
           loading={loading}
           settled={settled}
-          onOpenPhase={p => setOpen({ id: p.id, key: p.id })}
+          onOpenPhase={openPhase}
           onOpenEmail={setOpenEmail}
           onEarlier={() => setWeeksBack(n => n + MORE_WEEKS)}
           onLater={() => setWeeksAhead(n => n + MORE_WEEKS)}
@@ -228,7 +240,7 @@ export function MarketingCalendar() {
               today={today}
               phases={phases}
               emails={emails}
-              onOpenPhase={p => setOpen({ id: p.id, key: p.id })}
+              onOpenPhase={openPhase}
               onOpenEmail={setOpenEmail}
               onAddOn={newPhase}
               onDatesChange={onDatesChange}

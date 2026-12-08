@@ -146,7 +146,7 @@ export function MonthGrid({ month, today, phases, emails, onOpenPhase, onOpenEma
                   }
                   const p = seg.event;
                   const group = customerGroupChip(p.customerGroup);
-                  const fixedDates = p.testBoxId != null;
+                  const fixedDates = p.testBoxId != null || p.menuChangeId != null;
                   return (
                     <div
                       key={`${p.id}-${week[0]}`}

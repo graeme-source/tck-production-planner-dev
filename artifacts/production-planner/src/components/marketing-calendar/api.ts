@@ -25,6 +25,8 @@ export interface Phase {
   source: string;
   /** Set on a test box's own phase: its dates follow the box. */
   testBoxId: number | null;
+  /** Set on a menu change's own phase (product drop / launch): its dates follow it. */
+  menuChangeId?: number | null;
   createdBy: Person | null;
   updatedBy: Person | null;
   createdAt: string;

@@ -1,6 +1,7 @@
 import { Fragment, useState, useEffect, useCallback, useRef, type ReactNode } from "react";
 import { clearIngredientMark, OUTSTANDING_KEY } from "@/components/queued-production/api";
 import { QueuedOrdersReminder } from "@/components/queued-production/orders-reminder";
+import { MenuChangeOrdersAdvice } from "@/components/menu-changes/orders-advice";
 import { DespatchPackagingBanner } from "@/components/despatch-packaging/banner";
 import { FORECAST_KEY as PACKAGING_FORECAST_KEY } from "@/components/despatch-packaging/api";
 import { WishListToBuy } from "@/components/wish-list/orders-to-buy";
@@ -2250,6 +2251,9 @@ export default function Orders() {
 
       <DespatchPackagingBanner canManage={canManageOrders} />
 
+      {/* A recipe coming onto or off the menu soon: what to think about
+          ordering. Shows nothing unless one is due (8 Dec 2026). */}
+      <MenuChangeOrdersAdvice canLock={canManageOrders} />
       <QueuedOrdersReminder />
 
       <WishListToBuy />

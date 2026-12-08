@@ -77,6 +77,8 @@ function phaseJson(e: EventRow) {
     source: e.source,
     /** Set on a test box's own phase: its dates follow the box. */
     testBoxId: e.testBoxId,
+    /** Set on a menu change's own phase (product drop / launch): its dates follow it. */
+    menuChangeId: e.menuChangeId,
     createdBy: e.createdByName ? { id: e.createdById, name: e.createdByName } : null,
     updatedBy: e.updatedByName ? { id: e.updatedById, name: e.updatedByName } : null,
     createdAt: e.createdAt.toISOString(),
