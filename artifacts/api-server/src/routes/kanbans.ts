@@ -1,5 +1,6 @@
 import { Router, type IRouter } from "express";
 import { recordKanbanPullCount } from "../lib/kanban-pull-count";
+import { queueKanbanForToday } from "../lib/kanban-queue";
 import { kanbanOrderUnitLabel } from "../lib/kanban-card-text";
 import { recordWarningAction } from "../lib/warning-log";
 import { db, kanbanItemsTable, ingredientsTable, suppliersTable, usersTable, recipesTable, subRecipesTable } from "@workspace/db";
@@ -566,38 +567,11 @@ router.post("/queue", async (req, res) => {
     return;
   }
 
-  const today = londonDateString();
   const userId = req.session.userId ?? null;
   // The dialog lets the operator order from a secondary supplier, so the
   // chosen supplier wins over the ingredient's default.
   const effectiveSupplierId = supplierId != null ? Number(supplierId) : (ing.supplierId ?? null);
-
-  // One live state row per ingredient — reuse the latest if present.
-  const [existing] = await db
-    .select({ id: kanbanItemsTable.id, status: kanbanItemsTable.status, orderDayTarget: kanbanItemsTable.orderDayTarget })
-    .from(kanbanItemsTable)
-    .where(eq(kanbanItemsTable.ingredientId, iid))
-    .orderBy(desc(kanbanItemsTable.id))
-    .limit(1);
-
-  const alreadyQueued = existing?.status === "pulled" && existing.orderDayTarget != null && existing.orderDayTarget <= today;
-  if (existing) {
-    await db.update(kanbanItemsTable)
-      .set({ status: "pulled", pulledAt: new Date(), pulledByUserId: userId, orderDayTarget: today, supplierId: effectiveSupplierId })
-      .where(eq(kanbanItemsTable.id, existing.id));
-  } else {
-    await db.insert(kanbanItemsTable).values({
-      ingredientId: iid,
-      sourceType: "ingredient",
-      supplierId: effectiveSupplierId,
-      status: "pulled",
-      pulledAt: new Date(),
-      pulledByUserId: userId,
-      orderDayTarget: today,
-    });
-  }
-  // A fresh pull is a stock count: the safety stock is what's left (19 Nov 2026).
-  if (!alreadyQueued) await recordKanbanPullCount(iid, userId);
+  const { alreadyQueued } = await queueKanbanForToday(iid, effectiveSupplierId, userId);
   res.json({ ok: true, alreadyQueued });
 });
 
