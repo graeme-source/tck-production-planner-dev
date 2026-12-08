@@ -1084,6 +1084,9 @@ function PickingPaceStrip({ packed, total, oph }: {
         <span className="text-sm font-semibold text-muted-foreground uppercase tracking-wide ml-1.5">packed</span>
       </span>
       <RoomScoreLive />
+      {/* Today's ice packs as a small pill on this line, so the products
+          below get the height (Graeme, 8 Dec 2026). */}
+      <IcePackBanner compact />
     </div>
   );
 }
@@ -3558,9 +3561,8 @@ export default function Fulfilment() {
             </div>
           </div>
         )}
-        {/* Today's counts stay in sight for every order, not just the gated
-            first few. */}
-        <IcePackBanner />
+        {/* Today's ice pack counts stay in sight for every order — they sit
+            in the pace strip above. */}
         {/* One-tap ice-pack confirm on the first orders of the day. Rendered
             over everything, and the confirm button takes focus so a stray
             scanner burst can't land in the pick list underneath. */}
@@ -3662,11 +3664,6 @@ export default function Fulfilment() {
                 <Printer className="w-4 h-4 animate-pulse" /> Printing label…
               </span>
             )}
-            {printStatus === "done" && (
-              <span className="flex items-center gap-1.5 text-xs text-green-600">
-                <CheckCircle2 className="w-4 h-4" /> Label printed
-              </span>
-            )}
             {printStatus === "failed" && shipment && (
               <div className="flex flex-col items-end gap-1">
                 <div className="flex items-center gap-2">
@@ -3751,16 +3748,11 @@ export default function Fulfilment() {
           </div>
         )}
 
-        {shipment && (
-          <div className="flex items-center gap-3 p-3 bg-secondary/30 rounded-xl text-sm">
-            <Truck className="w-4 h-4 text-muted-foreground" />
-            <span className="text-muted-foreground">Consignment:</span>
-            <span className="font-mono font-semibold">{shipment.consignmentNumber}</span>
-            <span className="text-xs text-muted-foreground ml-auto">Service: {shipment.serviceCode}</span>
-          </div>
-        )}
+        {/* The consignment number and service code are not shown here — the
+            packer doesn't need them and the products need the height
+            (Graeme, 8 Dec 2026). */}
         {shipment?.apcNotice && (
-          <p className="text-xs text-muted-foreground px-3 -mt-2">{shipment.apcNotice}</p>
+          <p className="text-xs text-muted-foreground px-3">{shipment.apcNotice}</p>
         )}
 
         {shipment?.warnings && shipment.warnings.length > 0 && (
