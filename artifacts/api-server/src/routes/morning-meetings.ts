@@ -42,6 +42,7 @@ import { and, eq, gte, lte, desc, asc, sql, isNull, notInArray, inArray } from "
 import { londonDateString } from "../lib/london-time";
 import { z } from "zod";
 import { validate } from "../middleware/validate";
+import { assignLibraryPhotoQuietly } from "../services/gratitude-library";
 import { getPreviousDispatchDayAsync, getNextDispatchDayAsync } from "./production-plans";
 import { getClaudeClient, isClaudeConfigured, CLAUDE_MODELS } from "../lib/ai/claude";
 import { aiMaxTokens, pickToolUse, strictTool, toolChoiceFor } from "../lib/ai/claude-calls";
@@ -751,7 +752,9 @@ router.get("/dashboard", async (_req: Request, res: Response) => {
         gratitudeCaption: morningMeetingsTable.gratitudeCaption,
         gratitudeSeed: morningMeetingsTable.gratitudeSeed,
         trialWelcome: morningMeetingsTable.trialWelcome,
-        hasGratitudePhoto: sql<boolean>`${morningMeetingsTable.gratitudePhoto} IS NOT NULL`,
+        // Its own photo, or the host's library picture chosen for the day.
+        hasGratitudePhoto: sql<boolean>`${morningMeetingsTable.gratitudePhoto} IS NOT NULL OR ${morningMeetingsTable.gratitudeLibraryPhotoId} IS NOT NULL`,
+        gratitudeFromLibrary: sql<boolean>`${morningMeetingsTable.gratitudePhoto} IS NULL AND ${morningMeetingsTable.gratitudeLibraryPhotoId} IS NOT NULL`,
       })
       .from(morningMeetingsTable)
       .where(eq(morningMeetingsTable.meetingDate, today))
@@ -840,6 +843,7 @@ router.get("/dashboard", async (_req: Request, res: Response) => {
             gratitudeSeed: meeting.gratitudeSeed ?? null,
             trialWelcome: meeting.trialWelcome ?? null,
             hasGratitudePhoto: Boolean(meeting.hasGratitudePhoto),
+            gratitudeFromLibrary: Boolean(meeting.gratitudeFromLibrary),
           }
         : null,
       slides: slides.map((s) => ({
@@ -901,6 +905,9 @@ router.post("/start", async (req: Request, res: Response) => {
     // so this is also safe when a second person takes over the host
     // role mid-meeting.
     await cloneTemplateSlidesIfEmpty(row.id);
+    // The host's own photo library fills the gratitude slide when the day
+    // has no photo yet (Graeme, 8 Dec 2026). Once chosen it stays.
+    await assignLibraryPhotoQuietly(row.id, userId);
     res.json({ id: row.id, hostName: row.hostName, meetingDate: row.meetingDate });
   } catch (err: any) {
     console.error("[morning-meetings] start error:", err);
@@ -1013,7 +1020,7 @@ router.delete("/:id/gratitude-photo", async (req: Request, res: Response) => {
   if (!id) { res.status(400).json({ error: "Invalid meeting id" }); return; }
   await db
     .update(morningMeetingsTable)
-    .set({ gratitudePhoto: null, gratitudePhotoMime: null, gratitudeCaption: null })
+    .set({ gratitudePhoto: null, gratitudePhotoMime: null, gratitudeCaption: null, gratitudeLibraryPhotoId: null })
     .where(eq(morningMeetingsTable.id, id));
   res.json({ ok: true, hasGratitudePhoto: false });
 });
@@ -1196,10 +1203,22 @@ router.get("/:id/gratitude-photo", async (req: Request, res: Response) => {
   const id = Number(req.params.id);
   if (!id) { res.status(400).json({ error: "Invalid meeting id" }); return; }
   const [row] = await db
-    .select({ photo: morningMeetingsTable.gratitudePhoto, mime: morningMeetingsTable.gratitudePhotoMime })
+    .select({ photo: morningMeetingsTable.gratitudePhoto, mime: morningMeetingsTable.gratitudePhotoMime, libraryId: morningMeetingsTable.gratitudeLibraryPhotoId })
     .from(morningMeetingsTable)
     .where(eq(morningMeetingsTable.id, id))
     .limit(1);
+  if (row && !row.photo && row.libraryId != null) {
+    // No photo of its own: the host's library picture chosen for this day.
+    const lib = (await db.execute<{ photo: Buffer; mime: string }>(
+      sql`SELECT photo, photo_mime AS mime FROM gratitude_library_photos WHERE id = ${row.libraryId}`,
+    )).rows[0];
+    if (lib) {
+      res.setHeader("Content-Type", lib.mime);
+      res.setHeader("Cache-Control", "private, max-age=300");
+      res.send(lib.photo);
+      return;
+    }
+  }
   if (!row || !row.photo) { res.status(404).json({ error: "No photo" }); return; }
   res.setHeader("Content-Type", row.mime ?? "image/jpeg");
   res.setHeader("Cache-Control", "private, max-age=300");
@@ -1698,6 +1717,7 @@ router.post("/schedule", async (req: Request, res: Response) => {
     meetingId = existing!.id;
   }
   await cloneTemplateSlidesIfEmpty(meetingId);
+  await assignLibraryPhotoQuietly(meetingId, userId);
   res.json({ id: meetingId, meetingDate });
 });
 
@@ -1721,7 +1741,9 @@ router.get("/day-setup", async (req: Request, res: Response) => {
         gratitudeCaption: morningMeetingsTable.gratitudeCaption,
         gratitudeSeed: morningMeetingsTable.gratitudeSeed,
         trialWelcome: morningMeetingsTable.trialWelcome,
-        hasGratitudePhoto: sql<boolean>`${morningMeetingsTable.gratitudePhoto} IS NOT NULL`,
+        // Its own photo, or the host's library picture chosen for the day.
+        hasGratitudePhoto: sql<boolean>`${morningMeetingsTable.gratitudePhoto} IS NOT NULL OR ${morningMeetingsTable.gratitudeLibraryPhotoId} IS NOT NULL`,
+        gratitudeFromLibrary: sql<boolean>`${morningMeetingsTable.gratitudePhoto} IS NULL AND ${morningMeetingsTable.gratitudeLibraryPhotoId} IS NOT NULL`,
       })
       .from(morningMeetingsTable)
       .where(eq(morningMeetingsTable.meetingDate, date))
@@ -1777,6 +1799,7 @@ router.get("/day-setup", async (req: Request, res: Response) => {
       meetingDate: date,
       meetingId: meeting?.id ?? null,
       hasGratitudePhoto: meeting?.hasGratitudePhoto ?? false,
+      gratitudeFromLibrary: meeting?.gratitudeFromLibrary ?? false,
       gratitudeCaption: meeting?.gratitudeCaption ?? null,
       gratitudeSeed: meeting?.gratitudeSeed ?? null,
       trialWelcome: meeting?.trialWelcome ?? null,

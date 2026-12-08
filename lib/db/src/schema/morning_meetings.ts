@@ -177,6 +177,20 @@ const bytea = customType<{ data: Buffer; notNull: false; default: false }>({
   },
 });
 
+// A person's own library of gratitude-slide photos (migration 0425; Graeme,
+// 8 Dec 2026). Private to its owner: only they can list, open, add or remove
+// them. The least-used one fills a day's gratitude slide when the meeting
+// has no photo of its own — see api-server lib/gratitude-library.ts.
+export const gratitudeLibraryPhotosTable = pgTable("gratitude_library_photos", {
+  id: serial("id").primaryKey(),
+  userId: integer("user_id").notNull().references(() => usersTable.id, { onDelete: "cascade" }),
+  photo: bytea("photo").notNull(),
+  photoMime: text("photo_mime").notNull(),
+  useCount: integer("use_count").notNull().default(0),
+  lastUsedAt: timestamp("last_used_at"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});
+
 export const morningMeetingsTable = pgTable("morning_meetings", {
   id: serial("id").primaryKey(),
   meetingDate: date("meeting_date").notNull(),
@@ -197,6 +211,9 @@ export const morningMeetingsTable = pgTable("morning_meetings", {
   // different photo for the day so the host can skip a bad one from the
   // setup screen (migration 0097).
   gratitudeSeed: integer("gratitude_seed"),
+  // The host's library picture chosen for this day, used only while the
+  // meeting has no photo of its own (migration 0425).
+  gratitudeLibraryPhotoId: integer("gratitude_library_photo_id").references(() => gratitudeLibraryPhotosTable.id, { onDelete: "set null" }),
   // Names of anyone in on a trial shift today, typed by the presenter on
   // the setup screen; the opening slide shows a welcome only when set
   // (migration 0056).

@@ -121,6 +121,7 @@ import standardsRouter from "./standards";
 import aiRouter from "./ai";
 import recipeDesignerRouter from "./recipe-designer";
 import morningMeetingsRouter from "./morning-meetings";
+import gratitudeLibraryRouter from "./gratitude-library";
 import meetingRemindersRouter from "./meeting-reminders";
 import wishListRouter from "./wish-list";
 import endOfDayRouter from "./end-of-day";
@@ -712,6 +713,8 @@ router.use("/compliance-actions", complianceActionsRouter);
 router.use("/standards", standardsRouter);
 router.use("/ai", aiRouter);
 router.use("/morning-meetings", morningMeetingsRouter);
+// A person's own gratitude-slide photo library — owner only (inside).
+router.use("/gratitude-library", gratitudeLibraryRouter);
 // Standing meeting reminders (migration 0250): read for anyone signed in,
 // add/remove manager/admin (guarded inside).
 router.use("/meeting-reminders", meetingRemindersRouter);

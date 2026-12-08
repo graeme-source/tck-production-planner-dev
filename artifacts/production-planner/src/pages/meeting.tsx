@@ -59,6 +59,7 @@ import { DictateButton } from "@/components/dictate-button";
 import { RecipeSwatch } from "@/components/recipe-swatch";
 import { WhosOnTodayBoard } from "@/components/whos-on-today-board";
 import { fallbackGratitudePhotoUrl, gratitudeImageMode } from "@/lib/gratitude-photo";
+import { GratitudeLibraryButton } from "@/components/meeting/gratitude-library";
 import { withStandingRemindersSlide, reminderLinesFromNote, STANDING_REMINDERS_KIND, STANDING_REMINDERS_SLIDE_ID } from "@/lib/meeting-reminders";
 import { StandingRemindersCard, StandingRemindersSlide, useCanEditReminders, useReminderActions } from "@/components/meeting-reminders";
 import { StationUpdatesSlide, useStationUpdatesSlideEmpty } from "@/components/station-changes/meeting-slide";
@@ -181,7 +182,7 @@ export interface DashboardData {
     principleId?: number;
     principleTitle?: string;
   } | null;
-  meeting: { id: number; hostName: string | null; startedAt: string; endedAt: string | null; lessonId: number | null; exampleId: number | null; gratitudeCaption: string | null; gratitudeSeed?: number | null; trialWelcome: string | null; hasGratitudePhoto: boolean } | null;
+  meeting: { id: number; hostName: string | null; startedAt: string; endedAt: string | null; lessonId: number | null; exampleId: number | null; gratitudeCaption: string | null; gratitudeSeed?: number | null; trialWelcome: string | null; hasGratitudePhoto: boolean; gratitudeFromLibrary?: boolean } | null;
   slides: MeetingSlide[];
   gratitude: Array<{ id: number; fromName: string; toName: string | null; content: string }>;
 }
@@ -895,6 +896,8 @@ function SetupGratitudeCard({ data, ensureMeeting }: {
   }
 
   const hasPhoto = !!meeting?.hasGratitudePhoto;
+  // From the host's own library (not a photo added to this meeting).
+  const fromLibrary = hasPhoto && !!meeting?.gratitudeFromLibrary;
   const thumbSrc = hasPhoto && meeting
     ? `${BASE}/api/morning-meetings/${meeting.id}/gratitude-photo?v=${cacheBust}`
     : fallbackGratitudePhotoUrl(data.today, meeting?.gratitudeSeed ?? 0);
@@ -926,7 +929,9 @@ function SetupGratitudeCard({ data, ensureMeeting }: {
       </div>
       <p className="text-sm text-muted-foreground mt-3">
         {mode === "uploaded"
-          ? "Loaded — it'll fill the gratitude slide, uncropped."
+          ? fromLibrary
+            ? "From your photo library — it'll fill the gratitude slide, uncropped. Add a photo to use that today instead."
+            : "Loaded — it'll fill the gratitude slide, uncropped."
           : mode === "automatic"
             ? "Today's automatic image — shuffle it if it's a dud, or add your own photo."
             : hasPhoto
@@ -948,8 +953,16 @@ function SetupGratitudeCard({ data, ensureMeeting }: {
         <button onClick={() => fileRef.current?.click()} disabled={busy}
           className="px-3 py-2 rounded-lg border border-border text-sm font-medium hover:bg-secondary/40 disabled:opacity-50 inline-flex items-center gap-1.5">
           <ImageIcon className="w-4 h-4" />
-          {hasPhoto ? "Replace photo" : "Add photo"}
+          {hasPhoto && !fromLibrary ? "Replace photo" : "Add photo"}
         </button>
+        {/* The host's own backup pictures, least used first (8 Dec 2026). */}
+        <GratitudeLibraryButton
+          ensureMeeting={ensureMeeting}
+          hasOwnPhoto={hasPhoto && !fromLibrary}
+          fromLibrary={fromLibrary}
+          disabled={busy}
+          onChanged={() => { setCacheBust(Date.now()); void queryClient.invalidateQueries({ queryKey: ["morning-meeting-dashboard"] }); }}
+        />
         {!hasPhoto && (
           <button onClick={shuffleFallback} disabled={busy}
             className="px-3 py-2 rounded-lg border border-border text-sm font-medium hover:bg-secondary/40 disabled:opacity-50 inline-flex items-center gap-1.5">
