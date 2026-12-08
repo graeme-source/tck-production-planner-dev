@@ -25,10 +25,16 @@ describe("kanbanCardsPdfUrl", () => {
 });
 
 describe("kanbanPrintMethod (#365: no print button from the home-screen app)", () => {
-  const base = { standalone: false, ipad: false, canShareFiles: true };
+  const base = { standalone: false, ipad: false, canShareFiles: true, touch: false };
 
-  it("uses the share sheet when the app runs from its home-screen icon", () => {
-    expect(kanbanPrintMethod({ ...base, standalone: true })).toBe("share");
+  it("uses the share sheet when the app runs from a phone's home-screen icon", () => {
+    expect(kanbanPrintMethod({ ...base, standalone: true, touch: true })).toBe("share");
+  });
+
+  // Regression (Graeme, 8 Dec 2026): the app installed on a Mac got the
+  // Mac's share menu (Mail, AirDrop...) which has no Print.
+  it("opens the PDF page, not the share menu, when the app is installed on a computer", () => {
+    expect(kanbanPrintMethod({ ...base, standalone: true })).toBe("link");
   });
 
   it("uses the share sheet on an iPad in Safari too", () => {
@@ -40,7 +46,7 @@ describe("kanbanPrintMethod (#365: no print button from the home-screen app)", (
   });
 
   it("falls back to the link when the browser can't share files", () => {
-    expect(kanbanPrintMethod({ standalone: true, ipad: true, canShareFiles: false })).toBe("link");
+    expect(kanbanPrintMethod({ standalone: true, ipad: true, canShareFiles: false, touch: true })).toBe("link");
   });
 
   it("spots an iPad that reports itself as a Mac", () => {

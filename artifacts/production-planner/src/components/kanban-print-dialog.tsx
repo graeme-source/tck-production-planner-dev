@@ -1,10 +1,10 @@
 /**
- * "Print kanban card(s)" — pick the paper, open the PDF (objective C).
+ * "Print kanban card(s)" — one button opens the PDF (objective C).
  *
- * On a desktop each choice is an ordinary link to the server-made PDF,
- * opened in a new tab on the click itself (see lib/kanban-print.ts for why
- * the old popup failed). On an iPad, or when the app runs from its
- * home-screen icon, that new tab has no Share or Print button (#365), so
+ * On a computer the button is an ordinary link to the server-made PDF,
+ * opened in a new page on the click itself (see lib/kanban-print.ts for why
+ * the old popup failed). On an iPad, or a phone running the app from its
+ * home-screen icon, that new page has no Share or Print button (#365), so
  * the PDF is fetched as soon as the dialog opens and the tap hands it to the
  * share sheet, which has Print. The PDF is the exact size; the guidance
  * below is what stops the printer shrinking it.
@@ -67,6 +67,7 @@ export function KanbanPrintDialog({ items, onClose }: { items: KanbanPrintItem[]
     standalone: isStandalone(),
     ipad: typeof navigator !== "undefined" && looksLikeIpad(navigator.userAgent, navigator.maxTouchPoints ?? 0),
     canShareFiles: canSharePdfFiles(),
+    touch: typeof navigator !== "undefined" && (navigator.maxTouchPoints ?? 0) > 0,
   }), []);
   const [sharing, setSharing] = useState<KanbanSheet | null>(null);
 
@@ -114,65 +115,55 @@ export function KanbanPrintDialog({ items, onClose }: { items: KanbanPrintItem[]
           </DialogDescription>
         </DialogHeader>
 
-        <div className="grid gap-3">
-          {KANBAN_SHEET_OPTIONS.map((opt, idx) => {
-            const href = kanbanCardsPdfUrl(BASE, ids, opt.sheet);
-            if (!href) return null;
-            const icon = opt.sheet === "a4" ? <Scissors className="w-5 h-5" /> : <Printer className="w-5 h-5" />;
-            const body = (trailing: ReactNode) => (
-              <>
-                <span className="mt-0.5 rounded-xl bg-primary/10 p-2.5 text-primary">{icon}</span>
-                <span className="flex-1">
-                  <span className="block font-semibold text-foreground">{opt.title}</span>
-                  <span className="block text-sm text-muted-foreground">{opt.detail}</span>
-                </span>
-                {trailing}
-              </>
-            );
-            const rowClass = "flex items-start gap-4 rounded-2xl border border-border bg-secondary/20 p-4 hover:bg-secondary/50 transition-colors min-h-[72px] text-left w-full";
-
-            if (method === "share") {
-              const q = pdfs[idx];
-              const ready = q?.data != null;
-              return (
-                <button
-                  key={opt.sheet}
-                  type="button"
-                  disabled={!ready || sharing != null}
-                  onClick={() => shareSheet(opt.sheet, q?.data)}
-                  className={`${rowClass} disabled:opacity-60`}
-                >
-                  {body(
-                    q?.isError
-                      ? <span className="text-xs text-destructive mt-0.5">Couldn't load — close and try again</span>
-                      : ready && sharing !== opt.sheet
-                        ? <Printer className="w-5 h-5 text-muted-foreground mt-0.5" />
-                        : <Loader2 className="w-5 h-5 text-muted-foreground mt-0.5 animate-spin" />,
-                  )}
-                </button>
-              );
-            }
-
+        {/* One button — the paper the team always uses. Any other paper is
+            a small text link under the guidance (Graeme, 8 Dec 2026). */}
+        {(() => {
+          const opt = KANBAN_SHEET_OPTIONS[0];
+          const href = kanbanCardsPdfUrl(BASE, ids, opt.sheet);
+          if (!href) return null;
+          const body = (trailing: ReactNode) => (
+            <>
+              <span className="mt-0.5 rounded-xl bg-primary/10 p-2.5 text-primary"><Scissors className="w-5 h-5" /></span>
+              <span className="flex-1">
+                <span className="block font-semibold text-foreground">{opt.title}</span>
+                <span className="block text-sm text-muted-foreground">{opt.detail}</span>
+              </span>
+              {trailing}
+            </>
+          );
+          const rowClass = "flex items-start gap-4 rounded-2xl border border-border bg-secondary/20 p-4 hover:bg-secondary/50 transition-colors min-h-[72px] text-left w-full";
+          if (method === "share") {
+            const q = pdfs[0];
+            const ready = q?.data != null;
             return (
-              <a
-                key={opt.sheet}
-                href={href}
-                target="_blank"
-                rel="noopener"
-                onClick={() => onClose()}
-                className={rowClass}
+              <button
+                type="button"
+                disabled={!ready || sharing != null}
+                onClick={() => shareSheet(opt.sheet, q?.data)}
+                className={`${rowClass} disabled:opacity-60`}
               >
-                {body(<FileDown className="w-5 h-5 text-muted-foreground mt-0.5" />)}
-              </a>
+                {body(
+                  q?.isError
+                    ? <span className="text-xs text-destructive mt-0.5">Couldn't load — close and try again</span>
+                    : ready && sharing !== opt.sheet
+                      ? <Printer className="w-5 h-5 text-muted-foreground mt-0.5" />
+                      : <Loader2 className="w-5 h-5 text-muted-foreground mt-0.5 animate-spin" />,
+                )}
+              </button>
             );
-          })}
-        </div>
+          }
+          return (
+            <a href={href} target="_blank" rel="noopener" onClick={() => onClose()} className={rowClass}>
+              {body(<FileDown className="w-5 h-5 text-muted-foreground mt-0.5" />)}
+            </a>
+          );
+        })()}
 
         <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-100 dark:border-amber-800">
           <p className="font-semibold">So every card comes out the same size</p>
           <ul className="mt-1 list-disc pl-5 space-y-0.5">
             {method === "share" ? (
-              <li>Tap the paper you're using, then tap <strong>Print</strong> in the menu that opens.</li>
+              <li>Tap the button above, then tap <strong>Print</strong> in the menu that opens.</li>
             ) : (
               <li>The PDF opens in a new tab. Print it from there — don't screenshot it.</li>
             )}
@@ -180,6 +171,34 @@ export function KanbanPrintDialog({ items, onClose }: { items: KanbanPrintItem[]
             <li>Print single-sided. The card folds; it isn't printed on both sides.</li>
           </ul>
         </div>
+
+        <p className="text-xs text-muted-foreground">
+          {KANBAN_SHEET_OPTIONS.slice(1).map((opt, i) => {
+            const idx = i + 1;
+            const href = kanbanCardsPdfUrl(BASE, ids, opt.sheet);
+            if (!href) return null;
+            const label = `Print on ${opt.title} instead`;
+            if (method === "share") {
+              const q = pdfs[idx];
+              return (
+                <button
+                  key={opt.sheet}
+                  type="button"
+                  disabled={q?.data == null || sharing != null}
+                  onClick={() => shareSheet(opt.sheet, q?.data)}
+                  className="underline hover:text-foreground disabled:opacity-60"
+                >
+                  {label}
+                </button>
+              );
+            }
+            return (
+              <a key={opt.sheet} href={href} target="_blank" rel="noopener" onClick={() => onClose()} className="underline hover:text-foreground">
+                {label}
+              </a>
+            );
+          })}
+        </p>
       </DialogContent>
     </Dialog>
   );
