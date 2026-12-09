@@ -46,6 +46,7 @@ import { loadProductTitleToRecipe } from "../lib/eight-pack-recipe-map";
 import { greetingNameOf } from "../lib/order-reschedule";
 import { loadDeliveryCalendar } from "../lib/next-delivery-calendar";
 import { isOpenDeliveryDate } from "../lib/next-delivery-after-weekend";
+import { isManagerOverrideDeliveryDay, managerOverrideDeliveryDays } from "../lib/manager-delivery-override";
 import { deliveryDayOptions, firstOpenDayFrom } from "../lib/undated-orders-rules";
 
 const router: IRouter = Router();
@@ -62,6 +63,14 @@ function isDeliveryDay(s: string): boolean { const w = weekday(s); return w >= 2
 function despatchDateFor(deliveryDay: string): string { return addDays(deliveryDay, -1); }
 /** Said when a day that's closed on the checkout's delivery calendar is sent
  *  (a stale screen; the pop-up no longer offers one). */
+/** Open on the checkout's calendar, or — for the next few days only — one a
+ *  manager may still choose because only the checkout's lead time closed it
+ *  (lib/manager-delivery-override.ts). */
+async function deliveryDayAllowed(deliveryDate: string): Promise<boolean> {
+  const { calendar } = await loadDeliveryCalendar();
+  return isOpenDeliveryDate(deliveryDate, calendar) || isManagerOverrideDeliveryDay(deliveryDate, londonDateString(), calendar);
+}
+
 const CLOSED_DAY_ERROR = "That day is closed for deliveries on the website's calendar (a blackout day or one of our closures). Pick another day.";
 
 // The bag-line rule and the product-title → recipe map are shared with the
@@ -182,6 +191,9 @@ router.get("/queue", async (_req, res) => {
     const { calendar, zapiet: blackoutsChecked } = await loadDeliveryCalendar();
     const deliveryDates = deliveryDayOptions(addDays(earliestProductionDate, 1), 18, calendar); // ~3 weeks of Tue–Sat
     const wholesaleDeliveryDates = deliveryDayOptions(addDays(earliestDespatchDay(), 1), 18, calendar);
+    // Near days the checkout has closed to customers but a manager can still
+    // choose (make today, despatch tomorrow) — Graeme, 2026-12-09.
+    const overrideDeliveryDates = managerOverrideDeliveryDays(today, calendar, deliveryDates);
     const plansByDate = await loadPlansByDate(addDays(today, -2), addDays(today, 25));
 
     const mapLine = (li: { id: number; title: string | null; variant_title: string | null; quantity: number }) => {
@@ -262,6 +274,7 @@ router.get("/queue", async (_req, res) => {
       earliestProductionDate,
       deliveryDates,
       wholesaleDeliveryDates,
+      overrideDeliveryDates,
       // False when Zapiet's calendar couldn't be read, so its blackout days
       // couldn't be left out — the pop-up says so.
       blackoutsChecked,
@@ -339,7 +352,7 @@ router.post("/process", async (req, res) => {
     res.status(400).json({ error: "Delivery date must be a Tue–Sat" });
     return;
   }
-  if (!isOpenDeliveryDate(deliveryDate, (await loadDeliveryCalendar()).calendar)) {
+  if (!(await deliveryDayAllowed(deliveryDate))) {
     res.status(400).json({ error: CLOSED_DAY_ERROR });
     return;
   }
@@ -549,7 +562,7 @@ router.post("/queue-order", validate(queueBody), async (req, res) => {
   const b = req.body as z.infer<typeof queueBody>;
   const deliveryDate = b.deliveryDate;
   if (!isDeliveryDay(deliveryDate)) { res.status(400).json({ error: "Delivery date must be a Tue–Sat" }); return; }
-  if (!isOpenDeliveryDate(deliveryDate, (await loadDeliveryCalendar()).calendar)) { res.status(400).json({ error: CLOSED_DAY_ERROR }); return; }
+  if (!(await deliveryDayAllowed(deliveryDate))) { res.status(400).json({ error: CLOSED_DAY_ERROR }); return; }
   const despatchDate = despatchDateFor(deliveryDate);
   const productionDate = b.productionDate || despatchDate;
   if (productionDate > despatchDate) {

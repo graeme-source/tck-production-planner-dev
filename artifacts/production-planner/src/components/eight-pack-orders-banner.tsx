@@ -53,6 +53,9 @@ interface QueuePayload {
   // 14:00 despatch cutoff rather than production, so after 2 p.m. next-day
   // delivery drops off. Optional for older cached server responses.
   wholesaleDeliveryDates?: string[];
+  // Near delivery days the checkout has closed to customers but a manager may
+  // still choose for 8-pack orders (make today, despatch tomorrow).
+  overrideDeliveryDates?: string[];
   // False when the website's delivery calendar couldn't be read, so blackout
   // days couldn't be left out of the delivery days offered.
   blackoutsChecked?: boolean;
@@ -412,9 +415,22 @@ function ReviewDialog({ data, onClose, onProcessed }: { data: QueuePayload; onCl
     // production, so they get their own (possibly earlier) delivery options.
     const kindDates = (isWholesale ? data.wholesaleDeliveryDates : undefined) ?? data.deliveryDates;
     // merge the proposed date into options if it's outside the standard window
-    const options = kindDates.includes(order.proposedDeliveryDate)
-      ? kindDates
-      : [order.proposedDeliveryDate, ...kindDates];
+    const overrideDates = isWholesale ? [] : (data.overrideDeliveryDates ?? []);
+    const options = [...new Set([...overrideDates, order.proposedDeliveryDate, ...kindDates])].sort();
+    // Choosing a make day ahead of the usual cutoff (today, after 7am) pulls
+    // the delivery forward to make + 2 — make, despatch, deliver — when that
+    // day is on offer (Graeme, 2026-12-09). Any other choice leaves it alone.
+    const pickProduction = (d: string) => {
+      setSelectedProduction(prev => ({ ...prev, [order.orderId]: d }));
+      if (d >= earliestProduction) return;
+      const sooner = options.find(o => o >= addDaysStr(d, 2));
+      if (sooner && sooner < delivery) {
+        setSelected(prev => ({ ...prev, [order.orderId]: sooner }));
+        if (order.localDelivery) {
+          setSelectedCollection(prev => ({ ...prev, [order.orderId]: prev[order.orderId] === NO_COLLECTION ? NO_COLLECTION : sooner }));
+        }
+      }
+    };
     return (
       <div
         key={order.orderId}
@@ -495,7 +511,7 @@ function ReviewDialog({ data, onClose, onProcessed }: { data: QueuePayload; onCl
                   <label className="text-sm text-muted-foreground">Make</label>
                   <select
                     value={production}
-                    onChange={e => setSelectedProduction(prev => ({ ...prev, [order.orderId]: e.target.value }))}
+                    onChange={e => pickProduction(e.target.value)}
                     className="px-2 py-1.5 border border-border rounded-lg text-sm bg-background"
                     title="Which production plan the bags go on — up to 3 days before delivery. Defaults to the earliest plan that already has these products."
                   >
@@ -552,7 +568,7 @@ function ReviewDialog({ data, onClose, onProcessed }: { data: QueuePayload; onCl
                 onChange={e => changeDelivery(order, e.target.value)}
                 className="px-2 py-1.5 border border-border rounded-lg text-sm bg-background"
               >
-                {options.map(d => <option key={d} value={d}>{fmtNice(d)}</option>)}
+                {options.map(d => <option key={d} value={d}>{fmtNice(d)}{overrideDates.includes(d) ? " (closed at checkout)" : ""}</option>)}
               </select>
             </div>
 
@@ -602,7 +618,7 @@ function ReviewDialog({ data, onClose, onProcessed }: { data: QueuePayload; onCl
               const s = evaluateProduction(order, d, data.plansByDespatchDate);
               return { date: d, ok: s.ok, reason: s.ok ? undefined : (data.plansByDespatchDate[d] ? "missing products" : "no plan") };
             })}
-            onPickProduction={isWholesale ? undefined : d => setSelectedProduction(prev => ({ ...prev, [order.orderId]: d }))}
+            onPickProduction={isWholesale ? undefined : pickProduction}
           />
         )}
       </div>
