@@ -10,7 +10,7 @@ const drop: MenuChange = {
 const fact = (over: Partial<IngredientFacts>): IngredientFacts => ({
   id: 1, name: "Thing", unit: "kg", packWeight: 1, packName: null, shelfLifeDays: 365, supplierName: "Supplier",
   orderable: true, kanbanEnabled: false, kanbanQuantity: 0, kanbanUnit: "weight", stockCheckEnabled: false,
-  normalPerProductionDay: 0, otherRecipes: [], ...over,
+  normalPerProductionDay: 0, otherRecipes: [], typicalPerBatch: 0, ...over,
 });
 
 describe("when the advice shows", () => {
@@ -99,6 +99,55 @@ describe("adviseChange — a recipe leaving", () => {
 
   it("ignores a shared ingredient that barely changes", () => {
     expect(lines.map(l => l.name)).toEqual(["Special cheese", "Beef"]);
+  });
+});
+
+describe("adviseChange — a special is made instead of other batches (Graeme, 9 Dec 2026)", () => {
+  // The Christmas dinner drop listed flour, yeast, oil, salt and mozzarella
+  // as "we'll use more": it had counted its 15 batches ON TOP of a normal
+  // day. They take the place of 15 other batches of the same kind.
+  const shared = { otherRecipes: ["A", "B"], kanbanEnabled: true };
+  const perBatch = new Map([[1, 0.7], [2, 0.75], [3, 0.012], [4, 0.6], [5, 0.3]]);
+  const lines = adviseChange(drop, perBatch, new Map<number, IngredientFacts>([
+    // Dough flour: every batch of this kind uses the same → no change at all.
+    [1, fact({ id: 1, name: "Dough flour", ...shared, packWeight: 15, kanbanQuantity: 8, kanbanUnit: "pack", normalPerProductionDay: 69.5, typicalPerBatch: 0.71 })],
+    // Mozzarella: cheesier than usual (+0.39 kg a batch, 23.4 kg over the
+    // drop) but the 72 kg kanban easily covers that → left to the kanban.
+    [2, fact({ id: 2, name: "Mozzarella", ...shared, packWeight: 12, kanbanQuantity: 72, normalPerProductionDay: 35.6, typicalPerBatch: 0.36 })],
+    // Butter: a little more, on a two-box kanban → left to the kanban.
+    [3, fact({ id: 3, name: "Butter", ...shared, packWeight: 5, kanbanQuantity: 2, kanbanUnit: "pack", normalPerProductionDay: 0.48, typicalPerBatch: 0 })],
+    // Wine: far more than its small kanban holds → still said.
+    [4, fact({ id: 4, name: "Wine", unit: "l", ...shared, packWeight: 2.25, kanbanQuantity: 2, kanbanUnit: "bottle", normalPerProductionDay: 3, typicalPerBatch: 0.03 })],
+    // Shared, no kanban at all, a real jump → still said.
+    [5, fact({ id: 5, name: "Rosemary", otherRecipes: ["A"], normalPerProductionDay: 1, typicalPerBatch: 0.01 })],
+  ]));
+
+  it("says nothing about what the replaced batches would have used anyway, or what a kanban easily covers", () => {
+    expect(lines.map(l => l.name).sort()).toEqual(["Rosemary", "Wine"]);
+  });
+
+  it("gives the extra NET of the batches it replaces", () => {
+    const wine = lines.find(l => l.name === "Wine")!;
+    expect(wine.perProduction).toBeCloseTo((0.6 - 0.03) * 15);
+    expect(wine.total).toBeCloseTo((0.6 - 0.03) * 15 * 4);
+    // A kanban counted in bottles is raised in whole bottles, not in litres.
+    expect(wine.kanban).toEqual({ current: 2, suggested: 6, unit: "bottle" });
+  });
+
+  it("still gives an ingredient nothing else uses in full", () => {
+    const [only] = adviseChange(drop, new Map([[9, 0.4]]), new Map([[9, fact({ id: 9, name: "Sage", typicalPerBatch: 5 })]]));
+    expect(only).toMatchObject({ reason: "unusual" });
+    expect(only.perProduction).toBeCloseTo(6);
+  });
+
+  it("works the same way round for a recipe leaving", () => {
+    const retire: MenuChange = { ...drop, kind: "retire", batchesPerProduction: 10 };
+    const out = adviseChange(retire, new Map([[1, 0.7], [2, 0.5]]), new Map<number, IngredientFacts>([
+      [1, fact({ id: 1, name: "Dough flour", otherRecipes: ["A"], normalPerProductionDay: 69.5, typicalPerBatch: 0.71 })],
+      [2, fact({ id: 2, name: "Beef", otherRecipes: ["A"], normalPerProductionDay: 12, typicalPerBatch: 0.1 })],
+    ]));
+    expect(out.map(l => l.name)).toEqual(["Beef"]);
+    expect(out[0].perProduction).toBeCloseTo(4);
   });
 });
 

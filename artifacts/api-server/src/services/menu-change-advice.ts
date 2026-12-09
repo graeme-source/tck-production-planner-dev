@@ -7,6 +7,7 @@
 import { db, appSettingsTable, ingredientsTable, menuChangeActionsTable, menuChangesTable, productionPlanItemsTable, productionPlansTable, recipesTable, suppliersTable } from "@workspace/db";
 import { and, eq, gte, inArray, isNull, lt } from "drizzle-orm";
 import { aggregateIngredients, resolveRecipeIngredients } from "../lib/ingredient-resolver";
+import { readNotOrderedIngredients } from "../lib/uncovered-ingredients";
 import {
   DEFAULT_NOTICE_DAYS, DEFAULT_RETIRE_NOTICE_DAYS, adviceIsDue, adviceWindow, adviseChange,
   type AdviceLine, type IngredientFacts, type MenuChange, type MenuChangeKind, type NoticeDays,
@@ -70,7 +71,7 @@ export async function loadMenuChangeAdvice(today: string): Promise<{ noticeDays:
 
   const recipes = await db.select({
     id: recipesTable.id, name: recipesTable.name, portionsPerBatch: recipesTable.portionsPerBatch,
-    archivedAt: recipesTable.archivedAt, isDraft: recipesTable.isDraft,
+    archivedAt: recipesTable.archivedAt, isDraft: recipesTable.isDraft, category: recipesTable.category,
   }).from(recipesTable);
   const recipeById = new Map(recipes.map(r => [r.id, r]));
   const batchCache = new Map<number, Map<number, number>>();
@@ -98,11 +99,24 @@ export async function loadMenuChangeAdvice(today: string): Promise<{ noticeDays:
     .where(and(gte(productionPlansTable.planDate, addDays(today, -NORMAL_USE_DAYS)), lt(productionPlansTable.planDate, today)));
   const planDays = new Set(planRows.map(p => p.planDate)).size;
   const used = new Map<number, number>();
+  // The same, split by the recipe's category: what a normal batch of each
+  // kind of recipe uses. A special's batch is made in place of one of these.
+  const kindOf = (recipeId: number) => recipeById.get(recipeId)?.category ?? "";
+  const batchesByKind = new Map<string, number>();
+  const usedByKind = new Map<string, Map<number, number>>();
   for (const p of planRows) {
     const batches = Number(p.batches) || 0;
     if (!batches) continue;
-    for (const [id, qty] of await batchOf(p.recipeId)) used.set(id, (used.get(id) ?? 0) + qty * batches);
+    const kind = kindOf(p.recipeId);
+    batchesByKind.set(kind, (batchesByKind.get(kind) ?? 0) + batches);
+    let kindUse = usedByKind.get(kind);
+    if (!kindUse) { kindUse = new Map(); usedByKind.set(kind, kindUse); }
+    for (const [id, qty] of await batchOf(p.recipeId)) {
+      used.set(id, (used.get(id) ?? 0) + qty * batches);
+      kindUse.set(id, (kindUse.get(id) ?? 0) + qty * batches);
+    }
   }
+  const notOrdered = new Set((await readNotOrderedIngredients()).map(n => n.id));
 
   const ingredientIds = new Set<number>();
   for (const c of due) for (const id of (await batchOf(c.recipeId)).keys()) ingredientIds.add(id);
@@ -119,16 +133,23 @@ export async function loadMenuChangeAdvice(today: string): Promise<{ noticeDays:
   const changes: ChangeAdvice[] = [];
   for (const change of due) {
     const facts = new Map<number, IngredientFacts>();
+    const kind = kindOf(change.recipeId);
+    const kindBatches = batchesByKind.get(kind) ?? 0;
     for (const i of ingRows) {
+      const otherRecipes = (usedBy.get(i.id) ?? []).filter(r => r.id !== change.recipeId).map(r => r.name);
       facts.set(i.id, {
         id: i.id, name: i.name, unit: i.unit, packWeight: Number(i.packWeight) || 0, packName: i.packName,
         shelfLifeDays: i.shelfLifeDays, supplierName: i.supplierName ?? null,
-        // Nobody buys it: no supplier and no price (tap water).
-        orderable: i.supplierName != null || Number(i.costPerPack) > 0,
+        // Nobody buys it: marked "we don't order this" on the Orders page,
+        // or the menu already uses it and it costs nothing (tap water,
+        // whatever supplier it sits under). A NEW ingredient with no price
+        // yet still shows — that is exactly the one not to miss.
+        orderable: !notOrdered.has(i.id) && (Number(i.costPerPack) > 0 || (i.supplierName != null && otherRecipes.length === 0)),
+        typicalPerBatch: kindBatches > 0 ? (usedByKind.get(kind)?.get(i.id) ?? 0) / kindBatches : 0,
         kanbanEnabled: i.kanbanEnabled, kanbanQuantity: Number(i.kanbanQuantity) || 0, kanbanUnit: i.kanbanUnit ?? "weight",
         stockCheckEnabled: i.stockCheckEnabled,
         normalPerProductionDay: planDays > 0 ? (used.get(i.id) ?? 0) / planDays : 0,
-        otherRecipes: (usedBy.get(i.id) ?? []).filter(r => r.id !== change.recipeId).map(r => r.name),
+        otherRecipes,
       });
     }
     const window = adviceWindow(change, noticeDays);

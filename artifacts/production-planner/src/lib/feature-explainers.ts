@@ -27,7 +27,7 @@ export const FEATURE_EXPLAINERS = {
   "menu-change-advice": {
     title: "A menu change is coming",
     what: "A recipe is about to come onto the menu or leave it. That can make today's kanban levels wrong — too low for an ingredient we're about to use much more of, or too high for one we're about to stop using.",
-    why: "The change is on the marketing calendar and close enough to matter. This is an early warning: the ingredients listed are the ones nothing else on the menu uses, the ones we'll use noticeably more of, and the ones to run down.",
+    why: "The change is on the marketing calendar and close enough to matter. This is an early warning: the ingredients listed are the ones nothing else on the menu uses, the ones we'll use noticeably more of, and the ones to run down. A special is made instead of other batches, so everyday ingredients (flour, mozzarella) only show if this recipe uses a lot more of them than usual and the kanban wouldn't cover it.",
     todo: "Read each line. If the suggested kanban level looks right, lock it in — you can change the number first, and undo it afterwards. Nothing changes until you lock it in. These are suggestions from an estimate, not orders. If you're not sure, check with Graeme.",
   },
   "bulk-order-changes": {

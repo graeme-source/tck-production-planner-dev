@@ -13,6 +13,15 @@
  *   leaving    · "only-here" — no other menu recipe uses it: run it down
  *              · "less"      — we'll use at least UPLIFT_THRESHOLD less
  *
+ * "More" and "less" are worked out NET (Graeme, 9 Dec 2026). A batch of a
+ * special is made INSTEAD of a batch of something else of the same kind, not
+ * on top of the day. So for an ingredient the menu already uses, only the
+ * difference from what a normal batch of that kind uses counts: the dough's
+ * flour, yeast and oil come out at nothing, and the mozzarella only by as
+ * much as this recipe is cheesier than usual. And where that ingredient is
+ * on a kanban whose safety stock easily covers the whole extra, it is left
+ * out — the kanban will reorder it by itself.
+ *
  * and WHEN to act: a long shelf life means order now (and if other menu
  * recipes use it too, extra stock is no risk — it will be used anyway); a
  * short shelf life can't be ordered early, so give the supplier notice and
@@ -48,6 +57,11 @@ export const SHORT_SHELF_LIFE_DAYS = 14;
  *  Kept low on purpose: an ingredient another recipe already uses a lot of
  *  (the red wine) must still show when a new recipe adds a tenth more. */
 export const UPLIFT_THRESHOLD = 0.1;
+/** A shared ingredient on a kanban is only mentioned when the extra is at
+ *  least this share of the kanban's safety stock. */
+export const KANBAN_COVER_SHARE = 0.5;
+/** A launch has no end: its extra is judged over this many production days. */
+export const LAUNCH_COVER_PRODUCTION_DAYS = 5;
 export const DEFAULT_NOTICE_DAYS = 7;
 export const DEFAULT_RETIRE_NOTICE_DAYS = 21;
 /** A launch's advice stays up this long after its first delivery day. */
@@ -108,6 +122,10 @@ export interface IngredientFacts {
   normalPerProductionDay: number;
   /** OTHER recipes on the menu that use it (not this change's recipe). */
   otherRecipes: string[];
+  /** What ONE batch of the same kind of recipe has used of it recently, on
+   *  average, in `unit` — the batch this recipe's batch takes the place of.
+   *  0 = not known, or that kind of recipe doesn't use it. */
+  typicalPerBatch: number;
 }
 
 export type AdviceReason = "unusual" | "more" | "only-here" | "less";
@@ -120,7 +138,9 @@ export interface AdviceLine {
   supplierName: string | null;
   reason: AdviceReason;
   timing: AdviceTiming;
-  /** Used per production day by this recipe at the estimated batches. */
+  /** The change per production day at the estimated batches. For an
+   *  ingredient the menu already uses ("more" / "less") this is NET of what
+   *  the batches it replaces would have used; otherwise the full amount. */
   perProduction: number;
   /** Over the whole drop (per production × production days); null otherwise. */
   total: number | null;
@@ -141,7 +161,15 @@ export interface AdviceLine {
   hasStockCheck: boolean;
 }
 
-const isPackUnit = (u: string) => u === "pack" || u === "packs";
+/** A kanban counted in packs, bottles, pallets … — anything but weight. */
+const isPackUnit = (u: string) => u !== "weight";
+
+/** The kanban's safety stock in the ingredient's own unit; null = unknown. */
+function kanbanStockInUnit(f: IngredientFacts): number | null {
+  if (!f.kanbanEnabled || !(f.kanbanQuantity > 0)) return null;
+  if (!isPackUnit(f.kanbanUnit)) return f.kanbanQuantity;
+  return f.packWeight > 0 ? f.kanbanQuantity * f.packWeight : null;
+}
 
 function suggestedKanban(f: IngredientFacts, deltaPerProduction: number): AdviceLine["kanban"] {
   if (!f.kanbanEnabled) return null;
@@ -172,11 +200,13 @@ export function adviseChange(change: MenuChange, perBatch: ReadonlyMap<number, n
   for (const [id, qty] of perBatch) {
     const f = facts.get(id);
     if (!f || !f.orderable || !(qty > 0)) continue;
-    const perProduction = qty * change.batchesPerProduction;
+    const shared = f.otherRecipes.length > 0;
+    // Shared: only the difference from the batch this one takes the place of.
+    const typical = shared ? Math.max(0, f.typicalPerBatch) : 0;
+    const perProduction = (qty - typical) * change.batchesPerProduction;
     if (!(perProduction > 0)) continue;
     const normal = Math.max(0, f.normalPerProductionDay);
     const share = normal > 0 ? perProduction / normal : null;
-    const shared = f.otherRecipes.length > 0;
 
     let reason: AdviceReason;
     if (leaving) {
@@ -194,6 +224,13 @@ export function adviseChange(change: MenuChange, perBatch: ReadonlyMap<number, n
 
     const total = change.kind === "drop" && change.productionDays ? perProduction * change.productionDays : null;
     const cover = total ?? perProduction;
+    // Coming on, shared and on a kanban that easily covers the whole extra:
+    // the kanban reorders it by itself, so there is nothing to tell anyone.
+    if (reason === "more") {
+      const safety = kanbanStockInUnit(f);
+      const extra = total ?? perProduction * LAUNCH_COVER_PRODUCTION_DAYS;
+      if (safety != null && extra < KANBAN_COVER_SHARE * safety) continue;
+    }
     lines.push({
       ingredientId: id,
       name: f.name,

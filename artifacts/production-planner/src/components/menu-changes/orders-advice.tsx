@@ -17,7 +17,9 @@ import { useLockAdvice, useMenuChangeAdvice, type AdviceLine, type ChangeAdvice 
 
 function kanbanAmount(qty: number, k: { unit: string }, line: AdviceLine): string {
   const n = Math.round(qty * 100) / 100;
-  return k.unit === "pack" || k.unit === "packs" ? packsText(n, line.packName) : `${n} ${line.unit}`;
+  // Anything but "weight" is counted (packs, bottles, pallets) — 7 bottles
+  // of oil are not 7 kg.
+  return k.unit !== "weight" ? packsText(n, line.packName) : `${n} ${line.unit}`;
 }
 
 function Line({ changeId, line, canLock }: { changeId: number; line: AdviceLine; canLock: boolean }) {
@@ -29,7 +31,7 @@ function Line({ changeId, line, canLock }: { changeId: number; line: AdviceLine;
   const k = line.kanban;
   const n = Number(amount);
   const amountOk = amount.trim() !== "" && Number.isFinite(n) && n >= 0;
-  const packUnit = k && (k.unit === "pack" || k.unit === "packs");
+  const packUnit = k && k.unit !== "weight";
 
   return (
     <li className="py-3 space-y-1.5">
