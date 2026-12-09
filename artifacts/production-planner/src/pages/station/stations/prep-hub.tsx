@@ -50,6 +50,9 @@ export interface PrepMarinadeDetail {
   /** Held back from prep day — the mixing/cooking station adds it on
    *  production day. Still counted in the tray-capacity maths. */
   addAtCooking?: boolean;
+  /** Prepped and ticked at Main Prep (migration 0431); here it is only
+   *  added in. */
+  prepAtMain?: boolean;
   /** Grams of totalGrams that are the recipe's Mix +g. */
   mixExtraGrams?: number;
 }

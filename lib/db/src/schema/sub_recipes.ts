@@ -56,6 +56,9 @@ export const subRecipeIngredientsTable = pgTable("sub_recipe_ingredients", {
   // (migration 0111; Philly slow-cook beef restructure, 2026-09-17).
   marinadeForIngredientId: integer("marinade_for_ingredient_id").references(() => ingredientsTable.id, { onDelete: "set null" }),
   marinadeAddAtCooking: boolean("marinade_add_at_cooking").notNull().default(false),
+  // Prepped (and ticked) at Main Prep instead of on the Raw Meat screen,
+  // where it stays as an "add in" line (migration 0431).
+  marinadePrepAtMain: boolean("marinade_prep_at_main").notNull().default(false),
 });
 
 export const subRecipeSubRecipesTable = pgTable("sub_recipe_sub_recipes", {

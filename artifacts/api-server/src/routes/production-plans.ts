@@ -25,6 +25,7 @@ import { londonDateString, londonStartOfDay } from "../lib/london-time";
 import { builtPortionWeightG } from "../lib/built-portion-weight";
 import { subMarinadeQtyPerPortion, subMarinadeTotalGrams, isMeatCookSubRecipe } from "../lib/sub-recipe-marinades";
 import { loadRawMeatMarinades, type RawMeatMarinade } from "../lib/raw-meat-marinades";
+import { addMarinadeLinesPreppedAtMain } from "../services/main-prep-marinade-lines";
 import { prepUnitCount, stationRawMeatTrays } from "../lib/stock-usage-rules";
 import { mixExtraFor, mixExtraPrepQty, roundMixExtra, MixExtraNotes } from "../lib/mix-extra";
 import { createMixExtrasCache } from "../lib/mix-extra-loader";
@@ -7353,6 +7354,9 @@ router.get("/:id/main-prep", async (req, res) => {
       });
     }
   }
+
+  // Marinade lines ticked "prep at Main Prep" (migration 0431) join the list.
+  if (station === "main_prep") await addMarinadeLinesPreppedAtMain(ingredientMap, planItems);
 
   // "One tin per recipe" (Fresh Basil, Rosemary, Garlic Butter) is now an
   // ingredient / sub-recipe setting (migration 0240), applied where each tin

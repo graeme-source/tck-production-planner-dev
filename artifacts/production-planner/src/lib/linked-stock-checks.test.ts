@@ -69,4 +69,13 @@ describe("linkedStockChecksForRecipe", () => {
     expect(r.byMeat.get(MEAT_A)).toEqual({ afterPrep: [], heldBack: [] });
     expect(r.unplaced).toEqual([]);
   });
+
+  it("leaves a line prepped at Main Prep to Main Prep's own stock check", () => {
+    const r = linkedStockChecksForRecipe([MEAT_A], [
+      { rawMeatIngredientId: MEAT_A, marinadeIngredientId: 50, prepAtMain: true },
+      { rawMeatIngredientId: MEAT_A, marinadeIngredientId: 51 },
+    ]);
+    expect(r.byMeat.get(MEAT_A)).toEqual({ afterPrep: [51], heldBack: [] });
+    expect(r.unplaced).toEqual([]);
+  });
 });

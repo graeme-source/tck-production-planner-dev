@@ -19,6 +19,9 @@ export interface LinkedRow {
   marinadeIngredientId: number | null;
   /** Missing = prep-day (older payloads didn't send the flag). */
   addAtCooking?: boolean;
+  /** Prepped at Main Prep (migration 0431): its stock check is on the Main
+   *  Prep list with the job, so it is not asked for again here. */
+  prepAtMain?: boolean;
 }
 
 export interface MeatStockCheckIds {
@@ -63,6 +66,7 @@ export function linkedStockChecksForRecipe(
     const id = l.marinadeIngredientId;
     if (id == null || placed.has(id)) continue;
     placed.add(id);
+    if (l.prepAtMain) continue;
     const meat = byMeat.get(l.rawMeatIngredientId);
     if (!meat) { unplaced.push(id); continue; }
     (l.addAtCooking ? meat.heldBack : meat.afterPrep).push(id);

@@ -58,6 +58,12 @@ export interface RawMeatMarinade {
   addAtCooking: boolean;
   /** Grams of totalGrams that are Mix +g (0 unless includeMixExtra). */
   mixExtraGrams: number;
+  /** True = this line is prepped and ticked at Main Prep (migration 0431);
+   *  the Raw Meat screen shows it as an "add in" line. Ingredient lines only. */
+  prepAtMain: boolean;
+  /** The sub-recipe this line sits inside, when it came from one (source 3). */
+  viaSubRecipeId: number | null;
+  viaSubRecipeName: string | null;
 }
 
 export async function loadRawMeatMarinades(input: {
@@ -88,6 +94,7 @@ export async function loadRawMeatMarinades(input: {
       unit: ingredientsTable.unit,
       marinadeForIngredientId: recipeIngredientsTable.marinadeForIngredientId,
       marinadeAddAtCooking: recipeIngredientsTable.marinadeAddAtCooking,
+      marinadePrepAtMain: recipeIngredientsTable.marinadePrepAtMain,
       targetCategory: marinadeTargetAlias.category,
     })
     .from(recipeIngredientsTable)
@@ -113,6 +120,9 @@ export async function loadRawMeatMarinades(input: {
       exactGrams,
       addAtCooking: mr.marinadeAddAtCooking ?? false,
       mixExtraGrams: roundMixExtra(mixExtraGrams),
+      prepAtMain: mr.marinadePrepAtMain ?? false,
+      viaSubRecipeId: null,
+      viaSubRecipeName: null,
     });
   }
 
@@ -150,6 +160,9 @@ export async function loadRawMeatMarinades(input: {
       exactGrams,
       addAtCooking: sr.marinadeAddAtCooking ?? false,
       mixExtraGrams: roundMixExtra(mixExtraGrams),
+      prepAtMain: false,
+      viaSubRecipeId: null,
+      viaSubRecipeName: null,
     });
   }
 
@@ -166,6 +179,7 @@ export async function loadRawMeatMarinades(input: {
         subRecipeId: recipeSubRecipesTable.subRecipeId,
         quantity: recipeSubRecipesTable.quantity,
         subYield: subRecipesTable.yield,
+        subRecipeName: subRecipesTable.name,
       })
       .from(recipeSubRecipesTable)
       .leftJoin(subRecipesTable, eq(recipeSubRecipesTable.subRecipeId, subRecipesTable.id))
@@ -202,6 +216,7 @@ export async function loadRawMeatMarinades(input: {
           unit: ingredientsTable.unit,
           marinadeForIngredientId: subRecipeIngredientsTable.marinadeForIngredientId,
           marinadeAddAtCooking: subRecipeIngredientsTable.marinadeAddAtCooking,
+          marinadePrepAtMain: subRecipeIngredientsTable.marinadePrepAtMain,
           targetCategory: marinadeInnerTarget.category,
         })
         .from(subRecipeIngredientsTable)
@@ -222,6 +237,9 @@ export async function loadRawMeatMarinades(input: {
           exactGrams: subMarinadeExactGrams({ ...scale, componentQty: Number(mr.quantity) || 0, unit: mr.unit }),
           addAtCooking: mr.marinadeAddAtCooking ?? false,
           mixExtraGrams: extraGramsOf(Number(mr.quantity) || 0, mr.unit),
+          prepAtMain: mr.marinadePrepAtMain ?? false,
+          viaSubRecipeId: us.subRecipeId,
+          viaSubRecipeName: us.subRecipeName ?? null,
         });
       }
 
@@ -255,6 +273,9 @@ export async function loadRawMeatMarinades(input: {
           exactGrams: subMarinadeExactGrams({ ...scale, componentQty: Number(mr.quantity) || 0, unit: mr.componentYieldUnit }),
           addAtCooking: mr.marinadeAddAtCooking ?? false,
           mixExtraGrams: extraGramsOf(Number(mr.quantity) || 0, mr.componentYieldUnit),
+          prepAtMain: false,
+          viaSubRecipeId: us.subRecipeId,
+          viaSubRecipeName: us.subRecipeName ?? null,
         });
       }
     }
@@ -298,6 +319,9 @@ export async function loadRawMeatMarinades(input: {
         // Legacy grams-per-kg rows scale with the raw meat the caller passes,
         // which already carries any Mix +g; the share isn't broken out here.
         mixExtraGrams: 0,
+        prepAtMain: false,
+        viaSubRecipeId: null,
+        viaSubRecipeName: null,
       });
     }
   }

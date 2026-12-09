@@ -850,6 +850,11 @@ export function PrepMeatStation({ plan, isOnBreak = false }: { plan: ProductionP
                                   ) : (
                                     <p className={cn("text-xl font-semibold leading-snug", ticked ? "text-muted-foreground line-through" : "text-foreground")}>{name}</p>
                                   )}
+                                  {/* Prepped on the Main Prep list (migration
+                                      0431) — nothing to prep here, just add it. */}
+                                  {m.prepAtMain && !ticked && (
+                                    <p className="text-sm font-semibold text-emerald-700 dark:text-emerald-400">Prepped at Main Prep — add it in here</p>
+                                  )}
                                   {tick && (
                                     <p className="text-sm text-emerald-700 dark:text-emerald-400">
                                       <span className="inline-block first-letter:uppercase">{added}</span> · {tick.userName ?? "Done"} · {format(new Date(tick.tickedAt), "HH:mm")}

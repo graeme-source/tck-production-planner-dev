@@ -137,6 +137,9 @@ export const recipeIngredientsTable = pgTable("recipe_ingredients", {
   // production day (e.g. Philly beef stock). Still counts toward raw-meat
   // tray capacity either way — the trays end up holding it.
   marinadeAddAtCooking: boolean("marinade_add_at_cooking").notNull().default(false),
+  // A marinade line that is prepped (and ticked) at Main Prep instead of on
+  // the Raw Meat screen, where it stays as an "add in" line (migration 0431).
+  marinadePrepAtMain: boolean("marinade_prep_at_main").notNull().default(false),
   includeInFillingMix: boolean("include_in_filling_mix").notNull().default(false),
   quid: boolean("quid").notNull().default(false),
   // Who decided `quid` (migration 0165): 'auto' = the recipe's name names
