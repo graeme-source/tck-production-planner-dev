@@ -10,7 +10,7 @@ const drop: MenuChange = {
 const fact = (over: Partial<IngredientFacts>): IngredientFacts => ({
   id: 1, name: "Thing", unit: "kg", packWeight: 1, packName: null, shelfLifeDays: 365, supplierName: "Supplier",
   orderable: true, kanbanEnabled: false, kanbanQuantity: 0, kanbanUnit: "weight", stockCheckEnabled: false,
-  normalPerProductionDay: 0, otherRecipes: [], typicalPerBatch: 0, ...over,
+  normalPerProductionDay: 0, otherRecipes: [], typicalPerBatch: 0, alwaysStocked: false, ...over,
 });
 
 describe("when the advice shows", () => {
@@ -138,6 +138,15 @@ describe("adviseChange — a special is made instead of other batches (Graeme, 9
     const [only] = adviseChange(drop, new Map([[9, 0.4]]), new Map([[9, fact({ id: 9, name: "Sage", typicalPerBatch: 5 })]]));
     expect(only).toMatchObject({ reason: "unusual" });
     expect(only.perProduction).toBeCloseTo(6);
+  });
+
+  it("never mentions a dried herb or spice the menu already uses, but still does when nothing else uses it or it is fresh", () => {
+    const out = adviseChange(drop, new Map([[1, 0.02], [2, 0.02], [3, 0.02]]), new Map<number, IngredientFacts>([
+      [1, fact({ id: 1, name: "Dried thyme", unit: "g", alwaysStocked: true, otherRecipes: ["A"], normalPerProductionDay: 0.01, shelfLifeDays: null })],
+      [2, fact({ id: 2, name: "New spice", unit: "g", alwaysStocked: true })],
+      [3, fact({ id: 3, name: "Fresh herb", unit: "g", alwaysStocked: true, otherRecipes: ["A"], normalPerProductionDay: 0.01, shelfLifeDays: 5 })],
+    ]));
+    expect(out.map(l => l.name).sort()).toEqual(["Fresh herb", "New spice"]);
   });
 
   it("works the same way round for a recipe leaving", () => {

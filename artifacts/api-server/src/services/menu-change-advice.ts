@@ -13,6 +13,18 @@ import {
   type AdviceLine, type IngredientFacts, type MenuChange, type MenuChangeKind, type NoticeDays,
 } from "../lib/menu-change-advice";
 
+/** Ingredient categories that are dry-store staples (dried herbs, spices):
+ *  always enough on the shelf, so the advice never mentions a change in
+ *  their use. A setting (menu_change_always_stocked_categories, comma
+ *  separated) so it can change without code; this is its starting value. */
+const DEFAULT_ALWAYS_STOCKED_CATEGORIES = "herb,spice,seasoning";
+
+async function loadAlwaysStockedCategories(): Promise<Set<string>> {
+  const [row] = await db.select({ value: appSettingsTable.value }).from(appSettingsTable)
+    .where(inArray(appSettingsTable.key, ["menu_change_always_stocked_categories"]));
+  return new Set((row?.value ?? DEFAULT_ALWAYS_STOCKED_CATEGORIES).split(",").map(c => c.trim().toLowerCase()).filter(Boolean));
+}
+
 /** Days of past production plans that make up "normal" use. */
 const NORMAL_USE_DAYS = 28;
 
@@ -116,13 +128,14 @@ export async function loadMenuChangeAdvice(today: string): Promise<{ noticeDays:
       kindUse.set(id, (kindUse.get(id) ?? 0) + qty * batches);
     }
   }
+  const alwaysStocked = await loadAlwaysStockedCategories();
   const notOrdered = new Set((await readNotOrderedIngredients()).map(n => n.id));
 
   const ingredientIds = new Set<number>();
   for (const c of due) for (const id of (await batchOf(c.recipeId)).keys()) ingredientIds.add(id);
   const ingRows = ingredientIds.size === 0 ? [] : await db.select({
     id: ingredientsTable.id, name: ingredientsTable.name, unit: ingredientsTable.unit, packWeight: ingredientsTable.packWeight,
-    packName: ingredientsTable.packName, shelfLifeDays: ingredientsTable.shelfLifeDays, costPerPack: ingredientsTable.costPerPack,
+    packName: ingredientsTable.packName, category: ingredientsTable.category, shelfLifeDays: ingredientsTable.shelfLifeDays, costPerPack: ingredientsTable.costPerPack,
     kanbanEnabled: ingredientsTable.kanbanEnabled, kanbanQuantity: ingredientsTable.kanbanQuantity, kanbanUnit: ingredientsTable.kanbanUnit,
     stockCheckEnabled: ingredientsTable.stockCheckEnabled, supplierName: suppliersTable.name,
   }).from(ingredientsTable).leftJoin(suppliersTable, eq(suppliersTable.id, ingredientsTable.supplierId))
@@ -150,6 +163,7 @@ export async function loadMenuChangeAdvice(today: string): Promise<{ noticeDays:
         stockCheckEnabled: i.stockCheckEnabled,
         normalPerProductionDay: planDays > 0 ? (used.get(i.id) ?? 0) / planDays : 0,
         otherRecipes,
+        alwaysStocked: alwaysStocked.has((i.category ?? "").toLowerCase()),
       });
     }
     const window = adviceWindow(change, noticeDays);

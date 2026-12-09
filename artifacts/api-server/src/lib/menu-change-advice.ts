@@ -20,7 +20,8 @@
  * flour, yeast and oil come out at nothing, and the mozzarella only by as
  * much as this recipe is cheesier than usual. And where that ingredient is
  * on a kanban whose safety stock easily covers the whole extra, it is left
- * out — the kanban will reorder it by itself.
+ * out — the kanban will reorder it by itself. Dry-store herbs and spices the
+ * menu already uses are never mentioned at all: there is always enough.
  *
  * and WHEN to act: a long shelf life means order now (and if other menu
  * recipes use it too, extra stock is no risk — it will be used anyway); a
@@ -126,6 +127,9 @@ export interface IngredientFacts {
    *  average, in `unit` — the batch this recipe's batch takes the place of.
    *  0 = not known, or that kind of recipe doesn't use it. */
   typicalPerBatch: number;
+  /** A dry-store staple (dried herbs, spices): when the menu already uses
+   *  it there is always enough, so a change in use is never mentioned. */
+  alwaysStocked: boolean;
 }
 
 export type AdviceReason = "unusual" | "more" | "only-here" | "less";
@@ -201,6 +205,9 @@ export function adviseChange(change: MenuChange, perBatch: ReadonlyMap<number, n
     const f = facts.get(id);
     if (!f || !f.orderable || !(qty > 0)) continue;
     const shared = f.otherRecipes.length > 0;
+    // Already in use and always in stock, unless it's a short-life (fresh)
+    // one — those can still run short.
+    if (shared && f.alwaysStocked && !(f.shelfLifeDays != null && f.shelfLifeDays < SHORT_SHELF_LIFE_DAYS)) continue;
     // Shared: only the difference from the batch this one takes the place of.
     const typical = shared ? Math.max(0, f.typicalPerBatch) : 0;
     const perProduction = (qty - typical) * change.batchesPerProduction;
