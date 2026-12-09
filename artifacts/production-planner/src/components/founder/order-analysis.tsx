@@ -23,14 +23,15 @@ import { marginShade } from "@/lib/order-margin-shade";
 import { PriceField } from "./tracker-calibration";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ShopifyOrderNumber } from "@/components/shopify-order-link";
-import { fetchTrackerSettings, gbp, gbp0, pct, placedLabel, saveTrackerSetting, type OrderRow, type Prediction, type TrackerSettings } from "./profit-tracker-api";
+import { fetchOrderSources, fetchTrackerSettings, gbp, gbp0, pct, placedLabel, saveTrackerSetting, type OrderRow, type Prediction, type TrackerSettings } from "./profit-tracker-api";
 import { orderAverages } from "@/lib/order-averages";
 import { ORDER_KIND_PILL, orderKind, orderKindRank } from "@/lib/order-kind";
+import { OrderSourcePill } from "./order-source-pill";
 import { canGiveCost } from "@/lib/give-cost";
 import { GiveCostPanel, type CostableProduct } from "./give-cost-panel";
 
 type SortKey =
-  | "name" | "kind" | "day" | "revenue" | "shippingCharged" | "discounts" | "productCost" | "boxCost" | "courier"
+  | "name" | "kind" | "source" | "day" | "revenue" | "shippingCharged" | "discounts" | "productCost" | "boxCost" | "courier"
   | "paymentFees" | "orderProfit" | "contributionMargin";
 
 const COLUMNS: Array<{ key: SortKey; label: string }> = [
@@ -39,6 +40,10 @@ const COLUMNS: Array<{ key: SortKey; label: string }> = [
   // place of the Items count (Graeme, 7 Dec 2026); what's in an order now
   // opens from its Placed time.
   { key: "kind", label: "Type" },
+  // Where the order came from — Meta, Google, ChatGPT, email… as an outlined
+  // pill (Graeme, 9 Dec 2026). Read for the orders on screen only, so it
+  // doesn't sort.
+  { key: "source", label: "Source" },
   { key: "day", label: "Placed" },
   // Margin first, then a line, then the breakdown (Graeme, 28 Nov 2026).
   { key: "contributionMargin", label: "Margin" },
@@ -58,6 +63,7 @@ const MONEY = ["revenue", "shippingCharged", "discounts", "productCost", "boxCos
 function sortValue(o: OrderRow, key: SortKey): string | number {
   if (key === "day") return o.createdAt;
   if (key === "kind") return orderKindRank(o.tags);
+  if (key === "source") return 0;
   if (key === "contributionMargin") return o.contributionMargin ?? -Infinity;
   return o[key];
 }
@@ -102,6 +108,14 @@ export function OrderAnalysis({ data }: { data: Prediction }) {
   // The average covers every order the filters match, across all pages — a
   // page of 20 is too few to be a fair average.
   const avg = useMemo(() => orderAverages(rows), [rows]);
+  // Sources for this page's orders only; each is read from Shopify once and kept.
+  const pageIds = pageRows.map(o => o.id).join(",");
+  const sources = useQuery({
+    queryKey: ["pnl-tracker-sources", pageIds],
+    queryFn: () => fetchOrderSources(pageRows),
+    enabled: pageRows.length > 0,
+    staleTime: 5 * 60_000,
+  });
 
   const toggle = (key: SortKey) => { setPage(0); setSort(s => (s.key === key ? { key, asc: !s.asc } : { key, asc: key === "name" || key === "kind" })); };
 
@@ -150,7 +164,7 @@ export function OrderAnalysis({ data }: { data: Prediction }) {
                   for the first order. */}
               {avg.values && (
                 <tr className="border-b-2 border-border bg-primary/5 font-semibold">
-                  <td className="px-3 py-2 whitespace-nowrap" colSpan={3}>
+                  <td className="px-3 py-2 whitespace-nowrap" colSpan={4}>
                     Average <span className="font-normal text-xs text-muted-foreground">of all {avg.count.toLocaleString("en-GB")} order{avg.count === 1 ? "" : "s"}</span>
                   </td>
                   <MarginCell margin={avg.margin} target={target} />
@@ -161,11 +175,13 @@ export function OrderAnalysis({ data }: { data: Prediction }) {
               )}
               <tr>
                 {COLUMNS.map(c => (
-                  <th key={c.key} className={cn("px-3 py-2 font-semibold whitespace-nowrap", c.key === "name" || c.key === "kind" || c.key === "day" ? "text-left" : "text-right", c.key === "contributionMargin" && MARGIN_DIVIDER)}>
+                  <th key={c.key} className={cn("px-3 py-2 font-semibold whitespace-nowrap", c.key === "name" || c.key === "kind" || c.key === "source" || c.key === "day" ? "text-left" : "text-right", c.key === "contributionMargin" && MARGIN_DIVIDER)}>
+                    {c.key === "source" ? <span title="Where the order came from: the customer's last visit, or their first if the last was typed in. Hover a pill for detail.">{c.label}</span> : (
                     <button onClick={() => toggle(c.key)} className="inline-flex items-center gap-1 hover:text-primary">
                       {c.label}
                       {sort.key === c.key && (sort.asc ? <ArrowUp className="w-3 h-3" /> : <ArrowDown className="w-3 h-3" />)}
                     </button>
+                    )}
                   </th>
                 ))}
               </tr>
@@ -194,6 +210,9 @@ export function OrderAnalysis({ data }: { data: Prediction }) {
                       const k = orderKind(o.tags);
                       return k ? <span title={ORDER_KIND_PILL[k].title} className={cn("inline-block rounded-full px-2 py-0.5 text-xs font-semibold leading-4 text-white", ORDER_KIND_PILL[k].className)}>{ORDER_KIND_PILL[k].text}</span> : null;
                     })()}
+                  </td>
+                  <td className="px-3 py-2 whitespace-nowrap">
+                    {sources.isLoading ? <span className="text-xs text-muted-foreground/50">…</span> : <OrderSourcePill source={sources.data?.sources[String(o.id)]} />}
                   </td>
                   <td className="px-3 py-1 whitespace-nowrap">
                     <button

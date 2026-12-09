@@ -37,6 +37,7 @@ export * from "./case_orders";
 export * from "./founder_focus";
 export * from "./surveys";
 export * from "./shopify_orders_cache";
+export * from "./shopify_order_sources";
 export * from "./stock_gating";
 export * from "./finance";
 export * from "./features";
