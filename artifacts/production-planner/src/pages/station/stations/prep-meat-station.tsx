@@ -1,4 +1,5 @@
 import { formatBatches } from "../shared/format-batches";
+import { preppedBy } from "@/lib/prepped-by-initials";
 import { PrepScoreLive } from "@/components/prep-kpi-card";
 import { perTrayGrams } from "@/lib/tray-split";
 import { formatPrepWeight } from "@workspace/units";
@@ -556,8 +557,23 @@ export function PrepMeatStation({ plan, isOnBreak = false }: { plan: ProductionP
                         )}
                       </p>
                     </div>
-                    {/* Status only (the ring) — tray counts and weights
-                        show once the recipe is opened. */}
+                    {/* Who ticked this recipe's trays — the same initials
+                        badges as Main Prep and Bases (Graeme, 9 Dec 2026). */}
+                    {rDone > 0 && (
+                      <div className="flex items-center gap-1 flex-shrink-0">
+                        {preppedBy(completions.filter(c => c.recipeId === recipe.recipeId)).map(({ initials, fullName }) => (
+                          <span
+                            key={fullName}
+                            title={fullName}
+                            className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-rose-500 text-white text-[9px] font-bold leading-none"
+                          >
+                            {initials}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    {/* Otherwise status only (the ring) — tray counts and
+                        weights show once the recipe is opened. */}
                   </button>
                 );
               })}
