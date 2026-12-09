@@ -118,6 +118,14 @@ export const fetchPrediction = (from: string, to: string) => getJson<Prediction>
 export const fetchComparison = () => getJson<Comparison>("/compare");
 export const fetchGroups = () => getJson<Groups>("/groups");
 export const fetchTrackerSettings = () => getJson<TrackerSettings>("/settings");
+/** Where an order came from — mirrors api-server lib/order-source.ts. */
+export type OrderChannel = "chatgpt" | "meta" | "google" | "email" | "direct" | "other" | "subscription" | "manual" | "unknown";
+export interface OrderSource { channel: OrderChannel; paid: boolean; title: string }
+/** The orders on screen; placed (created_at) lets an unfinished journey stop being re-asked. */
+export const fetchOrderSources = (orders: ReadonlyArray<{ id: number; createdAt: string }>) =>
+  getJson<{ sources: Record<string, OrderSource> }>(
+    `/sources?ids=${orders.map(o => o.id).join(",")}&placed=${encodeURIComponent(orders.map(o => o.createdAt).join(","))}`,
+  );
 export const saveGroup = (name: string, bucket: Bucket | null) => putJson<{ ok: true }>("/groups", { name, bucket });
 export const saveTrackerSetting = (key: keyof Omit<TrackerSettings, "weightThresholdGrams">, value: number) =>
   putJson<TrackerSettings>("/settings", { key, value });

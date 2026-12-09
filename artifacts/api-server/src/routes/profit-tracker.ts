@@ -17,6 +17,9 @@
  *                                its default
  *   GET /settings, PUT /settings { key, value } — box and courier prices,
  *                                months to average
+ *   GET /sources?ids=1,2,3       where each order came from (Meta, Google,
+ *                                ChatGPT, email…) for the Source pill on
+ *                                Every order — Graeme, 9 Dec 2026
  */
 import { Router, type IRouter, type Request, type Response } from "express";
 import * as z from "zod";
@@ -28,6 +31,7 @@ import { financeAccessOr, requireFinanceAccess } from "../middleware/finance-acc
 import { validate, validateQuery } from "../middleware/validate";
 import { addDaysToDateString, londonDateString } from "../lib/london-time";
 import { accountKey, BUCKETS, BUCKET_LABELS, type Bucket } from "../lib/finance/profit-tracker";
+import { loadOrderSources } from "../lib/order-source-load";
 import {
   compareMonths, lastCompleteMonths, loadQboBuckets, predict, readTrackerSettings, setAccountBucket,
   TRACKER_SETTINGS, writeTrackerSetting, type TrackerSettingKey,
@@ -77,6 +81,27 @@ router.get("/predict", financeAccessOr(requireFounderArea("founder.numbers")), v
 // them takes the Numbers grant; changing them (PUT) stays founder only.
 router.get("/settings", financeAccessOr(requireFounderArea("founder.numbers")), async (_req: Request, res: Response) => {
   res.json(await readTrackerSettings());
+});
+
+// The Source pill on Every order: the orders on screen (a page is 20), read
+// from Shopify's customer journey once and kept. Read-only, Numbers grant.
+const sourcesQuery = z.object({
+  ids: z.string().regex(/^\d{1,20}(,\d{1,20}){0,99}$/, "ids: up to 100 order ids, comma-separated"),
+  // created_at of each, same order — so an unfinished journey stops being re-asked.
+  placed: z.string().max(4000).optional(),
+});
+router.get("/sources", financeAccessOr(requireFounderArea("founder.numbers")), validateQuery(sourcesQuery), async (_req: Request, res: Response) => {
+  const q = res.locals["query"] as z.infer<typeof sourcesQuery>;
+  const ids = q.ids.split(",").map(Number);
+  const placed = (q.placed ?? "").split(",");
+  const createdAt = new Map<number, string>();
+  ids.forEach((id, i) => { if (placed[i]) createdAt.set(id, placed[i]); });
+  try {
+    res.json({ sources: await loadOrderSources(ids, createdAt) });
+  } catch (err) {
+    console.error("[pnl-tracker/sources]", err instanceof Error ? err.message : err);
+    res.status(502).json({ error: "Couldn't read where these orders came from." });
+  }
 });
 
 // Reading is for the founder and the accountants (the P&L is a Finance tab
