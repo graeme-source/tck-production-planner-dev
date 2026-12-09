@@ -22,7 +22,7 @@ import { acquireBookingRun, currentBookingRun } from "../services/apc-booking-ru
 import { sendEmail } from "../lib/email";
 import { createShipment, addParcel, cancelShipment, fetchLabel, isConfigured as isApcConfigured, trainingCredentialsConfigured, APC_TRAINING_BASE, checkPostcodeService, lookupOrderByReference, lookupOrdersByReference, lookupOrderByWaybill, parseApcBarcode, waybillCore, apcTrackingUrl, type ApcOrderLookup } from "../services/apc";
 import { decrementFridgeForShopifyOrder } from "../lib/inventory-sync";
-import { boxSizeCategory, declaredParcelWeightKg, isLargeBox } from "../lib/parcel-weight";
+import { boxSizeCategory, currentOrderWeightGrams, declaredParcelWeightKg, isLargeBox } from "../lib/parcel-weight";
 import { loadLargeBoxThresholdGrams } from "../lib/box-size-threshold";
 import { APC_NO_SERVICE_TAG, isNoServiceFailure, isDataFixableFailure } from "../lib/apc-failure-tags";
 import { settledOrders } from "../lib/order-age";
@@ -173,7 +173,7 @@ async function getApcMode(): Promise<ApcMode> {
  *  See lib/parcel-weight.ts — a mis-tagged big parcel on a light service can
  *  be refused at the depot, which costs the whole order. */
 function isLargeBoxOrder(order: ShopifyOrder, weightThresholdG: number): boolean {
-  return isLargeBox(order.tags, order.total_weight, weightThresholdG);
+  return isLargeBox(order.tags, currentOrderWeightGrams(order), weightThresholdG);
 }
 
 /** The weight we declare to APC. Capped on the light services — see
@@ -184,7 +184,7 @@ function declaredWeightFor(
   codes: { smallWeekday: string; largeWeekday: string; smallFriday: string; largeFriday: string },
 ): number {
   return declaredParcelWeightKg(
-    order.total_weight,
+    currentOrderWeightGrams(order),
     serviceCode,
     [codes.smallWeekday, codes.smallFriday],
     [codes.largeWeekday, codes.largeFriday],
@@ -463,7 +463,7 @@ router.get("/dispatch-tags", requireFulfilmentAccess, async (_req: Request, res:
       const existing = groups.get(dateTag) ?? { orderCount: 0, totalItems: 0, totalWeightG: 0 };
       existing.orderCount += 1;
       existing.totalItems += order.line_items.reduce((s, i) => s + i.quantity, 0);
-      existing.totalWeightG += order.total_weight ?? 0;
+      existing.totalWeightG += currentOrderWeightGrams(order) ?? 0;
       groups.set(dateTag, existing);
     }
 
@@ -637,7 +637,7 @@ router.get("/scan-queue", requireFulfilmentAccess, async (req: Request, res: Res
       const largeFromGrams = await loadLargeBoxThresholdGrams();
       queue = queue.filter(o => {
         if (wanted === "small box" || wanted === "large box" || wanted === "wholesale" || wanted === "other") {
-          return boxSizeCategory(o.tags, o.total_weight, largeFromGrams) === wanted;
+          return boxSizeCategory(o.tags, currentOrderWeightGrams(o), largeFromGrams) === wanted;
         }
         return true;
       });
@@ -2060,7 +2060,7 @@ router.post("/tag-dispatch-bulk", requireFeature("ability.tag_dispatch"), async 
       ? untagged.filter(o => orderIds.includes(o.id))
       : category === "all"
         ? untagged
-        : untagged.filter(o => boxSizeCategory(o.tags, o.total_weight, largeFromGrams) === category);
+        : untagged.filter(o => boxSizeCategory(o.tags, currentOrderWeightGrams(o), largeFromGrams) === category);
 
     let tagged = 0;
     const postcodeIssues: Array<{ orderName: string; reason: string }> = [];
@@ -2161,7 +2161,7 @@ async function buildPreflight(tag: string, dispatchDate: Date, chargebackHeld: R
       ?? `${order.customer?.first_name ?? ""} ${order.customer?.last_name ?? ""}`.trim(),
     serviceCode: null,
     boxCategory: "other",
-    weightKg: Math.round((order.total_weight ?? 0) / 100) / 10,
+    weightKg: Math.round((currentOrderWeightGrams(order) ?? 0) / 100) / 10,
     existingWaybill: null,
     problems,
     reviews: [],
@@ -2189,7 +2189,7 @@ async function buildPreflight(tag: string, dispatchDate: Date, chargebackHeld: R
   for (const order of orders) {
     const tags = order.tags.split(",").map(t => t.trim().toLowerCase());
     // The pile it shows under matches the label it will be booked on (#424).
-    const boxCategory: PreflightOrder["boxCategory"] = boxSizeCategory(order.tags, order.total_weight, weightThresholdG);
+    const boxCategory: PreflightOrder["boxCategory"] = boxSizeCategory(order.tags, currentOrderWeightGrams(order), weightThresholdG);
 
     const row: PreflightOrder = {
       orderId: order.id,
@@ -2200,7 +2200,7 @@ async function buildPreflight(tag: string, dispatchDate: Date, chargebackHeld: R
         ? pickServiceCode(order, { smallWeekday: smallWeekday!, largeWeekday: largeWeekday!, smallFriday: smallFriday!, largeFriday: largeFriday! }, weightThresholdG, dispatchDate)
         : null,
       boxCategory,
-      weightKg: Math.round((order.total_weight ?? 0) / 100) / 10,
+      weightKg: Math.round((currentOrderWeightGrams(order) ?? 0) / 100) / 10,
       existingWaybill: null,
       problems: [],
       reviews: [],

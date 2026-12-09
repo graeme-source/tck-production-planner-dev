@@ -15,7 +15,7 @@
  */
 import { getOrdersByTag } from "./shopify";
 import { settlingOrders } from "../lib/order-age";
-import { boxSizeCategory } from "../lib/parcel-weight";
+import { boxSizeCategory, currentOrderWeightGrams } from "../lib/parcel-weight";
 import { loadLargeBoxThresholdGrams } from "../lib/box-size-threshold";
 import { isPartOfDespatchWave } from "../lib/dispatch-tag";
 import { DISPUTE_ON_DEMAND_MIN_AGE_MS, isHeldForChargeback } from "../lib/order-disputes";
@@ -50,7 +50,7 @@ export async function dispatchProgressForTag(tag: string): Promise<DispatchProgr
   const largeFromGrams = await loadLargeBoxThresholdGrams();
   for (const order of allOrders) {
     const isFulfilled = order.fulfillment_status === "fulfilled";
-    const size = boxSizeCategory(order.tags, order.total_weight, largeFromGrams);
+    const size = boxSizeCategory(order.tags, currentOrderWeightGrams(order), largeFromGrams);
     const cat = size === "wholesale" ? categories.wholesale
       : size === "large box" ? categories.largeBox
       : size === "small box" ? categories.smallBox

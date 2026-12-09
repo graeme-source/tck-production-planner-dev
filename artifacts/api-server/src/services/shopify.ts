@@ -4,6 +4,7 @@ import { apcTrackingUrl } from "./apc";
 import { withoutCancelledOrders } from "../lib/dispatch-tag";
 import { londonDateString } from "../lib/london-time";
 import { hasSomethingToPack, isPackableLine, sentForEarlierDate } from "../lib/packable-order";
+import { currentOrderWeightGrams } from "../lib/parcel-weight";
 // Circular at module level (orders-cache imports shopifyFetchRaw from here)
 // but both sides only touch the other at call time, so ESM resolves it fine.
 import { getCachedOrders, getCachedOrdersLondonDays } from "../lib/orders-cache";
@@ -347,6 +348,9 @@ export interface ShopifyLineItem {
    *  quantity, so operational reads must use this. Optional because
    *  older cached payloads may predate the field. */
   current_quantity?: number | null;
+  /** Weight of ONE unit, grams — what the order's current weight is summed
+   *  from (lib/parcel-weight.ts currentOrderWeightGrams). */
+  grams?: number | null;
   /** False for digital products (gift cards etc.) — nothing to pack. */
   requires_shipping?: boolean;
   gift_card?: boolean;
@@ -371,8 +375,14 @@ export interface ShopifyLineItem {
  */
 function toPackableLineItems(order: ShopifyOrder): ShopifyOrder {
   if (!Array.isArray(order.line_items)) return order;
+  // total_weight becomes the order's weight NOW. Shopify never reduces it
+  // when an edit removes lines (#141083, 9 Dec 2026), and everything
+  // downstream — box size, APC service, declared weight, the packing
+  // screen's own copy of the box rule — reads this field.
+  const currentWeight = currentOrderWeightGrams(order);
   return {
     ...order,
+    ...(currentWeight != null && "total_weight" in order ? { total_weight: currentWeight } : {}),
     line_items: order.line_items
       .filter(isPackableLine)
       .map(li =>
