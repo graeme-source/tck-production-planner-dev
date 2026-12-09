@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { boxSizeCategory, declaredParcelWeightKg, isLargeBox, largeBoxThresholdFrom, LIGHT_SERVICE_MAX_KG, HEAVY_SERVICE_MAX_KG } from "./parcel-weight";
+import { boxSizeCategory, currentOrderWeightGrams, declaredParcelWeightKg, isLargeBox, largeBoxThresholdFrom, LIGHT_SERVICE_MAX_KG, HEAVY_SERVICE_MAX_KG } from "./parcel-weight";
 
 const THRESHOLD = 7001;
 
@@ -143,5 +143,63 @@ describe("largeBoxThresholdFrom", () => {
     expect(largeBoxThresholdFrom("7001")).toBe(7001);
     expect(largeBoxThresholdFrom(null)).toBe(1000);
     expect(largeBoxThresholdFrom("")).toBe(1000);
+  });
+});
+
+describe("currentOrderWeightGrams — the order as it is now, after edits", () => {
+  const pack = (over: Record<string, unknown> = {}) => ({ grams: 1000, quantity: 1, current_quantity: 1, requires_shipping: true, ...over });
+
+  it("#141083: an edited 5-pack Small Box order is small and books at 5kg on a light service", () => {
+    // Edited in Shopify admin to apply a discount: each line removed and
+    // re-added. total_weight stayed at 10000g (both sets); 5 packs are on it.
+    const order = { tags: "2026-12-10, dispatch, Small Box", total_weight: 10000, line_items: [pack(), pack(), pack(), pack(), pack()] };
+    const grams = currentOrderWeightGrams(order);
+    expect(grams).toBe(5000);
+    expect(isLargeBox(order.tags, grams, THRESHOLD)).toBe(false);
+    expect(boxSizeCategory(order.tags, grams, THRESHOLD)).toBe("small box");
+    expect(declaredParcelWeightKg(grams, "LW16", ["LW16", "WL16"], ["ND16", "WD16"])).toBe(5);
+    // What it did before the fix, from Shopify's figure: large box.
+    expect(isLargeBox(order.tags, order.total_weight, THRESHOLD)).toBe(true);
+  });
+
+  it("leaves out removed lines even when Shopify still lists them", () => {
+    const order = { total_weight: 10000, line_items: [...Array.from({ length: 5 }, () => pack({ current_quantity: 0 })), ...Array.from({ length: 5 }, () => pack())] };
+    expect(currentOrderWeightGrams(order)).toBe(5000);
+  });
+
+  it("counts what was ADDED by an edit, so a grown order still goes large", () => {
+    const order = { tags: "Small Box", total_weight: 5000, line_items: Array.from({ length: 9 }, () => pack()) };
+    expect(isLargeBox(order.tags, currentOrderWeightGrams(order), THRESHOLD)).toBe(true);
+  });
+
+  it("uses current_quantity for a part-removed line, and quantity when there is none", () => {
+    expect(currentOrderWeightGrams({ total_weight: 4000, line_items: [pack({ quantity: 4, current_quantity: 3 })] })).toBe(3000);
+    expect(currentOrderWeightGrams({ total_weight: 2000, line_items: [{ grams: 1000, quantity: 2 }] })).toBe(2000);
+  });
+
+  it("leaves out gift cards and anything that doesn't ship", () => {
+    const order = { total_weight: 2500, line_items: [pack({ quantity: 2, current_quantity: 2 }), pack({ grams: 500, requires_shipping: false }), pack({ grams: 0, gift_card: true })] };
+    expect(currentOrderWeightGrams(order)).toBe(2000);
+  });
+
+  it("falls back to Shopify's figure when the lines can't answer", () => {
+    expect(currentOrderWeightGrams({ total_weight: 8000 })).toBe(8000);
+    expect(currentOrderWeightGrams({ total_weight: 8000, line_items: [] })).toBe(8000);
+    // A slimmed payload with no grams on a line: never guess a big parcel small.
+    expect(currentOrderWeightGrams({ total_weight: 8000, line_items: [pack(), { quantity: 7, current_quantity: 7 }] })).toBe(8000);
+    // Everything removed or digital: Shopify's figure stands.
+    expect(currentOrderWeightGrams({ total_weight: 3000, line_items: [pack({ current_quantity: 0 })] })).toBe(3000);
+  });
+
+  it("an order with no weight anywhere still ships, at the 500g default", () => {
+    expect(currentOrderWeightGrams({})).toBeNull();
+    expect(currentOrderWeightGrams({ total_weight: null, line_items: null })).toBeNull();
+    expect(declaredParcelWeightKg(currentOrderWeightGrams({}), "LW16", ["LW16"], ["ND16"])).toBe(0.5);
+  });
+
+  it("a product genuinely set to 0g counts as 0, as Shopify counts it (0.1kg floor at booking)", () => {
+    const grams = currentOrderWeightGrams({ total_weight: 0, line_items: [pack({ grams: 0 })] });
+    expect(grams).toBe(0);
+    expect(declaredParcelWeightKg(grams, "LW16", ["LW16"], ["ND16"])).toBe(0.1);
   });
 });

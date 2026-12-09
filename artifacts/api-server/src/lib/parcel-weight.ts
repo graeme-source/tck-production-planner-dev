@@ -19,6 +19,59 @@
  * code actually about to be sent.
  */
 
+/** What the current-weight rule reads off an order — optional-defensive, so
+ *  a slimmed or old payload can never break a booking. */
+export interface WeighableOrder {
+  /** Shopify's order weight. NOT reduced when an order edit removes lines. */
+  total_weight?: number | null;
+  line_items?: ReadonlyArray<{
+    grams?: number | null;
+    quantity?: number | null;
+    /** Quantity after refunds and order edits — 0 means the line was removed. */
+    current_quantity?: number | null;
+    requires_shipping?: boolean;
+    gift_card?: boolean;
+  }> | null;
+}
+
+/**
+ * THE order weight (grams) for box size, APC service, declared weight and
+ * every screen that shows a weight: what is on the order NOW, after edits.
+ *
+ * Shopify's `total_weight` is never reduced when an order is edited. #141083
+ * (9 Dec 2026): 5 packs, edited in Shopify admin to apply a discount, which
+ * Shopify records as removing each line and adding it back. `total_weight`
+ * stayed at 10000g — both the removed and the re-added lines — so a 5-pack
+ * "Small Box" order was routed to the large-box service at 10kg and APC
+ * offered no light service, which looked like a postcode problem. Shopify's
+ * REST order has no current-weight field (GraphQL has currentTotalWeight),
+ * so it is worked out from the lines: grams × current_quantity, leaving out
+ * removed lines and anything that doesn't ship (the same lines the packing
+ * bench packs — lib/packable-order.ts).
+ *
+ * When the lines can't answer, Shopify's figure stands — never a guess that
+ * could make a big parcel look small:
+ *   - no line_items on the payload, or none left that ship → total_weight
+ *   - any shipping line with no `grams` field (a slimmed payload) → total_weight
+ *   - neither available → null (declaredParcelWeightKg then books at its
+ *     500g default, as it always has, so the order still ships)
+ * A product genuinely set to 0g counts as 0, exactly as Shopify counts it.
+ */
+export function currentOrderWeightGrams(order: WeighableOrder): number | null {
+  const fallback = typeof order.total_weight === "number" && Number.isFinite(order.total_weight) ? order.total_weight : null;
+  if (!Array.isArray(order.line_items)) return fallback;
+  let grams = 0;
+  let counted = 0;
+  for (const li of order.line_items) {
+    const qty = li.current_quantity ?? li.quantity ?? 0;
+    if (qty <= 0 || li.requires_shipping === false || li.gift_card === true) continue;
+    if (typeof li.grams !== "number" || !Number.isFinite(li.grams)) return fallback;
+    grams += li.grams * qty;
+    counted++;
+  }
+  return counted > 0 ? grams : fallback;
+}
+
 /**
  * Is this a large box?
  *
@@ -95,7 +148,7 @@ export const LIGHT_SERVICE_MAX_KG = 5;
 export const HEAVY_SERVICE_MAX_KG = 10;
 
 /**
- * @param nominalGrams  Shopify `total_weight` — the volume proxy, not a weight.
+ * @param nominalGrams  The order's current weight (currentOrderWeightGrams) — the volume proxy, not a weight.
  * @param serviceCode   The APC service code this consignment will be booked on.
  * @param lightServiceCodes  Codes capped at 5kg, from app settings.
  * @param heavyServiceCodes  Codes capped at 10kg, from app settings.
