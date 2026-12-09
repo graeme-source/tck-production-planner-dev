@@ -21,6 +21,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, ImagePlus, Loader2, RotateCcw, Sparkles, Trash2 } from "lucide-react";
+import { ProductPhotoCropper } from "./product-photo-cropper";
 import { PRODUCT_PHOTO_MIN_HEIGHT, PRODUCT_PHOTO_MIN_WIDTH, productPhotoProblem, readImageInfo } from "@workspace/product-labels";
 import { cn } from "@/lib/utils";
 import { useAutosave } from "@/hooks/use-autosave";
@@ -71,7 +72,7 @@ export function ShopifyListingFields({ recipeId, canEdit }: { recipeId: number; 
       <EditorField
         label="Product photo — for Shopify"
         className="md:col-span-2"
-        hint={`One photo of the finished product, at least ${PRODUCT_PHOTO_MIN_WIDTH} × ${PRODUCT_PHOTO_MIN_HEIGHT} pixels (JPEG, PNG or WebP). It goes on the product when it's made in Shopify. Saved as soon as you choose it.`}
+        hint={`One photo of the finished product, at least ${PRODUCT_PHOTO_MIN_WIDTH} × ${PRODUCT_PHOTO_MIN_HEIGHT} pixels (JPEG, PNG or WebP). You choose the part to keep, and it is saved at exactly ${PRODUCT_PHOTO_MIN_WIDTH} × ${PRODUCT_PHOTO_MIN_HEIGHT}. It goes on the product in Shopify.`}
       >
         {listing.data && <ProductPhoto recipeId={recipeId} photo={listing.data.photo} canEdit={canEdit} />}
       </EditorField>
@@ -169,6 +170,8 @@ function ProductPhoto({ recipeId, photo, canEdit }: { recipeId: number; photo: L
   const input = useRef<HTMLInputElement>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [confirmRemove, setConfirmRemove] = useState(false);
+  const [cropNote, setCropNote] = useState<string | null>(null);
+  const [cropping, setCropping] = useState<File | null>(null);
   const [saved, setSaved] = useState(false);
   useEffect(() => { if (!saved) return; const t = setTimeout(() => setSaved(false), 4000); return () => clearTimeout(t); }, [saved]);
 
@@ -197,8 +200,17 @@ function ProductPhoto({ recipeId, photo, canEdit }: { recipeId: number; photo: L
     const why = info
       ? productPhotoProblem({ width: info.width, height: info.height, bytes: file.size, mime: info.mime })
       : "That file isn't a JPEG, PNG or WebP photo we can read — save it as a JPEG and try again.";
-    if (why) { setProblem(why); return; }
-    upload.mutate(file);
+    // Too big in megabytes is fine here — the cropped copy is small.
+    const tooSmallOrWrong = info ? productPhotoProblem({ width: info.width, height: info.height, bytes: 1, mime: info.mime }) : why;
+    if (tooSmallOrWrong) { setProblem(tooSmallOrWrong); return; }
+    // Already exactly the right size: nothing to choose.
+    if (info && info.width === PRODUCT_PHOTO_MIN_WIDTH && info.height === PRODUCT_PHOTO_MIN_HEIGHT && !why) {
+      setCropNote(null);
+      upload.mutate(file);
+      return;
+    }
+    // Otherwise choose the part to keep by hand (product-photo-cropper.tsx).
+    setCropping(file);
   }
 
   const busy = upload.isPending || remove.isPending;
@@ -248,6 +260,18 @@ function ProductPhoto({ recipeId, photo, canEdit }: { recipeId: number; photo: L
             {saved && <span className="text-sm font-semibold text-emerald-600 dark:text-emerald-400">Saved</span>}
           </div>
         )}
+        {cropping && (
+          <ProductPhotoCropper
+            file={cropping}
+            onCancel={() => setCropping(null)}
+            onCropped={cropped => {
+              setCropping(null);
+              setCropNote(`Saved at ${PRODUCT_PHOTO_MIN_WIDTH} × ${PRODUCT_PHOTO_MIN_HEIGHT} from the part you chose. Press Replace photo to crop it differently.`);
+              upload.mutate(cropped);
+            }}
+          />
+        )}
+        {cropNote && !problem && !upload.error && <p className="text-sm text-muted-foreground">{cropNote}</p>}
         {problem && <p className="text-sm text-destructive flex items-start gap-2"><AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" /> {problem}</p>}
         {upload.error && <p className="text-sm text-destructive flex items-start gap-2"><AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" /> Not saved: {(upload.error as Error).message}</p>}
         {remove.error && <p className="text-sm text-destructive flex items-start gap-2"><AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" /> Not removed: {(remove.error as Error).message}</p>}

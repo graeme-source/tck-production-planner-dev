@@ -76,7 +76,7 @@ async function mappedVariantIds(recipeIds: number[]): Promise<Array<{ recipe_id:
  *  preview itself is assembled purely (recipe-shopify-product-preview.ts). */
 export async function buildRecipePlan(
   recipeId: number,
-  opts: { templateProductId?: string | null },
+  opts: { templateProductId?: string | null; createNew?: boolean },
   port: ShopifyPort,
   loadContent: ContentLoader,
   writesBlocked: boolean,
@@ -141,6 +141,7 @@ export async function buildRecipePlan(
     writesBlocked,
     blockedMessage: writesBlocked ? new ShopifyWritesBlockedError("preview").message : null,
     link: productLink,
+    createNew: opts.createNew === true,
   });
 }
 
@@ -165,6 +166,8 @@ export async function runRecipeCreate(
   recipeId: number,
   opts: {
     templateProductId?: string | null; nutritionPngBase64?: string;
+    /** Make a new product although the recipe is already linked to one. */
+    createNew?: boolean;
     /** "Publish the back label too": the hash of the proof on screen. */
     backLabelHash?: string | null;
     /** "Set up the front label too". */

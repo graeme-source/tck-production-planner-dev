@@ -86,6 +86,23 @@ export function productPhotoProblem(input: { width: number; height: number; byte
   return null;
 }
 
+/** The centre crop that turns a photo into the product-photo shape (4:3,
+ *  then scaled to exactly 1000 × 750) — Graeme, 9 Dec 2026: "automatic crop
+ *  to make the product images 1000 by 750 when I upload". The biggest 4:3
+ *  rectangle that fits, centred: a wide photo loses its sides, a tall one
+ *  its top and bottom. `needed` is false when it is already exactly right. */
+export function productPhotoCrop(width: number, height: number): { sx: number; sy: number; sw: number; sh: number; needed: boolean } {
+  const ratio = PRODUCT_PHOTO_MIN_WIDTH / PRODUCT_PHOTO_MIN_HEIGHT;
+  let sw = width;
+  let sh = height;
+  if (width / height > ratio) sw = Math.round(height * ratio);
+  else sh = Math.round(width / ratio);
+  return {
+    sx: Math.floor((width - sw) / 2), sy: Math.floor((height - sh) / 2), sw, sh,
+    needed: width !== PRODUCT_PHOTO_MIN_WIDTH || height !== PRODUCT_PHOTO_MIN_HEIGHT,
+  };
+}
+
 /** Server side: read the header and check it. */
 export function checkProductPhoto(bytes: Uint8Array): { ok: true; info: ImageInfo } | { ok: false; reason: string } {
   const info = readImageInfo(bytes);

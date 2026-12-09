@@ -93,6 +93,12 @@ describe("never made twice", () => {
     expect(decideListingAction({ createdProductId: null, createdProductExists: false, mappedProductIds: [] })).toBe("create");
     expect(decideListingAction({ createdProductId: "5", createdProductExists: false, mappedProductIds: [] })).toBe("create");
   });
+
+  it("makes a second product when asked to on a linked recipe, but still finishes an unlinked draft", () => {
+    expect(decideListingAction({ createdProductId: null, createdProductExists: false, mappedProductIds: ["7"], createNew: true })).toBe("create");
+    expect(decideListingAction({ createdProductId: "5", createdProductExists: true, mappedProductIds: ["5"], createNew: true })).toBe("create");
+    expect(decideListingAction({ createdProductId: "5", createdProductExists: true, mappedProductIds: ["7"], createNew: true })).toBe("update");
+  });
 });
 
 describe("calzones per pack", () => {

@@ -105,7 +105,18 @@ export function planVariants<V extends { id: string; title: string }>(variants: 
  * - create: nothing yet (or the app's earlier one has gone from Shopify).
  */
 export type ListingAction = "create" | "update" | "linked";
-export function decideListingAction(input: { createdProductId: string | null; createdProductExists: boolean; mappedProductIds: string[] }): ListingAction {
+export function decideListingAction(input: {
+  createdProductId: string | null; createdProductExists: boolean; mappedProductIds: string[];
+  /** "Create a new Shopify product" on a recipe that is ALREADY linked
+   *  (Graeme, 9 Dec 2026: "we can choose to create a new one if we want, or
+   *  update the existing one") — the links no longer stop it. A draft the
+   *  app started and never linked is still finished rather than doubled. */
+  createNew?: boolean;
+}): ListingAction {
+  if (input.createNew) {
+    const unfinished = input.createdProductId && input.createdProductExists && !input.mappedProductIds.includes(input.createdProductId);
+    return unfinished ? "update" : "create";
+  }
   if (input.mappedProductIds.length > 0) return "linked";
   if (input.createdProductId && input.createdProductExists) return "update";
   return "create";

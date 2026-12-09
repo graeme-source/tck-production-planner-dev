@@ -74,3 +74,23 @@ it("names the file after the recipe", () => {
   expect(productPhotoFilename("Crème Brûlée!", "image/webp")).toBe("creme-brulee.webp");
   expect(productPhotoFilename("", "image/png")).toBe("recipe.png");
 });
+
+describe("productPhotoCrop", () => {
+  it("leaves an exact 1000 × 750 alone", async () => {
+    const { productPhotoCrop } = await import("./product-photo");
+    expect(productPhotoCrop(1000, 750)).toEqual({ sx: 0, sy: 0, sw: 1000, sh: 750, needed: false });
+  });
+
+  it("takes the sides off a wide photo and the top and bottom off a tall one, centred", async () => {
+    const { productPhotoCrop } = await import("./product-photo");
+    // 16:9 phone landscape
+    expect(productPhotoCrop(4000, 2250)).toEqual({ sx: 500, sy: 0, sw: 3000, sh: 2250, needed: true });
+    // portrait
+    expect(productPhotoCrop(3024, 4032)).toEqual({ sx: 0, sy: 882, sw: 3024, sh: 2268, needed: true });
+  });
+
+  it("only scales a photo that is already 4:3", async () => {
+    const { productPhotoCrop } = await import("./product-photo");
+    expect(productPhotoCrop(4032, 3024)).toEqual({ sx: 0, sy: 0, sw: 4032, sh: 3024, needed: true });
+  });
+});
