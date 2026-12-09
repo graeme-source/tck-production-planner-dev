@@ -21,7 +21,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, ImagePlus, Loader2, RotateCcw, Sparkles, Trash2 } from "lucide-react";
-import { PRODUCT_PHOTO_MIN_HEIGHT, PRODUCT_PHOTO_MIN_WIDTH, productPhotoProblem, readImageInfo } from "@workspace/product-labels";
+import { PRODUCT_PHOTO_MIN_HEIGHT, PRODUCT_PHOTO_MIN_WIDTH, productPhotoCrop, productPhotoProblem, readImageInfo } from "@workspace/product-labels";
 import { cn } from "@/lib/utils";
 import { useAutosave } from "@/hooks/use-autosave";
 import { SaveChip } from "@/components/save-chip";
@@ -71,7 +71,7 @@ export function ShopifyListingFields({ recipeId, canEdit }: { recipeId: number; 
       <EditorField
         label="Product photo — for Shopify"
         className="md:col-span-2"
-        hint={`One photo of the finished product, at least ${PRODUCT_PHOTO_MIN_WIDTH} × ${PRODUCT_PHOTO_MIN_HEIGHT} pixels (JPEG, PNG or WebP). It goes on the product when it's made in Shopify. Saved as soon as you choose it.`}
+        hint={`One photo of the finished product, at least ${PRODUCT_PHOTO_MIN_WIDTH} × ${PRODUCT_PHOTO_MIN_HEIGHT} pixels (JPEG, PNG or WebP). It is cropped to the middle and resized to exactly ${PRODUCT_PHOTO_MIN_WIDTH} × ${PRODUCT_PHOTO_MIN_HEIGHT} for you, then saved as soon as you choose it. It goes on the product in Shopify.`}
       >
         {listing.data && <ProductPhoto recipeId={recipeId} photo={listing.data.photo} canEdit={canEdit} />}
       </EditorField>
@@ -164,11 +164,41 @@ function readAsBase64(file: Blob): Promise<string> {
   });
 }
 
+/** Crop the photo to the middle 4:3 and scale it to exactly 1000 × 750, as
+ *  a JPEG (Graeme, 9 Dec 2026). The picture is drawn the right way up (the
+ *  camera's rotation is applied first). Returns null when this browser
+ *  can't do it — the original is then uploaded as before. */
+async function cropToProductSize(file: File): Promise<{ file: File; from: { width: number; height: number } } | null> {
+  try {
+    const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+    const crop = productPhotoCrop(bitmap.width, bitmap.height);
+    const canvas = document.createElement("canvas");
+    canvas.width = PRODUCT_PHOTO_MIN_WIDTH;
+    canvas.height = PRODUCT_PHOTO_MIN_HEIGHT;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+    ctx.imageSmoothingQuality = "high";
+    // White behind a see-through PNG — JPEG has no transparency.
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(bitmap, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, canvas.width, canvas.height);
+    const from = { width: bitmap.width, height: bitmap.height };
+    bitmap.close();
+    const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, "image/jpeg", 0.92));
+    if (!blob) return null;
+    const name = `${file.name.replace(/\.[^.]+$/, "") || "photo"}.jpg`;
+    return { file: new File([blob], name, { type: "image/jpeg" }), from };
+  } catch {
+    return null;
+  }
+}
+
 function ProductPhoto({ recipeId, photo, canEdit }: { recipeId: number; photo: ListingState["photo"]; canEdit: boolean }) {
   const qc = useQueryClient();
   const input = useRef<HTMLInputElement>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [confirmRemove, setConfirmRemove] = useState(false);
+  const [cropNote, setCropNote] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   useEffect(() => { if (!saved) return; const t = setTimeout(() => setSaved(false), 4000); return () => clearTimeout(t); }, [saved]);
 
@@ -197,8 +227,24 @@ function ProductPhoto({ recipeId, photo, canEdit }: { recipeId: number; photo: L
     const why = info
       ? productPhotoProblem({ width: info.width, height: info.height, bytes: file.size, mime: info.mime })
       : "That file isn't a JPEG, PNG or WebP photo we can read — save it as a JPEG and try again.";
-    if (why) { setProblem(why); return; }
-    upload.mutate(file);
+    // Too big in megabytes is fine here — the cropped copy is small.
+    const tooSmallOrWrong = info ? productPhotoProblem({ width: info.width, height: info.height, bytes: 1, mime: info.mime }) : why;
+    if (tooSmallOrWrong) { setProblem(tooSmallOrWrong); return; }
+    if (info && info.width === PRODUCT_PHOTO_MIN_WIDTH && info.height === PRODUCT_PHOTO_MIN_HEIGHT && !why) {
+      setCropNote(null);
+      upload.mutate(file);
+      return;
+    }
+    const cropped = await cropToProductSize(file);
+    if (!cropped) {
+      // This browser couldn't crop it — the original goes up, as before.
+      if (why) { setProblem(why); return; }
+      setCropNote("Couldn't crop it on this device, so the original was uploaded as it is.");
+      upload.mutate(file);
+      return;
+    }
+    setCropNote(`Cropped to the middle and resized from ${cropped.from.width} × ${cropped.from.height} to ${PRODUCT_PHOTO_MIN_WIDTH} × ${PRODUCT_PHOTO_MIN_HEIGHT}. If it cut off something that matters, crop the original yourself and upload it again.`);
+    upload.mutate(cropped.file);
   }
 
   const busy = upload.isPending || remove.isPending;
@@ -248,6 +294,7 @@ function ProductPhoto({ recipeId, photo, canEdit }: { recipeId: number; photo: L
             {saved && <span className="text-sm font-semibold text-emerald-600 dark:text-emerald-400">Saved</span>}
           </div>
         )}
+        {cropNote && !problem && !upload.error && <p className="text-sm text-muted-foreground">{cropNote}</p>}
         {problem && <p className="text-sm text-destructive flex items-start gap-2"><AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" /> {problem}</p>}
         {upload.error && <p className="text-sm text-destructive flex items-start gap-2"><AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" /> Not saved: {(upload.error as Error).message}</p>}
         {remove.error && <p className="text-sm text-destructive flex items-start gap-2"><AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" /> Not removed: {(remove.error as Error).message}</p>}
