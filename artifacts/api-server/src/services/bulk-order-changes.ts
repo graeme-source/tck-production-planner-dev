@@ -171,7 +171,7 @@ export async function previewBulkChange(
     const earlier = moving.filter(r => r.deliveryDate! > toDate).length;
     if (earlier) warnings.push(`${earlier} of these would arrive EARLIER than booked.`);
     const waiting = moving.filter(r => r.waiting).length;
-    if (waiting) warnings.push(`${waiting} are subscription orders still marked "waiting".`);
+    if (waiting) warnings.push(waiting === 1 ? `1 is a subscription order still marked "waiting".` : `${waiting} are subscription orders still marked "waiting".`);
   }
   if (shopifyWritesBlocked()) warnings.push("This is the test server: nothing will be written to Shopify and no email will be sent.");
 

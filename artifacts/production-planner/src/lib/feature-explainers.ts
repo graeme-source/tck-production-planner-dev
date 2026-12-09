@@ -30,6 +30,12 @@ export const FEATURE_EXPLAINERS = {
     why: "The change is on the marketing calendar and close enough to matter. This is an early warning: the ingredients listed are the ones nothing else on the menu uses, the ones we'll use noticeably more of, and the ones to run down.",
     todo: "Read each line. If the suggested kanban level looks right, lock it in — you can change the number first, and undo it afterwards. Nothing changes until you lock it in. These are suggestions from an estimate, not orders. If you're not sure, check with Graeme.",
   },
+  "bulk-order-changes": {
+    title: "Bulk order changes",
+    what: "Finds orders that haven't been sent yet — by postcode, product, tag, subscription or date — and lets you change the delivery date of many at once, or just email the customers. A date change does exactly what the single reschedule does: the delivery date tag and the checkout delivery date change in Shopify, the old date's tags come off, and each customer gets your email with their own link to choose a different day.",
+    why: "Sometimes a whole group of orders needs the same thing: a depot that can't take perishables for a few days, or a product that shouldn't have been ordered. Doing them one by one is slow and easy to get wrong.",
+    todo: "Open Filters and set what you're looking for, tick the orders, then choose Change delivery date or Email only. Edit the words, press Check before sending and read the email as the first customer will get it. Nothing is changed or sent until you press the Yes button. Everything done is listed under What's been done. Orders with made-to-order products keep their date — change those by hand.",
+  },
 } satisfies Record<string, FeatureExplainer>;
 
 export type FeatureExplainerKey = keyof typeof FEATURE_EXPLAINERS;

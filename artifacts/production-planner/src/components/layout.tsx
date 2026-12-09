@@ -87,7 +87,7 @@ import { JaneAvatar } from "@/components/jane-avatar";
 import { TodoSheet, TodoInterstitial, useMyOpenTodoCount } from "@/components/todo-lists";
 import { FixedNoticeInterstitial } from "@/components/fixed-notice-interstitial";
 import { TestRequestCard } from "@/components/test-request-card";
-import { CalendarX, ClipboardCheck, Gift } from "lucide-react";
+import { CalendarX, ClipboardCheck, Gift, ListChecks } from "lucide-react";
 import { DptSuggestionPrompt } from "@/components/dpt-suggestion-prompt";
 import { AddReceiptModal } from "@/components/add-receipt-modal";
 import { AlertOctagon, Receipt, Banknote, BookOpen, BookUser, GraduationCap, ChevronRight, HeartPulse, ListTodo, ScanLine, ShieldAlert } from "lucide-react";
@@ -171,7 +171,7 @@ export const analyticsSubItems: NavItem[] = [
 ];
 
 const PRODUCT_PATHS = ["/recipes", "/sub-recipes", "/inventory", "/labels", "/surveys"];
-const DISPATCH_PATHS = ["/dispatches", "/locations", "/fulfilment", "/fulfilment/apc-check", "/fulfilment/friday-check", "/case-orders"];
+const DISPATCH_PATHS = ["/dispatches", "/locations", "/fulfilment", "/fulfilment/apc-check", "/fulfilment/bulk-orders", "/fulfilment/friday-check", "/case-orders"];
 // Module-level so the top bar's page name can find these pages too.
 const DISPATCH_SUB_ITEMS = [
   { name: "Dispatches", href: "/dispatches", icon: Truck },
@@ -179,6 +179,8 @@ const DISPATCH_SUB_ITEMS = [
   // APC check: the Friday dispatch check (Saturday deliveries) and the
   // consignment check, as two tabs of one page (Graeme, 27 Nov 2026).
   { name: "APC check", href: "/fulfilment/apc-check", icon: CalendarX },
+  // Bulk order changes: move or email many orders at once (Graeme, 9 Dec 2026).
+  { name: "Bulk order changes", href: "/fulfilment/bulk-orders", icon: ListChecks },
   { name: "Case Orders", href: "/case-orders", icon: Box },
   { name: "Bin Locations", href: "/locations", icon: MapPin },
 ];

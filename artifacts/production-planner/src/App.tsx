@@ -62,6 +62,7 @@ import Improvements from "@/pages/improvements";
 import EmployeeHub from "@/pages/employee-hub";
 import Fulfilment from "@/pages/fulfilment";
 import ApcChecks from "@/pages/apc-checks";
+import BulkOrderChanges from "@/pages/bulk-order-changes";
 import Locations from "@/pages/locations";
 import Orders from "@/pages/orders";
 import Deliveries from "@/pages/deliveries";
@@ -283,6 +284,7 @@ function Router() {
                   Friday dispatch check) and Consignments (27 Nov 2026). The
                   old Friday check link opens the Saturday tab. */}
               <Route path="/fulfilment/apc-check">{() => <ProtectedRoute component={ApcChecks} pageKey="/fulfilment" />}</Route>
+              <Route path="/fulfilment/bulk-orders">{() => <ProtectedRoute component={BulkOrderChanges} pageKey="/fulfilment" />}</Route>
               <Route path="/fulfilment/friday-check">{() => <Redirect to="/fulfilment/apc-check?tab=saturday" />}</Route>
               <Route path="/locations">{() => <ProtectedRoute component={Locations} pageKey="/locations" />}</Route>
               {/* Kanban board retired — kanban config lives on the ingredient
