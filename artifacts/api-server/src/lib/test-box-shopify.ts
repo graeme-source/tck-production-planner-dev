@@ -68,6 +68,8 @@ export interface ProductSnapshot {
   tags: string[];
   productType: string;
   imageCount: number;
+  /** The product's media ids (gids), in order. */
+  mediaIds: string[];
   imageUrl: string | null;
   variants: Array<{ id: string; title: string; price: string; sku: string | null; barcode: string | null }>;
   metafields: MetafieldValue[];
@@ -92,6 +94,7 @@ function snapshot(p: RawProduct): ProductSnapshot {
   return {
     id: numericId(p.id), title: p.title, handle: p.handle, status: p.status, tags: p.tags, productType: p.productType ?? "",
     imageCount: p.media?.nodes?.length ?? 0,
+    mediaIds: (p.media?.nodes ?? []).map(m => m.id),
     imageUrl: p.featuredMedia?.preview?.image?.url ?? null,
     variants: (p.variants?.nodes ?? []).map(v => ({ ...v, id: numericId(v.id) })),
     metafields: p.metafields?.nodes ?? [],
@@ -224,7 +227,7 @@ export const liveFileDeps: FileDeps = { upload: liveUploader, sleep: ms => new P
 
 /** stagedUploadsCreate → POST the bytes there. Returns the staged file's
  *  resourceUrl, which fileCreate / product media take as originalSource. */
-async function stageImage(port: ShopifyPort, deps: FileDeps, file: { bytes: Uint8Array; filename: string; mimeType?: string }): Promise<string> {
+export async function stageImage(port: ShopifyPort, deps: FileDeps, file: { bytes: Uint8Array; filename: string; mimeType?: string }): Promise<string> {
   const mimeType = file.mimeType ?? "image/png";
   const st = await port.write<{ stagedUploadsCreate: { stagedTargets: StagedTarget[] | null; userErrors: UserErrors } }>(
     "stagedUploadsCreate",

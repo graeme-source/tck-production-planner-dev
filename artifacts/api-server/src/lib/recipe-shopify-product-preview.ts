@@ -76,6 +76,8 @@ export interface PreviewInput {
   writesBlocked: boolean;
   blockedMessage: string | null;
   link: (p: { productId: string; title: string; status: string; variantTitle?: string }) => ProductLink;
+  /** Make a NEW product even though the recipe is already linked to one. */
+  createNew?: boolean;
 }
 
 export interface PreviewPlan {
@@ -101,6 +103,7 @@ export function assembleRecipePreview(i: PreviewInput): PreviewPlan {
     createdProductId: i.made?.shopifyProductId ?? null,
     createdProductExists: madeSnap != null,
     mappedProductIds: i.linked.map(l => l.productId),
+    createNew: i.createNew === true,
   });
 
   const deck = i.loaded.deck;
@@ -154,6 +157,9 @@ export function assembleRecipePreview(i: PreviewInput): PreviewPlan {
   if (i.made && !madeSnap && action === "create") warnings.push("The product the app made for this recipe before has gone from Shopify — it will be made again.");
   if (action === "update") {
     warnings.unshift(`The app started this product${i.made?.lastError ? ` but the run stopped (${i.made.lastError})` : " but didn't finish linking it"} — this finishes that same draft rather than making another.`);
+  }
+  if (i.createNew && action === "create" && i.linked.length) {
+    warnings.unshift(`This recipe is already linked to ${i.linked.map(l => l.title).join(", ")}. This makes a SECOND product as a new draft and links it too — the existing one is not changed.`);
   }
   if (r.archived) warnings.push("This recipe is archived.");
 

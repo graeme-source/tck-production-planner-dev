@@ -21,7 +21,9 @@
  *   label (published) and the front label (switched on), each with a tick —
  *   shopify-product-labels.tsx (Graeme, 30 Oct 2026).
  *
- *   Already in Shopify → "Add nutrition table" (Graeme, 30 Oct 2026: products
+ *   Already in Shopify → "Update the linked product" (shopify-product-update.tsx)
+ *   or "Create a new Shopify product" (Graeme, 9 Dec 2026), and
+ *   "Add nutrition table" (Graeme, 30 Oct 2026: products
  *   made before the app could upload files went out without it). Ticks the
  *   recipe's products with no nutrition image; one that has one is only
  *   replaced when ticked by hand.
@@ -32,7 +34,7 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "wouter";
-import { AlertTriangle, Check, ChevronDown, ChevronRight, ClipboardList, Loader2, Printer, ShieldAlert, ShoppingBag, X } from "lucide-react";
+import { AlertTriangle, Check, ChevronDown, ChevronRight, ClipboardList, Loader2, Printer, RefreshCw, ShieldAlert, ShoppingBag, X } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { base64FromDataUrl, nutritionImageLayout, type NutritionImageRow } from "@/lib/nutrition-image";
@@ -43,8 +45,10 @@ import { useRecipeBarcodes, type GroupView } from "@/components/barcodes/api";
 import { BackLabelsDialog } from "@/components/product-labels/back-labels-dialog";
 import { FrontLabelsDialog } from "@/components/product-labels/front-labels-dialog";
 import { LabelSetupSection, useLabelSetup } from "./shopify-product-labels";
+import { STATUS_LABEL, call } from "./shopify-product-api";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
+import { UpdateProductDialog } from "./shopify-product-update";
 
 // ── Types (mirror the server) ───────────────────────────────────────────────
 interface ProductLink { productId: string; title: string; status: string; adminUrl: string; variantTitle?: string }
@@ -102,24 +106,6 @@ interface NutritionPlan {
 }
 interface NutritionRunResult { outcome: "done" | "blocked"; message: string; products: NutritionTarget[] }
 
-const STATUS_LABEL: Record<string, string> = { DRAFT: "Draft", ACTIVE: "Active", ARCHIVED: "Archived", UNLISTED: "Unlisted" };
-
-async function call<T>(path: string, init?: RequestInit, acceptBlocked = false): Promise<T> {
-  const res = await fetch(`${BASE}/api/recipes${path}`, {
-    credentials: "include",
-    headers: init?.body ? { "Content-Type": "application/json" } : undefined,
-    ...init,
-  });
-  const body = await res.json().catch(() => ({})) as { error?: string; code?: string; details?: { fieldErrors?: Record<string, string[]> } };
-  // A run the write guard stopped still comes back with its message.
-  if (acceptBlocked && res.status === 503 && body.code === "SHOPIFY_WRITES_BLOCKED") return body as T;
-  if (!res.ok) {
-    const field = body.details?.fieldErrors ? Object.values(body.details.fieldErrors)[0]?.[0] : undefined;
-    throw new Error(field ?? body.error ?? `HTTP ${res.status}`);
-  }
-  return body as T;
-}
-
 export const shopifyProductKey = (recipeId: number) => ["recipe-shopify-product", recipeId] as const;
 
 export function CreateShopifyProductCard({ recipeId, canEdit, unsavedChanges, onLinked }: {
@@ -132,6 +118,8 @@ export function CreateShopifyProductCard({ recipeId, canEdit, unsavedChanges, on
 }) {
   const [open, setOpen] = useState(false);
   const [nutritionOpen, setNutritionOpen] = useState(false);
+  const [updateOpen, setUpdateOpen] = useState(false);
+  const [createNew, setCreateNew] = useState(false);
   const status = useQuery({
     queryKey: shopifyProductKey(recipeId),
     queryFn: () => call<Status>(`/${recipeId}/shopify-product`),
@@ -159,12 +147,27 @@ export function CreateShopifyProductCard({ recipeId, canEdit, unsavedChanges, on
             </p>
           ))}
           {s.shopifyUnreachable && <p className="text-sm text-muted-foreground">Couldn't read Shopify just now, so these are the planner's own links.</p>}
-          <p className="text-sm text-muted-foreground">Linked to this recipe, so its sales reach the planner. A second product is never made.</p>
+          <p className="text-sm text-muted-foreground">
+            Linked to this recipe, so its sales reach the planner. You can <b>update</b> the linked product from this recipe — tags, price, description, ingredient deck, nutrition and photo — or make a <b>new</b> product instead. Either way you see every change first.
+          </p>
+          {unsavedChanges && (
+            <Banner tone="amber" icon={<AlertTriangle className="w-4 h-4" />}>You have unsaved changes — save them first; Shopify is updated from the saved recipe.</Banner>
+          )}
           {canEdit && (
-            <button type="button" onClick={() => setNutritionOpen(true)}
-              className="min-h-12 px-5 rounded-xl border-2 border-border text-base font-semibold hover:bg-secondary inline-flex items-center gap-2">
-              <ClipboardList className="w-5 h-5" /> Add nutrition table
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={() => setUpdateOpen(true)}
+                className="min-h-12 px-5 rounded-xl bg-emerald-600 text-white text-base font-semibold hover:bg-emerald-700 inline-flex items-center gap-2">
+                <RefreshCw className="w-5 h-5" /> Update the linked product
+              </button>
+              <button type="button" onClick={() => { setCreateNew(true); setOpen(true); }}
+                className="min-h-12 px-5 rounded-xl border-2 border-border text-base font-semibold hover:bg-secondary inline-flex items-center gap-2">
+                <ShoppingBag className="w-5 h-5" /> Create a new Shopify product
+              </button>
+              <button type="button" onClick={() => setNutritionOpen(true)}
+                className="min-h-12 px-5 rounded-xl border-2 border-border text-base font-semibold hover:bg-secondary inline-flex items-center gap-2">
+                <ClipboardList className="w-5 h-5" /> Add nutrition table
+              </button>
+            </div>
           )}
         </div>
       )}
@@ -189,7 +192,7 @@ export function CreateShopifyProductCard({ recipeId, canEdit, unsavedChanges, on
           {canEdit ? (
             <button
               type="button"
-              onClick={() => setOpen(true)}
+              onClick={() => { setCreateNew(false); setOpen(true); }}
               className="min-h-12 px-5 rounded-xl bg-emerald-600 text-white text-base font-semibold hover:bg-emerald-700 inline-flex items-center gap-2"
             >
               <ShoppingBag className="w-5 h-5" /> {s.state === "started" ? "Finish the Shopify product" : "Create Shopify product"}
@@ -200,7 +203,8 @@ export function CreateShopifyProductCard({ recipeId, canEdit, unsavedChanges, on
         </>
       )}
 
-      {open && <CreateProductDialog recipeId={recipeId} onClose={() => setOpen(false)} onLinked={onLinked} canEdit={canEdit} />}
+      {open && <CreateProductDialog recipeId={recipeId} onClose={() => setOpen(false)} onLinked={onLinked} canEdit={canEdit} createNew={createNew} />}
+      {updateOpen && <UpdateProductDialog recipeId={recipeId} onClose={() => setUpdateOpen(false)} />}
       {nutritionOpen && <AddNutritionDialog recipeId={recipeId} onClose={() => setNutritionOpen(false)} />}
     </section>
   );
@@ -216,7 +220,11 @@ function barcodeText(p: Preview, g: GroupView | undefined): { text: string; miss
   return { text: `${g.barcode} — typed here. Put on the 2 Pack when it's linked and sent to Shopify by the app's barcode sync (never over a different number already there)`, missing: false };
 }
 
-function CreateProductDialog({ recipeId, onClose, onLinked, canEdit }: { recipeId: number; onClose: () => void; onLinked: () => void; canEdit: boolean }) {
+function CreateProductDialog({ recipeId, onClose, onLinked, canEdit, createNew }: {
+  recipeId: number; onClose: () => void; onLinked: () => void; canEdit: boolean;
+  /** Make a new product although the recipe is already linked to one. */
+  createNew: boolean;
+}) {
   const qc = useQueryClient();
   // The barcode (same box as the label page) and the labels, live.
   const barcodes = useRecipeBarcodes(recipeId);
@@ -227,8 +235,8 @@ function CreateProductDialog({ recipeId, onClose, onLinked, canEdit }: { recipeI
   const [showNutrition, setShowNutrition] = useState(false);
 
   const preview = useQuery({
-    queryKey: ["recipe-shopify-product-preview", recipeId, templateProductId],
-    queryFn: () => call<Preview>(`/${recipeId}/shopify-product/preview`, { method: "POST", body: JSON.stringify({ templateProductId }) }),
+    queryKey: ["recipe-shopify-product-preview", recipeId, templateProductId, createNew],
+    queryFn: () => call<Preview>(`/${recipeId}/shopify-product/preview`, { method: "POST", body: JSON.stringify({ templateProductId, createNew }) }),
     staleTime: 0,
     refetchOnWindowFocus: false,
   });
@@ -249,6 +257,7 @@ function CreateProductDialog({ recipeId, onClose, onLinked, canEdit }: { recipeI
       body: JSON.stringify({
         templateProductId: templateProductId ?? p?.template?.productId ?? null,
         nutritionPngBase64: p?.nutritionImage.willAttach && nutritionPng ? base64FromDataUrl(nutritionPng) : null,
+        createNew,
         ...labels.payload,
       }),
     }, true),

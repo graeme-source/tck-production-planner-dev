@@ -14,6 +14,9 @@
  *   DELETE /api/recipes/:id/product-photo            remove it
  *   GET    /api/recipes/:id/shopify-product          already in Shopify? (planner links + one read)
  *   POST   /api/recipes/:id/shopify-product/preview  what WOULD be made — reads only
+ *   POST   /api/recipes/:id/shopify-product/update/preview  what an UPDATE of a linked product would change — reads only
+ *   POST   /api/recipes/:id/shopify-product/update   bring a product that already exists (and is linked) up to the
+ *                                                    recipe (Graeme, 9 Dec 2026 — lib/recipe-shopify-product-update.ts)
  *   POST   /api/recipes/:id/shopify-product/create   make the draft (with the nutrition image PNG drawn
  *                                                    in the browser; and, when ticked, the back label
  *                                                    published + the front label set up — the label
@@ -43,6 +46,8 @@ import { recipeContentLoader } from "../lib/recipe-shopify-content";
 import {
   RunRefused, buildNutritionPlan, buildRecipePlan, listingRecipeData, recipeShopifyStatus, runRecipeCreate, runRecipeNutrition,
 } from "../lib/recipe-shopify-product-run";
+
+import { buildUpdatePlan, runRecipeUpdate } from "../lib/recipe-shopify-product-update";
 
 const router: IRouter = Router();
 
@@ -165,12 +170,12 @@ router.get("/:id/shopify-product", async (req: Request, res: Response) => {
 });
 
 const ShopifyId = z.string().regex(/^\d{1,20}$/, "A Shopify id is a number");
-const PreviewBody = z.object({ templateProductId: ShopifyId.nullish() });
+const PreviewBody = z.object({ templateProductId: ShopifyId.nullish(), createNew: z.boolean().optional() });
 router.post("/:id/shopify-product/preview", requireManagerOrAdmin, validate(PreviewBody), async (req: Request, res: Response) => {
   const id = recipeId(req, res); if (!id) return;
   const b = PreviewBody.parse(req.body);
   try {
-    const plan = await buildRecipePlan(id, { templateProductId: b.templateProductId ?? null }, liveShopify, recipeContentLoader(req), shopifyWritesBlocked());
+    const plan = await buildRecipePlan(id, { templateProductId: b.templateProductId ?? null, createNew: b.createNew === true }, liveShopify, recipeContentLoader(req), shopifyWritesBlocked());
     res.json(plan.preview);
   } catch (err) { fail(res, err, "preview"); }
 });
@@ -187,6 +192,8 @@ const CreateBody = z.object({
   backLabelHash: z.string().regex(/^[0-9a-f]{64}$/, "Reload the window — the label proof is out of date").nullish(),
   // "Set up the front label too".
   frontLabel: z.boolean().optional(),
+  // "Create a new Shopify product" on a recipe that is already linked.
+  createNew: z.boolean().optional(),
 });
 router.post("/:id/shopify-product/create", requireManagerOrAdmin, validate(CreateBody), async (req: Request, res: Response) => {
   const id = recipeId(req, res); if (!id) return;
@@ -196,12 +203,53 @@ router.post("/:id/shopify-product/create", requireManagerOrAdmin, validate(Creat
   try {
     const result = await runRecipeCreate(id, {
       templateProductId: b.templateProductId ?? null, nutritionPngBase64: b.nutritionPngBase64 ?? undefined,
-      backLabelHash: b.backLabelHash ?? null, frontLabel: b.frontLabel === true,
+      backLabelHash: b.backLabelHash ?? null, frontLabel: b.frontLabel === true, createNew: b.createNew === true,
     }, await actor(req), liveShopify, recipeContentLoader(req), shopifyWritesBlocked());
     if (result.outcome === "blocked") { res.status(503).json({ ...result, error: result.message, code: "SHOPIFY_WRITES_BLOCKED" }); return; }
     res.json(result);
   } catch (err) {
     fail(res, err, "create");
+  } finally {
+    running.delete(id);
+  }
+});
+
+// ── Update a product that already exists (Graeme, 9 Dec 2026) ──────────────
+// An old product re-used for a new recipe: linked first (Shopify Inventory
+// Link), then brought up to the recipe as Create would set a new one up —
+// without touching its status, type, variants or reviews.
+const UpdatePreviewBody = z.object({ productId: ShopifyId.nullish() });
+router.post("/:id/shopify-product/update/preview", requireManagerOrAdmin, validate(UpdatePreviewBody), async (req: Request, res: Response) => {
+  const id = recipeId(req, res); if (!id) return;
+  const b = UpdatePreviewBody.parse(req.body);
+  try {
+    const plan = await buildUpdatePlan(id, { productId: b.productId ?? null }, liveShopify, recipeContentLoader(req), shopifyWritesBlocked());
+    res.json(plan.preview);
+  } catch (err) { fail(res, err, "update preview"); }
+});
+
+const UpdateBody = z.object({
+  productId: ShopifyId,
+  // "Rename it to the recipe's name" — ticked in the window.
+  setTitle: z.boolean(),
+  // The tags as ticked in the window — only ones the preview listed.
+  tags: z.array(z.string().min(1).max(255)).max(250).optional(),
+  nutritionPngBase64: z.string().min(100).max(800_000, "The nutrition image is too big").nullish(),
+});
+router.post("/:id/shopify-product/update", requireManagerOrAdmin, validate(UpdateBody), async (req: Request, res: Response) => {
+  const id = recipeId(req, res); if (!id) return;
+  const b = UpdateBody.parse(req.body);
+  if (running.has(id)) { res.status(409).json({ error: "Already working on this recipe's product — wait for it to finish." }); return; }
+  running.add(id);
+  try {
+    const result = await runRecipeUpdate(id, { productId: b.productId, setTitle: b.setTitle, nutritionPngBase64: b.nutritionPngBase64 ?? undefined, tags: b.tags },
+      liveShopify, recipeContentLoader(req), shopifyWritesBlocked());
+    if (result.outcome === "blocked") { res.status(503).json({ ...result, error: result.message, code: "SHOPIFY_WRITES_BLOCKED" }); return; }
+    const who = await actor(req);
+    console.log(`[recipe-shopify-product] recipe ${id}: product ${b.productId} updated from the recipe by ${who.name}`);
+    res.json(result);
+  } catch (err) {
+    fail(res, err, "update");
   } finally {
     running.delete(id);
   }

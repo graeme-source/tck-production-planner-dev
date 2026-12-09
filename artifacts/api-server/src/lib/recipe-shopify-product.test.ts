@@ -177,7 +177,7 @@ describe("making a recipe's product (fake store, no network)", () => {
 // ── The preview ─────────────────────────────────────────────────────────────
 const template: ProductSnapshot = {
   id: "9089721336087", title: "Properoni Chicken & Chorizo", handle: "p", status: "ACTIVE", tags: ["show", "no-wholesale", "calzones", "Summer Test Box"],
-  productType: "", imageCount: 3, imageUrl: null,
+  productType: "", imageCount: 3, mediaIds: [], imageUrl: null,
   variants: [{ id: "1", title: "2 Pack", price: "17.95", sku: null, barcode: "50650" }, { id: "2", title: "8 Pack Bag", price: "54.00", sku: null, barcode: null }],
   metafields: [{ ...MF.cooking, value: '{"type":"root"}' }, { ...MF.nutrition, value: "gid://shopify/MediaImage/1" }],
 };
