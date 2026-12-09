@@ -34,8 +34,10 @@ function Line({ changeId, line, canLock }: { changeId: number; line: AdviceLine;
   const packUnit = k && k.unit !== "weight";
 
   return (
-    <li className="py-3 space-y-1.5">
-      <div className="flex flex-wrap items-baseline gap-x-2">
+    // A table row on a wide screen (name · why · what to do · action), a
+    // stacked block on a phone.
+    <li className="py-3 space-y-1.5 lg:space-y-0 lg:grid lg:grid-cols-[minmax(11rem,1fr)_minmax(0,1.6fr)_minmax(0,1.6fr)_minmax(0,1.8fr)] lg:gap-x-5 lg:items-start">
+      <div className="flex flex-wrap items-baseline gap-x-2 lg:flex-col lg:gap-y-0.5">
         <Link href={`/inventory?edit=${line.ingredientId}`} className="font-semibold text-primary underline-offset-2 hover:underline">{line.name}</Link>
         {line.supplierName && <span className="text-sm text-muted-foreground">{line.supplierName}</span>}
         {!k && !line.hasStockCheck && <span className="text-xs px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 dark:bg-amber-950/50 dark:text-amber-200">No kanban or stock check</span>}
@@ -43,6 +45,7 @@ function Line({ changeId, line, canLock }: { changeId: number; line: AdviceLine;
       <p className="text-sm">{whyText(line)}</p>
       <p className="text-sm font-medium">{whenText(line)}</p>
 
+      <div className="space-y-1">
       {line.lockedIn ? (
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <span className="inline-flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400 font-semibold">
@@ -88,6 +91,7 @@ function Line({ changeId, line, canLock }: { changeId: number; line: AdviceLine;
         </div>
       )}
       {err && <p className="text-sm text-destructive">{err.message}</p>}
+      </div>
     </li>
   );
 }
@@ -116,9 +120,14 @@ function Card({ advice, canLock }: { advice: ChangeAdvice; canLock: boolean }) {
       {advice.lines.length === 0 ? (
         <p className="text-sm text-muted-foreground mt-2">Nothing unusual to order for this one — every ingredient is already in normal use.</p>
       ) : (
-        <ul className="mt-1 divide-y divide-border">
+        <>
+        <div className="hidden lg:grid lg:grid-cols-[minmax(11rem,1fr)_minmax(0,1.6fr)_minmax(0,1.6fr)_minmax(0,1.8fr)] lg:gap-x-5 mt-3 pb-2 border-b border-border text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          <span>Ingredient</span><span>What changes</span><span>What to do</span><span>Kanban / done</span>
+        </div>
+        <ul className="mt-1 lg:mt-0 divide-y divide-border">
           {advice.lines.map(l => <Line key={l.ingredientId} changeId={c.id} line={l} canLock={canLock} />)}
         </ul>
+        </>
       )}
       <p className="text-xs text-muted-foreground mt-2">Suggestions only, worked out from the estimated batches. Nothing changes until it is locked in.</p>
     </section>
@@ -130,7 +139,8 @@ export function MenuChangeOrdersAdvice({ canLock }: { canLock: boolean }) {
   const changes = data?.changes ?? [];
   if (changes.length === 0) return null;
   return (
-    <div className="grid gap-3 grid-cols-1 xl:grid-cols-2">
+    // Full width of the page, one change under another (Graeme, 9 Dec 2026).
+    <div className="grid gap-3 grid-cols-1">
       {changes.map(a => <Card key={a.change.id} advice={a} canLock={canLock} />)}
     </div>
   );
