@@ -59,6 +59,12 @@ describe("bulk order changes — search", () => {
   it("can be sorted by delivery date, undated last", () => {
     expect(ids({ sort: "delivery" })).toEqual([3, 2, 1, 5]);
   });
+  it("sorts either way by any column, with undated orders always last", () => {
+    expect(ids({ sort: "delivery", dir: "desc" })).toEqual([1, 3, 2, 5]);
+    expect(ids({ sort: "ordered", dir: "asc" })).toEqual([2, 3, 1, 5]);
+    expect(ids({ sort: "postcode" })).toEqual([3, 5, 1, 2]);
+    expect(ids({ sort: "postcode", dir: "desc" })).toEqual([5, 1, 2, 3]);
+  });
   it("by postcode, several areas, product, delivery day", () => {
     expect(ids({ postcode: "SS" })).toEqual([5, 1, 2]);
     expect(ids({ postcode: "SS, LU7", sort: "delivery" })).toEqual([3, 2, 1, 5]);

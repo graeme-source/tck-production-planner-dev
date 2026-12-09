@@ -36,7 +36,10 @@ export interface Filters {
   orderedTo: string;
 }
 export const NO_FILTERS: Filters = { postcode: "", product: "", tag: "", subscription: "", from: "", to: "", orderedFrom: "", orderedTo: "" };
-export type Sort = "ordered" | "delivery";
+export type SortKey = "ordered" | "delivery" | "postcode";
+export interface Sort { key: SortKey; dir: "asc" | "desc" }
+/** Which way a column sorts the first time it is tapped. */
+export const FIRST_DIR: Record<SortKey, "asc" | "desc"> = { ordered: "desc", delivery: "asc", postcode: "asc" };
 
 export interface SearchResult {
   today: string;
@@ -109,7 +112,7 @@ export async function call<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 const queryOf = (f: Filters, sort: Sort) => {
-  const q = new URLSearchParams({ sort });
+  const q = new URLSearchParams({ sort: sort.key, dir: sort.dir });
   for (const [k, v] of Object.entries(f)) if (v) q.set(k, v);
   return q.toString();
 };

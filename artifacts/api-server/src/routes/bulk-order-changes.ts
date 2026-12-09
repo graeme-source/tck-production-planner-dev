@@ -3,9 +3,10 @@
  * Rules: lib/bulk-order-changes-rules.ts; work: services/bulk-order-changes.ts.
  * Objective C.
  *
- *   GET  /api/bulk-order-changes/orders?postcode=&product=&tag=&subscription=&from=&to=&orderedFrom=&orderedTo=&sort=[&fresh=1]
+ *   GET  /api/bulk-order-changes/orders?postcode=&product=&tag=&subscription=&from=&to=&orderedFrom=&orderedTo=&sort=&dir=[&fresh=1]
  *        unsent orders that pass every filter, newest first, and the days to move to
  *   POST /api/bulk-order-changes/preview  what a send would do, and the first customer's email
+ *   POST /api/bulk-order-changes/test-email  the first customer's email, sent to you; changes nothing
  *   POST /api/bulk-order-changes/apply    moves and emails (or only emails) up to 10 orders of a run
  *   GET  /api/bulk-order-changes/history  what has been done, newest first
  *
@@ -14,9 +15,11 @@
 import { Router, type IRouter, type Request, type Response } from "express";
 import { z } from "zod";
 import { validate, validateQuery } from "../middleware/validate";
-import { applyBulkChange, bulkChangeHistory, previewBulkChange, searchBulkOrders } from "../services/bulk-order-changes";
+import { applyBulkChange, bulkChangeHistory, previewBulkChange, searchBulkOrders, sendBulkTestEmail } from "../services/bulk-order-changes";
 import { emailProblems } from "../lib/bulk-order-changes-rules";
 import { userNameOf } from "../lib/warning-log";
+import { db, usersTable } from "@workspace/db";
+import { eq } from "drizzle-orm";
 
 const router: IRouter = Router();
 
@@ -32,12 +35,13 @@ const SearchQuery = z.object({
   to: optionalDay,
   orderedFrom: optionalDay,
   orderedTo: optionalDay,
-  sort: z.enum(["ordered", "delivery"]).optional(),
+  sort: z.enum(["ordered", "delivery", "postcode"]).optional(),
+  dir: z.enum(["asc", "desc"]).optional(),
   fresh: z.string().optional(),
 });
 const searchOf = (q: z.infer<typeof SearchQuery>) => ({
   postcode: q.postcode ?? null, product: q.product ?? null, tag: q.tag ?? null, subscription: q.subscription || null,
-  from: q.from || null, to: q.to || null, orderedFrom: q.orderedFrom || null, orderedTo: q.orderedTo || null, sort: q.sort ?? null,
+  from: q.from || null, to: q.to || null, orderedFrom: q.orderedFrom || null, orderedTo: q.orderedTo || null, sort: q.sort ?? null, dir: q.dir ?? null,
 });
 
 router.get("/orders", validateQuery(SearchQuery), async (_req: Request, res: Response) => {
@@ -62,6 +66,23 @@ router.post("/preview", validate(PreviewBody), async (req: Request, res: Respons
   } catch (err) {
     console.error("[bulk-order-changes] preview failed:", err);
     res.status(502).json({ error: "Couldn't work out the changes. Try again in a moment." });
+  }
+});
+
+// The first ticked customer's email, sent to the person pressing the button. Changes nothing.
+router.post("/test-email", validate(PreviewBody), async (req: Request, res: Response) => {
+  const body = req.body as z.infer<typeof PreviewBody>;
+  try {
+    const [me] = req.session.userId
+      ? await db.select({ name: usersTable.name, email: usersTable.email }).from(usersTable).where(eq(usersTable.id, req.session.userId)).limit(1)
+      : [];
+    if (!me?.email) { res.status(400).json({ error: "Your planner login has no email address to send the test to." }); return; }
+    const result = await sendBulkTestEmail(body, { name: me.name ?? "The Calzone Kitchen", email: me.email });
+    if (result.problems.length) { res.status(400).json({ error: result.problems.join(" ") }); return; }
+    res.json(result);
+  } catch (err) {
+    console.error("[bulk-order-changes] test email failed:", err);
+    res.status(502).json({ error: "The test email didn't send. Try again in a moment." });
   }
 });
 

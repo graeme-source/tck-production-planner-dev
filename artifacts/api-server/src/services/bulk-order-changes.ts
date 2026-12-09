@@ -211,6 +211,26 @@ export async function previewBulkChange(
   };
 }
 
+/**
+ * Sends the first customer's email to the person pressing the button, so the
+ * words, the filled-in names and dates and the link can be seen in a real
+ * inbox before any customer gets it (Graeme, 9 Dec 2026). Nothing on any
+ * order changes and no customer is emailed. The link is that order's REAL
+ * link: opening it is harmless, choosing a day in it moves that order.
+ */
+export async function sendBulkTestEmail(
+  input: Parameters<typeof previewBulkChange>[0],
+  to: { name: string; email: string },
+): Promise<{ sentTo: string; orderName: string; withLink: boolean; problems: string[] }> {
+  const preview = await previewBulkChange({ ...input, sendEmail: true }, to.name);
+  if (preview.problems.length || !preview.sample) {
+    return { sentTo: to.email, orderName: "", withLink: false, problems: preview.problems.length ? preview.problems : ["None of the ticked orders can be emailed, so there is nothing to test with."] };
+  }
+  const s = preview.sample as RenderedEmail & { orderName: string };
+  await sendEmail({ to: to.email, subject: `[TEST] ${s.subject}`, text: s.body, html: s.html, fromName: FROM_NAME, replyTo: DEFAULT_REPLY_TO });
+  return { sentTo: to.email, orderName: s.orderName, withLink: s.withLink, problems: [] };
+}
+
 export interface BulkOrderResult {
   id: number;
   name: string;

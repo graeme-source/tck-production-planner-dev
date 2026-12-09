@@ -68,6 +68,16 @@ export function ChangeDialog({ action, orders, filters, data, draft, onDraft, on
     finally { setBusy(false); }
   };
 
+  // The first customer's email, sent to whoever is logged in. Changes nothing.
+  const [test, setTest] = useState<{ busy: boolean; note: string | null; bad: boolean }>({ busy: false, note: null, bad: false });
+  const sendTest = async () => {
+    setTest({ busy: true, note: null, bad: false });
+    try {
+      const r = await call<{ sentTo: string; orderName: string; withLink: boolean }>("/test-email", { method: "POST", body: JSON.stringify({ orders: selection, ...words }) });
+      setTest({ busy: false, bad: false, note: `Test sent to ${r.sentTo}, written as ${r.orderName}'s customer would get it.${r.withLink ? ` The link in it is ${r.orderName}'s real link — open it to look, but choosing a day in it will move that order.` : ""}` });
+    } catch (e) { setTest({ busy: false, bad: true, note: e instanceof Error ? e.message : "The test email didn't send." }); }
+  };
+
   /** Sends whatever hasn't been done yet. Safe to press again: the server never repeats an order within a run. */
   const send = async (already: OrderResult[]) => {
     const leftAlone = new Set((preview?.leftAlone ?? []).map(l => l.id));
@@ -95,6 +105,7 @@ export function ChangeDialog({ action, orders, filters, data, draft, onDraft, on
     setStep("done");
   };
 
+  const canTest = (emailOnly || draft.sendEmail) && (emailOnly || !!draft.toDate);
   const total = preview ? selection.length - preview.leftAlone.length : 0;
   const moved = results.filter(r => r.outcome === "moved").length;
   const emailed = results.filter(r => r.emailed).length;
@@ -243,8 +254,15 @@ export function ChangeDialog({ action, orders, filters, data, draft, onDraft, on
         </div>
 
         <div className="shrink-0 border-t border-border p-4 flex flex-wrap gap-2 justify-end">
+          {/* In the pinned footer so it is seen without scrolling the message. */}
+          {test.note && (step === "setup" || step === "check") && (
+            <div className={cn("basis-full rounded-xl border-2 p-2.5 text-sm", test.bad ? "border-red-300 bg-red-50 text-red-900" : "border-green-300 bg-green-50 text-green-900")}>{test.note}</div>
+          )}
           {step === "setup" && (
             <>
+              <Button variant="outline" onClick={sendTest} disabled={test.busy || !canTest} className="mr-auto">
+                {test.busy ? <Loader2 className="w-4 h-4 animate-spin mr-1" /> : <Mail className="w-4 h-4 mr-1" />} Send test email to me
+              </Button>
               <Button variant="outline" onClick={onClose}>Cancel</Button>
               <Button onClick={check} disabled={busy || (!emailOnly && !draft.toDate)}>
                 {busy && <Loader2 className="w-4 h-4 animate-spin mr-1" />} Check before sending
@@ -253,6 +271,9 @@ export function ChangeDialog({ action, orders, filters, data, draft, onDraft, on
           )}
           {step === "check" && preview && (
             <>
+              <Button variant="outline" onClick={sendTest} disabled={test.busy || !canTest} className="mr-auto">
+                {test.busy ? <Loader2 className="w-4 h-4 animate-spin mr-1" /> : <Mail className="w-4 h-4 mr-1" />} Send test email to me
+              </Button>
               <Button variant="outline" onClick={() => setStep("setup")}>Back</Button>
               <Button onClick={() => send([])} disabled={preview.problems.length > 0 || (emailOnly ? preview.willEmail === 0 : preview.willMove === 0)}>{yes}</Button>
             </>

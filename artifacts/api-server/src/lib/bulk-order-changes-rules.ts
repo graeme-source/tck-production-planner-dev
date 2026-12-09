@@ -101,8 +101,10 @@ export interface BulkOrderSearch {
   /** Order (placed) date range, YYYY-MM-DD, inclusive. */
   orderedFrom?: string | null;
   orderedTo?: string | null;
-  /** ordered = newest order first (the default); delivery = soonest delivery first. */
-  sort?: "ordered" | "delivery" | null;
+  /** ordered = by when it was placed (the default); delivery = by delivery date; postcode = A to Z. */
+  sort?: "ordered" | "delivery" | "postcode" | null;
+  /** Which way. Left out: newest order first, soonest delivery first, postcode A to Z. */
+  dir?: "asc" | "desc" | null;
 }
 
 const tagTerms = (typed: string | null | undefined) => (typed ?? "").split(",").map(t => t.trim().toLowerCase()).filter(Boolean);
@@ -130,10 +132,18 @@ export function searchOrders(rows: readonly BulkOrderRow[], s: BulkOrderSearch):
     .filter(r => !s.subscription || (s.subscription === "only") === r.subscription)
     .filter(r => (!s.from && !s.to) || (r.deliveryDate != null && (!s.from || r.deliveryDate >= s.from) && (!s.to || r.deliveryDate <= s.to)))
     .filter(r => (!s.orderedFrom || r.orderedDay >= s.orderedFrom) && (!s.orderedTo || r.orderedDay <= s.orderedTo));
+  // Undated orders and orders with no postcode go last, whichever way it is sorted.
+  const flip = (s.dir ?? (s.sort === "delivery" || s.sort === "postcode" ? "asc" : "desc")) === "desc" ? -1 : 1;
+  const lastIfMissing = (x: string | null, y: string | null, cmp: (x: string, y: string) => number) =>
+    x == null || y == null ? (x == null ? 1 : 0) - (y == null ? 1 : 0) : flip * cmp(x, y);
   if (s.sort === "delivery") {
-    return out.sort((a, b) => (a.deliveryDate ?? "9999").localeCompare(b.deliveryDate ?? "9999") || byOrder(a, b));
+    return out.sort((a, b) => lastIfMissing(a.deliveryDate, b.deliveryDate, (x, y) => x.localeCompare(y)) || byOrder(a, b));
   }
-  return out.sort(byOrder);
+  if (s.sort === "postcode") {
+    const pc = (r: BulkOrderRow) => compact(r.postcode ?? "") || null;
+    return out.sort((a, b) => lastIfMissing(pc(a), pc(b), (x, y) => x.localeCompare(y, undefined, { numeric: true })) || byOrder(a, b));
+  }
+  return out.sort((a, b) => (flip === -1 ? byOrder(a, b) : byOrder(b, a)));
 }
 
 /** "postcode SS · product pie · delivery 10 Dec to 12 Dec" — kept with the record of what was done. */

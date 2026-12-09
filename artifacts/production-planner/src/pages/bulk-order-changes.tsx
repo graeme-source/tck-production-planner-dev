@@ -8,12 +8,12 @@
  */
 import { useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { CalendarDays, Loader2, Lock, Mail, RefreshCw, SlidersHorizontal, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, CalendarDays, Loader2, Lock, Mail, RefreshCw, SlidersHorizontal, X } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { WhatsThis } from "@/components/whats-this";
 import { cn } from "@/lib/utils";
-import { NO_FILTERS, filterChips, shortDate, useBulkOrders, type BulkAction, type BulkOrderRow, type Filters, type Sort } from "@/components/bulk-orders/api";
+import { FIRST_DIR, NO_FILTERS, filterChips, shortDate, useBulkOrders, type BulkAction, type BulkOrderRow, type Filters, type Sort, type SortKey } from "@/components/bulk-orders/api";
 import { FiltersPanel } from "@/components/bulk-orders/filters-panel";
 import { ChangeDialog, type Draft } from "@/components/bulk-orders/change-dialog";
 import { BulkHistory } from "@/components/bulk-orders/history";
@@ -33,13 +33,29 @@ function DeliveryPill({ row, colour }: { row: BulkOrderRow; colour: string }) {
   );
 }
 
+/** The row's columns from tablet up — the headings use the same, so they line up. */
+const ROW_GRID = "sm:grid-cols-[minmax(9rem,14rem)_minmax(11rem,14rem)_1fr]";
+
+function SortHeading({ label, k, sort, onSort }: { label: string; k: SortKey; sort: Sort; onSort: (k: SortKey) => void }) {
+  const on = sort.key === k;
+  const Icon = !on ? ArrowUpDown : sort.dir === "asc" ? ArrowUp : ArrowDown;
+  return (
+    <button type="button" onClick={() => onSort(k)} aria-sort={on ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}
+      className={cn("inline-flex items-center gap-1 uppercase tracking-wide font-bold text-left hover:text-foreground", on && "text-primary")}>
+      {label} <Icon className="w-3.5 h-3.5" />
+    </button>
+  );
+}
+
 const orderedLabel = (iso: string) => new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/London" }).format(new Date(iso));
 
 export default function BulkOrderChanges() {
   const qc = useQueryClient();
   const [tab, setTab] = useState<"orders" | "history">("orders");
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
-  const [sort, setSort] = useState<Sort>("ordered");
+  const [sort, setSort] = useState<Sort>({ key: "ordered", dir: "desc" });
+  // Tap a heading to sort by it; tap it again to turn it round.
+  const sortBy = (key: SortKey) => setSort(cur => (cur.key === key ? { key, dir: cur.dir === "asc" ? "desc" : "asc" } : { key, dir: FIRST_DIR[key] }));
   const [panel, setPanel] = useState(false);
   const [picked, setPicked] = useState<Set<number>>(new Set());
   const [action, setAction] = useState<BulkAction | null>(null);
@@ -65,7 +81,7 @@ export default function BulkOrderChanges() {
 
   // Sorted by delivery: one group per delivery day, each with its own "select the day".
   const groups = useMemo(() => {
-    if (sort !== "delivery") return [{ key: "all", label: null as string | null, rows: orders }];
+    if (sort.key !== "delivery") return [{ key: "all", label: null as string | null, rows: orders }];
     const out: Array<{ key: string; label: string | null; rows: BulkOrderRow[] }> = [];
     for (const o of orders) {
       const key = o.deliveryDate ?? "none";
@@ -108,11 +124,16 @@ export default function BulkOrderChanges() {
             ))}
             {chips.length > 1 && <button type="button" className="text-sm underline text-muted-foreground" onClick={() => applyFilters(NO_FILTERS)}>Clear all</button>}
             <div className="ml-auto flex items-center gap-2">
-              <label className="text-sm text-muted-foreground flex items-center gap-2">
+              {/* On a phone the column headings are hidden, so sorting lives here. */}
+              <label className="text-sm text-muted-foreground flex items-center gap-2 sm:hidden">
                 Sort
-                <select value={sort} onChange={e => setSort(e.target.value as Sort)} className="h-11 rounded-lg border-2 border-border bg-card px-2 text-sm font-semibold text-foreground">
-                  <option value="ordered">Newest orders first</option>
-                  <option value="delivery">Delivery date</option>
+                <select value={`${sort.key}:${sort.dir}`} onChange={e => { const [key, dir] = e.target.value.split(":") as [SortKey, "asc" | "desc"]; setSort({ key, dir }); }}
+                  className="h-11 rounded-lg border-2 border-border bg-card px-2 text-sm font-semibold text-foreground">
+                  <option value="ordered:desc">Newest orders first</option>
+                  <option value="ordered:asc">Oldest orders first</option>
+                  <option value="delivery:asc">Delivery date, soonest first</option>
+                  <option value="delivery:desc">Delivery date, latest first</option>
+                  <option value="postcode:asc">Postcode A–Z</option>
                 </select>
               </label>
               <Button variant="outline" size="icon" className="h-11 w-11" aria-label="Read the orders from Shopify again" onClick={() => refetch()}>
@@ -140,6 +161,17 @@ export default function BulkOrderChanges() {
               </div>
 
               <div className="rounded-xl border-2 border-border bg-card overflow-hidden">
+                <div className="hidden sm:flex items-center gap-3 px-3 py-2 border-b-2 border-border bg-muted/60 text-xs font-bold uppercase tracking-wide text-muted-foreground">
+                  <span className="w-5 shrink-0" />
+                  <div className={cn("min-w-0 flex-1 grid gap-x-4", ROW_GRID)}>
+                    <SortHeading label="Order · placed" k="ordered" sort={sort} onSort={sortBy} />
+                    <div className="flex flex-wrap gap-x-3">
+                      <SortHeading label="Delivery date" k="delivery" sort={sort} onSort={sortBy} />
+                      <SortHeading label="Postcode" k="postcode" sort={sort} onSort={sortBy} />
+                    </div>
+                    <span>Items</span>
+                  </div>
+                </div>
                 {groups.map(g => {
                   const ids = g.rows.map(r => r.id);
                   const groupAll = ids.every(id => picked.has(id));
@@ -155,7 +187,7 @@ export default function BulkOrderChanges() {
                       {g.rows.map(o => (
                         <label key={o.id} className={cn("flex items-start gap-3 px-3 py-2.5 border-b border-border last:border-b-0 cursor-pointer", picked.has(o.id) && "bg-primary/5")}>
                           <input type="checkbox" className="w-5 h-5 mt-0.5 shrink-0" checked={picked.has(o.id)} onChange={() => toggle(o.id)} />
-                          <div className="min-w-0 flex-1 grid gap-x-4 gap-y-1 sm:grid-cols-[minmax(9rem,14rem)_minmax(7rem,11rem)_1fr]">
+                          <div className={cn("min-w-0 flex-1 grid gap-x-4 gap-y-1", ROW_GRID)}>
                             <div className="min-w-0">
                               <a href={o.adminUrl} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()} className="font-bold underline">{o.name}</a>
                               <span className="text-sm"> {o.customerName}</span>
