@@ -48,6 +48,14 @@ export function earliestProductionDay(now: Date = new Date()): string {
   return londonMinuteOfDay(now) < PRODUCTION_CUTOFF_MINUTES ? today : addDays(today, 1);
 }
 
+/** The earliest production day a manager may CHOOSE by hand: today, all day.
+ *  The 07:00 cutoff only moves the DEFAULT to tomorrow — when the kitchen can
+ *  still fit the bags in, today stays available as a deliberate override
+ *  (Graeme, 2026-12-09). Past days are never allowed. */
+export function earliestSelectableProductionDay(now: Date = new Date()): string {
+  return londonDateString(now);
+}
+
 /** The earliest day an order processed at `now` can be despatched: today
  *  before the 14:00 London cutoff, otherwise tomorrow. */
 export function earliestDespatchDay(now: Date = new Date()): string {

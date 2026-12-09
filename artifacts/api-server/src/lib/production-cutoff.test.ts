@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   earliestProductionDay,
+  earliestSelectableProductionDay,
   defaultDeliveryDay,
   earliestDespatchDay,
   earliestTagOnlyDeliveryDay,
@@ -31,6 +32,22 @@ describe("earliestProductionDay", () => {
     // 2026-01-15: London is UTC+0, so 06:30Z is before the cutoff, 07:30Z after
     expect(earliestProductionDay(new Date("2026-01-15T06:30:00Z"))).toBe("2026-01-15");
     expect(earliestProductionDay(new Date("2026-01-15T07:30:00Z"))).toBe("2026-01-16");
+  });
+});
+
+// Regression (Graeme, 2026-12-09): after 7 a.m. a wholesale order could not be
+// put on today's plan at all. The cutoff only moves the default — today stays
+// choosable all day.
+describe("earliestSelectableProductionDay", () => {
+  it("still allows today after the 7 a.m. cutoff, while the default is tomorrow", () => {
+    const midMorning = new Date("2026-12-09T09:30:00Z"); // 09:30 London (GMT)
+    expect(earliestProductionDay(midMorning)).toBe("2026-12-10");
+    expect(earliestSelectableProductionDay(midMorning)).toBe("2026-12-09");
+  });
+
+  it("is today late in the day too, on the London clock", () => {
+    // 22:30Z in August = 23:30 London, still the 25th
+    expect(earliestSelectableProductionDay(new Date("2026-08-25T22:30:00Z"))).toBe("2026-08-25");
   });
 });
 

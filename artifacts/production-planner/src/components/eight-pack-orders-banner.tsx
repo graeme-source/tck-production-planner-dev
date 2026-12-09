@@ -135,8 +135,10 @@ function evaluate(order: QueueOrder, deliveryDate: string, productionDate: strin
 }
 
 // Candidate production days for a delivery: despatch day (delivery − 1) back
-// to delivery − 3, never before the earliest production day (today before the
-// 7 a.m. cutoff, tomorrow after it — Graeme, 2026-08-25). Earliest first.
+// to delivery − 3, never before `earliestProduction`. Earliest first.
+// The PICKER passes today — today stays choosable all day as a deliberate
+// override (Graeme, 2026-12-09). The DEFAULT passes the cutoff day (today
+// before 7 a.m., tomorrow after it — Graeme, 2026-08-25).
 function productionCandidates(deliveryDate: string, earliestProduction: string): string[] {
   const out: string[] = [];
   for (let back = 3; back >= 1; back--) {
@@ -404,7 +406,8 @@ function ReviewDialog({ data, onClose, onProcessed }: { data: QueuePayload; onCl
     const collector = collectorFor(order);
     const collectionOptions = collectionDateOptions(delivery, data.today);
     const isWholesale = order.kind === "wholesale_2pack";
-    const prodCandidates = productionCandidates(delivery, earliestProduction);
+    // Choosable from today; the default (above) still starts at the cutoff day.
+    const prodCandidates = productionCandidates(delivery, data.today);
     // 2-pack-only orders are limited by the 14:00 despatch cutoff, not by
     // production, so they get their own (possibly earlier) delivery options.
     const kindDates = (isWholesale ? data.wholesaleDeliveryDates : undefined) ?? data.deliveryDates;
@@ -500,7 +503,7 @@ function ReviewDialog({ data, onClose, onProcessed }: { data: QueuePayload; onCl
                       const s = evaluateProduction(order, d, data.plansByDespatchDate);
                       return (
                         <option key={d} value={d}>
-                          {fmtNice(d)}{s.ok ? "" : ` — ${data.plansByDespatchDate[d] ? "missing products" : "no plan"}`}
+                          {fmtNice(d)}{d < earliestProduction ? " (today — after 7am)" : ""}{s.ok ? "" : ` — ${data.plansByDespatchDate[d] ? "missing products" : "no plan"}`}
                         </option>
                       );
                     })}

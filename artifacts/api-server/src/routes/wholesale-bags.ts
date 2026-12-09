@@ -30,10 +30,10 @@ import { londonDateString } from "../lib/london-time";
 import { sendEmail } from "../lib/email";
 import {
   earliestProductionDay,
+  earliestSelectableProductionDay,
   defaultDeliveryDay,
   earliestDespatchDay,
   earliestTagOnlyDeliveryDay,
-  SAME_DAY_PRODUCTION_CUTOFF,
   DESPATCH_CUTOFF,
 } from "../lib/production-cutoff";
 import { getRecentUnfulfilledOrders, getOrderById, addTagsToOrder, removeTagFromOrder } from "../services/shopify";
@@ -433,12 +433,13 @@ router.post("/process", async (req, res) => {
     const despatchDate = despatchDateFor(deliveryDate);
     // The plan that gets the bags: the override when given, else the despatch day.
     const productionDate = requestedProductionDate ?? despatchDate;
-    // 7 a.m. rule: today's plan only takes new bags before the cutoff — after
-    // that the earliest production day is tomorrow.
-    const earliestAllowed = earliestProductionDay();
+    // 7 a.m. rule: after the cutoff the DEFAULT production day is tomorrow,
+    // but today can still be chosen by hand (Graeme, 2026-12-09). Only past
+    // days are refused.
+    const earliestAllowed = earliestSelectableProductionDay();
     if (productionDate < earliestAllowed) {
       res.status(409).json({
-        error: `Too late to add bags to the ${productionDate} plan — after the ${SAME_DAY_PRODUCTION_CUTOFF} cutoff the earliest production day is ${earliestAllowed}. Choose a later production or delivery day.`,
+        error: `Too late to add bags to the ${productionDate} plan — that day has passed. Choose today (${earliestAllowed}) or a later production day.`,
         despatchDate,
         productionDate,
       });
@@ -559,7 +560,7 @@ router.post("/queue-order", validate(queueBody), async (req, res) => {
     res.status(400).json({ error: `Production day can be at most 3 days before delivery (${addDays(deliveryDate, -3)} at the earliest).` });
     return;
   }
-  const earliestAllowed = earliestProductionDay();
+  const earliestAllowed = earliestSelectableProductionDay();
   if (productionDate < earliestAllowed) {
     res.status(409).json({ error: `Too late to make on ${productionDate} — the earliest production day is ${earliestAllowed}.` });
     return;
