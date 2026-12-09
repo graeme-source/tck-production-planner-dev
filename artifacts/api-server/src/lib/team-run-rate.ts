@@ -23,6 +23,12 @@
  *     the one place category names live), so mac cheese and fried chicken
  *     are out and a recipe with no category still counts. Recipes flagged
  *     exclude_from_kpis (cinnamon buns, migration 0202) are out.
+ *   - START OF THE DAY: the first batch's tick, backdated by the standard
+ *     time to build that batch (its recipe's target build time; if that
+ *     recipe has none, the middle of the day's other recipes' times; if
+ *     none are set, no backdating). A tick records a FINISHED batch, so
+ *     without this the first batch counted but its time didn't, and the
+ *     number started inflated and fell at a steady pace (Graeme, 9 Dec 2026).
  *   - END OF THE DAY: the "Mark building finished" press — the latest press
  *     among the day's plans that have counted batches. No press = the last
  *     batch.
@@ -52,6 +58,8 @@ export interface TeamRunRateRow {
   buildingFinishedAt: Date | null;
   recipeCategory: string | null;
   excludeFromKpis: boolean;
+  /** The recipe's standard time to build one batch, seconds (recipes.target_build_seconds). */
+  targetBuildSeconds?: number | null;
 }
 
 /** True when this completion counts towards `date`'s team run rate. */
@@ -92,6 +100,24 @@ export function teamRunRateDates(rows: readonly TeamRunRateRow[]): string[] {
   return [...dates].sort();
 }
 
+const setSeconds = (v: number | null | undefined): number | null =>
+  v != null && Number.isFinite(v) && v > 0 ? v : null;
+
+/**
+ * How far to backdate the day's start: the standard minutes to build the
+ * FIRST counted batch. Its own recipe's target build time; else the median
+ * of the day's recipes that have one; else 0.
+ */
+export function teamRunRateLeadInMinutes(completions: readonly Pick<TeamRunRateRow, "targetBuildSeconds">[]): number {
+  if (completions.length === 0) return 0;
+  const own = setSeconds(completions[0]!.targetBuildSeconds);
+  if (own != null) return own / 60;
+  const known = completions.map(c => setSeconds(c.targetBuildSeconds)).filter((v): v is number => v != null).sort((a, b) => a - b);
+  if (known.length === 0) return 0;
+  const mid = Math.floor(known.length / 2);
+  return (known.length % 2 ? known[mid]! : (known[mid - 1]! + known[mid]!) / 2) / 60;
+}
+
 /** Live = the day is today in London and building hasn't been marked finished. */
 export function isTeamRunRateLive(date: string, finishedAt: Date | null, now: Date): boolean {
   return !finishedAt && date === londonDateString(now);
@@ -99,14 +125,16 @@ export function isTeamRunRateLive(date: string, finishedAt: Date | null, now: Da
 
 /** The options computeBatchesPerHour gets for the day — shared with the
  *  through-the-day chart so its last step lands on the same number. */
-export function teamRunRateOptions(sel: Pick<TeamRunRateSelection, "date" | "finishedAt">, now: Date, improvementMinutes: number): {
+export function teamRunRateOptions(sel: Pick<TeamRunRateSelection, "date" | "finishedAt" | "completions">, now: Date, improvementMinutes: number): {
   finishedAt: Date | null;
   liveNow?: Date;
   improvementMinutes: number;
+  leadInMinutes: number;
 } {
+  const leadInMinutes = teamRunRateLeadInMinutes(sel.completions);
   return isTeamRunRateLive(sel.date, sel.finishedAt, now)
-    ? { finishedAt: null, liveNow: now, improvementMinutes }
-    : { finishedAt: sel.finishedAt, improvementMinutes };
+    ? { finishedAt: null, liveNow: now, improvementMinutes, leadInMinutes }
+    : { finishedAt: sel.finishedAt, improvementMinutes, leadInMinutes };
 }
 
 /** THE team run rate for a selected day. */

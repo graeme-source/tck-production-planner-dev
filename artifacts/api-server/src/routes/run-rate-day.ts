@@ -25,6 +25,7 @@ router.get("/", validateQuery(Query), async (_req: Request, res: Response) => {
       finishedAt: team.finishedAt,
       now: team.live ? team.now : null,
       improvementCredits: team.lineCredit.events,
+      leadInMinutes: team.leadInMinutes,
     });
     if (result.final !== team.result.batchesPerHour) {
       // Can't happen while both read the same selection (lib/team-run-rate.test.ts) — say so loudly if it ever does.

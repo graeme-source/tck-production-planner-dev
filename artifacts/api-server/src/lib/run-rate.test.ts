@@ -145,3 +145,31 @@ describe("\"Mark building finished\" pressed after lunch, with nothing built sin
     expect(r.windowEndAt?.toISOString()).toBe(at("11:50").toISOString());
   });
 });
+
+describe("TCK run rate — the first batch's build time (Graeme, 9 Dec 2026)", () => {
+  // A batch every 4 minutes, the first ticked at 07:44 (so started at 07:40).
+  const steady = (n: number) => Array.from({ length: n }, (_, i) => new Date(at("07:44").getTime() + i * 4 * 60_000));
+
+  it("without the lead-in the number starts inflated and sags at a steady pace (the reported bug)", () => {
+    expect(computeBatchesPerHour(steady(2), CONFIG).batchesPerHour).toBe(30);
+    expect(computeBatchesPerHour(steady(10), CONFIG).batchesPerHour).toBeCloseTo(16.7, 1);
+  });
+
+  it("with the lead-in a steady pace reads the same from the first batch on", () => {
+    for (const n of [1, 2, 3, 5, 10, 20]) {
+      expect(computeBatchesPerHour(steady(n), CONFIG, { leadInMinutes: 4 }).batchesPerHour).toBe(15);
+    }
+  });
+
+  it("the window starts when the first batch was started", () => {
+    const r = computeBatchesPerHour(steady(5), CONFIG, { leadInMinutes: 4 });
+    expect(r.windowStartAt).toEqual(at("07:40"));
+    expect(r.activeMinutes).toBe(20);
+  });
+
+  it("is capped at 15 minutes and ignores nonsense", () => {
+    expect(computeBatchesPerHour(steady(5), CONFIG, { leadInMinutes: 600 }).windowStartAt).toEqual(at("07:29"));
+    expect(computeBatchesPerHour(steady(5), CONFIG, { leadInMinutes: -5 }).windowStartAt).toEqual(at("07:44"));
+    expect(computeBatchesPerHour(steady(5), CONFIG, { leadInMinutes: NaN }).windowStartAt).toEqual(at("07:44"));
+  });
+});

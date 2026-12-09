@@ -33,7 +33,7 @@ import { getStandardBreakConfig } from "../lib/batches-per-hour";
 import type { BphResult, StandardBreakConfig } from "../lib/run-rate";
 import { londonDateString, londonDaysWindowUtc } from "../lib/london-time";
 import {
-  TEAM_RUN_RATE_STATIONS, isTeamRunRateLive, selectTeamRunRateDay, teamRunRateDates, teamRunRateFromSelection,
+  TEAM_RUN_RATE_STATIONS, isTeamRunRateLive, selectTeamRunRateDay, teamRunRateDates, teamRunRateFromSelection, teamRunRateLeadInMinutes,
   type TeamRunRateRow, type TeamRunRateSelection,
 } from "../lib/team-run-rate";
 import { creditSummary, runRateLineCredit, type CreditSummary, type DayCredit, type TeamCredit } from "../lib/improvement-kpi-credit";
@@ -65,6 +65,8 @@ export interface TeamRunRateDay {
   creditSummary: CreditSummary;
   /** The break settings the number was worked out with. */
   breakConfig: StandardBreakConfig;
+  /** Minutes the day's start was backdated for the first batch's build time. */
+  leadInMinutes: number;
 }
 
 export interface TeamRunRateRange {
@@ -94,6 +96,7 @@ async function loadRows(from: string, to: string): Promise<TeamRunRateCompletion
       recipeName: recipesTable.name,
       recipeCategory: recipesTable.category,
       excludeFromKpis: recipesTable.excludeFromKpis,
+      targetBuildSeconds: recipesTable.targetBuildSeconds,
     })
     .from(batchCompletionsTable)
     .innerJoin(productionPlanItemsTable, eq(batchCompletionsTable.planItemId, productionPlanItemsTable.id))
@@ -132,6 +135,7 @@ function dayFrom(
     lineCredit,
     creditSummary: creditSummary(dayCredit, result.improvementMinutesCredited),
     breakConfig: config,
+    leadInMinutes: teamRunRateLeadInMinutes(sel.completions),
   };
 }
 

@@ -5,6 +5,7 @@ import {
   countsForTeamRunRate, isTeamRunRateLive, selectTeamRunRateDay, teamRunRateDates, teamRunRateFromSelection, teamRunRateOptions,
   type TeamRunRateRow,
 } from "./team-run-rate";
+import { teamRunRateLeadInMinutes } from "./team-run-rate";
 
 const config: StandardBreakConfig = {
   morning: { anchorMinutes: 9 * 60 + 15, minutes: 15 },
@@ -126,4 +127,15 @@ describe("same inputs, same number on every surface", () => {
       expect(team.batchesPerHour).not.toBeNull();
     });
   }
+});
+
+describe("team run rate — backdating the start for the first batch", () => {
+  it("uses the first batch's own recipe time", () => {
+    expect(teamRunRateLeadInMinutes([{ targetBuildSeconds: 240 }, { targetBuildSeconds: 300 }])).toBe(4);
+  });
+  it("falls back to the middle of the day's other recipes, then to nothing", () => {
+    expect(teamRunRateLeadInMinutes([{ targetBuildSeconds: null }, { targetBuildSeconds: 180 }, { targetBuildSeconds: 300 }, { targetBuildSeconds: 240 }])).toBe(4);
+    expect(teamRunRateLeadInMinutes([{ targetBuildSeconds: null }, { targetBuildSeconds: 0 }, {}])).toBe(0);
+    expect(teamRunRateLeadInMinutes([])).toBe(0);
+  });
 });

@@ -67,11 +67,12 @@ const clock = (minuteOfDay: number) => {
  * @param opts.finishedAt the "Mark building finished" press, if any
  * @param opts.now        for today: the live end; past days pass null
  * @param opts.improvementCredits the day's improvement credit, each with when it was done
+ * @param opts.leadInMinutes the first batch's standard build time — the day starts that long before its tick
  */
 export function runRateThroughDay(
   completedAts: Date[],
   config: StandardBreakConfig,
-  opts: { finishedAt?: Date | null; now?: Date | null; improvementCredits?: ReadonlyArray<{ at: string; minutes: number }> } = {},
+  opts: { finishedAt?: Date | null; now?: Date | null; improvementCredits?: ReadonlyArray<{ at: string; minutes: number }>; leadInMinutes?: number } = {},
 ): RunRateDay {
   const times = completedAts.map(d => d.getTime()).sort((a, b) => a - b);
   const snack = { fromMinute: config.morning.anchorMinutes, toMinute: config.morning.anchorMinutes + config.morning.minutes };
@@ -83,9 +84,10 @@ export function runRateThroughDay(
   const allCredit = credits.reduce((n, c) => n + c.minutes, 0);
   const pressMs = opts.finishedAt && opts.finishedAt.getTime() >= times[0] ? opts.finishedAt.getTime() : null;
   const dates = times.map(t => new Date(t));
+  const leadInMinutes = opts.leadInMinutes ?? 0;
   const whole = pressMs != null
-    ? computeBatchesPerHour(dates, config, { finishedAt: new Date(pressMs), improvementMinutes: allCredit })
-    : computeBatchesPerHour(dates, config, opts.now ? { liveNow: opts.now, improvementMinutes: allCredit } : { improvementMinutes: allCredit });
+    ? computeBatchesPerHour(dates, config, { finishedAt: new Date(pressMs), improvementMinutes: allCredit, leadInMinutes })
+    : computeBatchesPerHour(dates, config, opts.now ? { liveNow: opts.now, improvementMinutes: allCredit, leadInMinutes } : { improvementMinutes: allCredit, leadInMinutes });
   // Where the finished day really ended: the press, or the last batch when
   // the press came a lunch-length stop later (run-rate.ts, 4 Dec 2026).
   const finMs = pressMs != null ? whole.windowEndAt?.getTime() ?? pressMs : null;
@@ -114,7 +116,7 @@ export function runRateThroughDay(
       ? null
       : finishedBy || to === endMs
         ? whole
-        : computeBatchesPerHour(soFar, config, { liveNow: new Date(to), improvementMinutes: creditBy(to) });
+        : computeBatchesPerHour(soFar, config, { liveNow: new Date(to), improvementMinutes: creditBy(to), leadInMinutes });
     const lastSoFar = soFar.length ? soFar[soFar.length - 1].getTime() : null;
     steps.push({
       at: new Date(to).toISOString(),

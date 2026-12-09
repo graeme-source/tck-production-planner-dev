@@ -16,7 +16,12 @@
  *   - Calzone building completions only. Mac cheese is ignored entirely.
  *     Callers filter before passing timestamps in (lib/team-run-rate.ts).
  *   - Window = first completion → end, where end is the "Mark building
- *     finished" press, else the last completion (or now, live). Batches
+ *     finished" press, else the last completion (or now, live). The team
+ *     rate starts the window EARLIER than the first completion, by the
+ *     standard time to build that first batch (leadInMinutes — Graeme,
+ *     9 Dec 2026): a batch is ticked when it is FINISHED, so counting from
+ *     the first tick counted that batch but none of the time it took, and
+ *     the number started high and sagged at a steady pace. Batches
  *     recorded after the finish press (corrections) count, but never move
  *     the end (2026-10-09).
  *   - Standard deductions, never whatever anyone tapped:
@@ -74,6 +79,8 @@ export const DEFAULT_RESTART_ALLOWANCE_MINUTES = 7;
 export const LUNCH_GAP_MINUTES = 40;
 /** Live view: no batch for this long = paused; hold the number. */
 const PAUSE_FREEZE_MINUTES = 15;
+/** The most the window is ever backdated for the first batch's build time. */
+export const MAX_LEAD_IN_MINUTES = 15;
 export const RESTART_ALLOWANCE_SETTING = "run_rate_restart_allowance_minutes";
 
 export const MORNING_ANCHOR = DEFAULT_BREAKS.find(b => b.id === "morning")?.anchorMinutes ?? 9 * 60 + 15;
@@ -124,11 +131,14 @@ const EMPTY: BphResult = {
  * extends the window to now for the in-day view, except while paused.
  * improvementMinutes is the day's improvement credit (minutes) to take off
  * production time — capped at half of it.
+ * leadInMinutes is the standard time to build the first batch: the window
+ * starts that long before the first completion (never more than
+ * MAX_LEAD_IN_MINUTES).
  */
 export function computeBatchesPerHour(
   completedAts: Date[],
   config: StandardBreakConfig,
-  opts: { liveNow?: Date; finishedAt?: Date | null; improvementMinutes?: number } = {},
+  opts: { liveNow?: Date; finishedAt?: Date | null; improvementMinutes?: number; leadInMinutes?: number } = {},
 ): BphResult {
   if (completedAts.length === 0) return EMPTY;
 
@@ -154,7 +164,10 @@ export function computeBatchesPerHour(
   const finMs = pressedAfterStopping ? lastBeforePress : pressMs;
   const finishValid = finMs != null && finMs >= rawTimes[0];
   const times = finishValid ? rawTimes.map(t => Math.min(t, finMs)) : rawTimes;
-  const startMs = times[0];
+  // The first batch was being built before it was ticked: start the clock
+  // when it was started, not when it was finished.
+  const leadIn = Number.isFinite(opts.leadInMinutes) ? Math.min(MAX_LEAD_IN_MINUTES, Math.max(0, opts.leadInMinutes!)) : 0;
+  const startMs = times[0] - leadIn * 60_000;
   const lastCompletionMs = times[times.length - 1];
 
   let endMs = lastCompletionMs;
