@@ -56,6 +56,7 @@ interface QueuePayload {
   // Near delivery days the checkout has closed to customers but a manager may
   // still choose for 8-pack orders (make today, despatch tomorrow).
   overrideDeliveryDates?: string[];
+  wholesaleOverrideDeliveryDates?: string[];
   // False when the website's delivery calendar couldn't be read, so blackout
   // days couldn't be left out of the delivery days offered.
   blackoutsChecked?: boolean;
@@ -415,7 +416,7 @@ function ReviewDialog({ data, onClose, onProcessed }: { data: QueuePayload; onCl
     // production, so they get their own (possibly earlier) delivery options.
     const kindDates = (isWholesale ? data.wholesaleDeliveryDates : undefined) ?? data.deliveryDates;
     // merge the proposed date into options if it's outside the standard window
-    const overrideDates = isWholesale ? [] : (data.overrideDeliveryDates ?? []);
+    const overrideDates = (isWholesale ? data.wholesaleOverrideDeliveryDates : data.overrideDeliveryDates) ?? [];
     const options = [...new Set([...overrideDates, order.proposedDeliveryDate, ...kindDates])].sort();
     // Choosing a make day ahead of the usual cutoff (today, after 7am) pulls
     // the delivery forward to make + 2 — make, despatch, deliver — when that

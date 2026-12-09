@@ -194,6 +194,10 @@ router.get("/queue", async (_req, res) => {
     // Near days the checkout has closed to customers but a manager can still
     // choose (make today, despatch tomorrow) — Graeme, 2026-12-09.
     const overrideDeliveryDates = managerOverrideDeliveryDays(today, calendar, deliveryDates);
+    // The same for 2-pack-only wholesale orders, still held to the 14:00
+    // despatch cutoff (their earliest delivery).
+    const wholesaleOverrideDeliveryDates = managerOverrideDeliveryDays(today, calendar, wholesaleDeliveryDates)
+      .filter(d => d >= wholesaleEarliestDelivery);
     const plansByDate = await loadPlansByDate(addDays(today, -2), addDays(today, 25));
 
     const mapLine = (li: { id: number; title: string | null; variant_title: string | null; quantity: number }) => {
@@ -275,6 +279,7 @@ router.get("/queue", async (_req, res) => {
       deliveryDates,
       wholesaleDeliveryDates,
       overrideDeliveryDates,
+      wholesaleOverrideDeliveryDates,
       // False when Zapiet's calendar couldn't be read, so its blackout days
       // couldn't be left out — the pop-up says so.
       blackoutsChecked,
