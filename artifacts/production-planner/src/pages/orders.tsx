@@ -2,6 +2,7 @@ import { Fragment, useState, useEffect, useCallback, useRef, type ReactNode } fr
 import { clearIngredientMark, OUTSTANDING_KEY } from "@/components/queued-production/api";
 import { QueuedOrdersReminder } from "@/components/queued-production/orders-reminder";
 import { MenuChangeOrdersAdvice } from "@/components/menu-changes/orders-advice";
+import { WhatsThis } from "@/components/whats-this";
 import { DespatchPackagingBanner } from "@/components/despatch-packaging/banner";
 import { FORECAST_KEY as PACKAGING_FORECAST_KEY } from "@/components/despatch-packaging/api";
 import { WishListToBuy } from "@/components/wish-list/orders-to-buy";
@@ -2541,6 +2542,18 @@ export default function Orders() {
                     deliveryText={orderDeliveryText}
                     ordered={isReopened}
                   />
+                  {/* Connected Inventory top-ups on this card: one small
+                      button that says why they were added (9 Dec 2026). */}
+                  {orderableLines.some(l => l.connectedInventory) && (
+                    <div className="mt-1.5">
+                      <WhatsThis
+                        explainer="connected-inventory"
+                        label="Why have these been added?"
+                        itemsTitle={`Topped up on this ${so.supplier.name} order`}
+                        items={orderableLines.filter(l => l.connectedInventory).map(l => l.ingredientName)}
+                      />
+                    </div>
+                  )}
                   {/* An open PO past its edit cutoff can't take these items —
                       say so plainly, or the team thinks the system forgot
                       about the order that's already on its way. */}

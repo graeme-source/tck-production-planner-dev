@@ -51,6 +51,13 @@ Read this first, every session.
   itself is the link — never buried in a menu. Where reading is the task,
   prefer the in-app "I've read and understood" flow (`/api/training-ack`) over
   telling users to report to a manager. (Graeme, 2026-09-11.)
+- New features that put something on a planning or ordering screen by
+  themselves (a warning, an added line, a suggestion) carry ONE small
+  "What's this?" button: `<WhatsThis explainer="…" />`
+  (`components/whats-this.tsx`), with its words added to
+  `lib/feature-explainers.ts` in the same three parts — what it is, why
+  you're seeing it, what to do. Small, in a corner, never a block of text on
+  the page itself. (Graeme, 2026-12-09.)
 - Destructive/outward-facing actions (deletes, Shopify writes, emails, deploys)
   need explicit approval from Graeme.
 - Close the loop on the Fix queue (Graeme, 2026-11-20). When something you fix

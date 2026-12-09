@@ -11,6 +11,7 @@ import { useState } from "react";
 import { Link } from "wouter";
 import { ChefHat, Check, Loader2, Lock, RotateCcw } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { WhatsThis } from "@/components/whats-this";
 import { KIND_LABEL, dayText, packsText, whenText, whyText } from "@/lib/menu-change-text";
 import { useLockAdvice, useMenuChangeAdvice, type AdviceLine, type ChangeAdvice } from "./api";
 
@@ -108,6 +109,7 @@ function Card({ advice, canLock }: { advice: ChangeAdvice; canLock: boolean }) {
             {c.kind === "drop" && c.productionDays ? ` for ${c.productionDays} days` : ""}
           </p>
         </div>
+        <WhatsThis explainer="menu-change-advice" className="flex-shrink-0" />
       </div>
       {advice.lines.length === 0 ? (
         <p className="text-sm text-muted-foreground mt-2">Nothing unusual to order for this one — every ingredient is already in normal use.</p>
