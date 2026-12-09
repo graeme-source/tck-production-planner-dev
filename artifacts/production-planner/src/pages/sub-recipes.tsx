@@ -58,6 +58,7 @@ const schema = z.object({
     // a 0 foreign key.
     marinadeForIngredientId: z.preprocess(v => (v === "" || v == null || Number(v) === 0 ? null : Number(v)), z.number().int().positive().nullable()).optional(),
     marinadeAddAtCooking: z.boolean().optional(),
+    marinadePrepAtMain: z.boolean().optional(),
   })).min(0),
   subRecipeComponents: z.array(z.object({
     componentSubRecipeId: z.coerce.number().min(1, "Select a sub-recipe"),
@@ -501,7 +502,7 @@ function SubRecipeForm({
                   idField: "ingredientId",
                   options: localIngredients,
                   onQuickAdd: openQuickAdd,
-                  newRow: () => ({ ingredientId: 0, quantity: 0, hideFromPrep: false, marinadeForIngredientId: null, marinadeAddAtCooking: false }),
+                  newRow: () => ({ ingredientId: 0, quantity: 0, hideFromPrep: false, marinadeForIngredientId: null, marinadeAddAtCooking: false, marinadePrepAtMain: false }),
                   lineCost: row => subRecipeIngredientLineCost(row?.quantity, localIngredients.find(i => i.id === Number(row?.ingredientId))),
                   hideFromPrep: true,
                   ratioNote: true,
@@ -511,6 +512,9 @@ function SubRecipeForm({
                     // Only a non-meat line can be a marinade, and only for a raw
                     // meat in this sub-recipe (migration 0111).
                     targets: row => localIngredients.find(i => i.id === Number(row?.ingredientId))?.category === "raw_meat" ? [] : rawMeatTargets,
+                    // Every target here is a raw meat, so any linked line can
+                    // be moved to the Main Prep list (migration 0431).
+                    prepAtMain: () => true,
                   },
                 }}
                 subRecipes={{
@@ -703,6 +707,7 @@ function EditSubRecipeDialog({
           hideFromPrep: i.hideFromPrep === true,
           marinadeForIngredientId: (i as { marinadeForIngredientId?: number | null }).marinadeForIngredientId ?? null,
           marinadeAddAtCooking: (i as { marinadeAddAtCooking?: boolean }).marinadeAddAtCooking === true,
+          marinadePrepAtMain: (i as { marinadePrepAtMain?: boolean }).marinadePrepAtMain === true,
         })),
         subRecipeComponents: (detail.subRecipeComponents ?? []).map(c => ({
           componentSubRecipeId: c.componentSubRecipeId,

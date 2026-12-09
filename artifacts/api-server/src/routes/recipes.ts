@@ -363,12 +363,13 @@ router.post("/", validate(CreateRecipeBody), async (req, res) => {
     // decided by the recipe's name (reconcileRecipeQuid below).
     if (ingredients?.length) {
       await tx.insert(recipeIngredientsTable).values(
-        ingredients.map((i: { ingredientId: number; quantity: number; marinadeForIngredientId?: number | null; marinadeAddAtCooking?: boolean; includeInFillingMix?: boolean; quid?: boolean; isTopping?: boolean; showInPrep?: boolean; mixingOverage?: number }, idx: number) => {
+        ingredients.map((i: { ingredientId: number; quantity: number; marinadeForIngredientId?: number | null; marinadeAddAtCooking?: boolean; marinadePrepAtMain?: boolean; includeInFillingMix?: boolean; quid?: boolean; isTopping?: boolean; showInPrep?: boolean; mixingOverage?: number }, idx: number) => {
           const q = carryQuid(sentQuid(rawLines.ingredients?.[idx]), undefined);
           return {
           recipeId: created.id, ingredientId: i.ingredientId, quantity: String(i.quantity),
           marinadeForIngredientId: i.marinadeForIngredientId ?? null,
           marinadeAddAtCooking: i.marinadeAddAtCooking ?? false,
+          marinadePrepAtMain: i.marinadePrepAtMain === true && i.marinadeForIngredientId != null,
           includeInFillingMix: i.includeInFillingMix ?? false,
           quid: q.quid,
           quidSource: q.source,
@@ -437,6 +438,7 @@ router.get("/:id", async (req, res) => {
       processingRatio: ingredientsTable.processingRatio,
       marinadeForIngredientId: recipeIngredientsTable.marinadeForIngredientId,
       marinadeAddAtCooking: recipeIngredientsTable.marinadeAddAtCooking,
+      marinadePrepAtMain: recipeIngredientsTable.marinadePrepAtMain,
       includeInFillingMix: recipeIngredientsTable.includeInFillingMix,
       quid: recipeIngredientsTable.quid,
       isTopping: recipeIngredientsTable.isTopping,
@@ -500,6 +502,7 @@ router.get("/:id", async (req, res) => {
       lineCostPortion,
       marinadeForIngredientId: i.marinadeForIngredientId ?? null,
       marinadeAddAtCooking: i.marinadeAddAtCooking ?? false,
+      marinadePrepAtMain: i.marinadePrepAtMain ?? false,
       includeInFillingMix: i.includeInFillingMix,
       quid: i.quid ?? false,
       isTopping: i.isTopping ?? false,
@@ -743,12 +746,13 @@ router.put("/:id", validate(UpdateRecipeBody), async (req, res) => {
 
     if (ingredients?.length) {
       await tx.insert(recipeIngredientsTable).values(
-        ingredients.map((i: { ingredientId: number; quantity: number; marinadeForIngredientId?: number | null; marinadeAddAtCooking?: boolean; includeInFillingMix?: boolean; quid?: boolean; isTopping?: boolean; showInPrep?: boolean; mixingOverage?: number }, idx: number) => {
+        ingredients.map((i: { ingredientId: number; quantity: number; marinadeForIngredientId?: number | null; marinadeAddAtCooking?: boolean; marinadePrepAtMain?: boolean; includeInFillingMix?: boolean; quid?: boolean; isTopping?: boolean; showInPrep?: boolean; mixingOverage?: number }, idx: number) => {
           const q = carryQuid(sentQuid(rawLines.ingredients?.[idx]), prevQuid.ing.get(i.ingredientId));
           return {
           recipeId: id, ingredientId: i.ingredientId, quantity: String(i.quantity),
           marinadeForIngredientId: i.marinadeForIngredientId ?? null,
         marinadeAddAtCooking: i.marinadeAddAtCooking ?? false,
+          marinadePrepAtMain: i.marinadePrepAtMain === true && i.marinadeForIngredientId != null,
           includeInFillingMix: i.includeInFillingMix ?? false,
           quid: q.quid,
           quidSource: q.source,

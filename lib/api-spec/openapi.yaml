@@ -2609,6 +2609,9 @@ components:
                 nullable: true
               marinadeAddAtCooking:
                 type: boolean
+              marinadePrepAtMain:
+                type: boolean
+                description: A marinade line prepped at Main Prep instead of on the Raw Meat screen.
               includeInFillingMix:
                 type: boolean
               isTopping:

@@ -98,6 +98,7 @@ const schema = z.object({
     quantity: z.coerce.number().min(0.001, "Must be > 0"),
     marinadeForIngredientId: z.preprocess(v => (v === "" || v === "0" || v == null ? null : Number(v)), z.number().nullable().optional()),
     marinadeAddAtCooking: z.boolean().optional(),
+    marinadePrepAtMain: z.boolean().optional(),
     includeInFillingMix: z.boolean().optional(),
     isTopping: z.boolean().optional(),
     quid: z.boolean().optional(),
@@ -109,6 +110,7 @@ const schema = z.object({
     quantity: z.coerce.number().min(0.001, "Must be > 0"),
     marinadeForIngredientId: z.preprocess(v => (v === "" || v === "0" || v == null ? null : Number(v)), z.number().nullable().optional()),
     marinadeAddAtCooking: z.boolean().optional(),
+    marinadePrepAtMain: z.boolean().optional(),
     includeInFillingMix: z.boolean().optional(),
     isTopping: z.boolean().optional(),
     quid: z.boolean().optional(),
@@ -276,6 +278,7 @@ type RecipeWithExtras = Recipe & RecipeExtras;
 type RecipeLineExtras = {
   marinadeForIngredientId?: number | null;
   marinadeAddAtCooking?: boolean;
+  marinadePrepAtMain?: boolean;
   includeInFillingMix?: boolean;
   quid?: boolean;
   isTopping?: boolean;
@@ -456,7 +459,7 @@ function RecipeForm({
   const linkableIngs = (watchedIngredients ?? [])
     .map(wi => localIngredients.find(i => i.id === Number(wi?.ingredientId)))
     .filter((i): i is IngredientOption => !!i);
-  const lineDefaults = { marinadeForIngredientId: null, marinadeAddAtCooking: false, includeInFillingMix: false, isTopping: false, showInPrep: false, mixingOverage: 0 };
+  const lineDefaults = { marinadeForIngredientId: null, marinadeAddAtCooking: false, marinadePrepAtMain: false, includeInFillingMix: false, isTopping: false, showInPrep: false, mixingOverage: 0 };
 
   // Draft → menu: said in the pinned save bar so it's seen from any tab.
   const draftNotice = draftTickNotice ? (
@@ -526,7 +529,12 @@ function RecipeForm({
                   onQuickAdd: openQuickAdd,
                   newRow: () => ({ ingredientId: 0, quantity: 0, ...lineDefaults }),
                   lineCost: row => recipeIngredientLineCost(row?.quantity, localIngredients.find(i => i.id === Number(row?.ingredientId)), watchedServings),
-                  link: { word: "Linked to", addLabel: "+ Link ingredient", targets: row => linkableIngs.filter(i => i.id !== Number(row?.ingredientId)) },
+                  link: {
+                    word: "Linked to", addLabel: "+ Link ingredient", targets: row => linkableIngs.filter(i => i.id !== Number(row?.ingredientId)),
+                    // Only a line linked to a raw meat is prepped on the Raw
+                    // Meat screen, so only that can be moved (migration 0431).
+                    prepAtMain: row => linkableIngs.find(i => i.id === Number(row?.marinadeForIngredientId))?.category === "raw_meat",
+                  },
                 }}
                 subRecipes={{
                   name: "subRecipes",
@@ -985,7 +993,7 @@ function EditRecipeDialog({
         ovenTempC: detail.ovenTempC ?? null,
         ovenTimeMinutes: detail.ovenTimeSeconds != null ? Number(detail.ovenTimeSeconds) / 60 : null,
         tags: Array.isArray(detail.tags) ? detail.tags : [],
-        ingredients: (detail.ingredients ?? []).map(i => ({ ingredientId: i.ingredientId, quantity: Number(i.quantity), marinadeForIngredientId: i.marinadeForIngredientId ?? null, marinadeAddAtCooking: i.marinadeAddAtCooking === true, includeInFillingMix: i.includeInFillingMix ?? false, isTopping: i.isTopping === true, quid: i.quid === true, showInPrep: i.showInPrep === true, mixingOverage: Number(i.mixingOverage ?? 0) })),
+        ingredients: (detail.ingredients ?? []).map(i => ({ ingredientId: i.ingredientId, quantity: Number(i.quantity), marinadeForIngredientId: i.marinadeForIngredientId ?? null, marinadeAddAtCooking: i.marinadeAddAtCooking === true, marinadePrepAtMain: i.marinadePrepAtMain === true, includeInFillingMix: i.includeInFillingMix ?? false, isTopping: i.isTopping === true, quid: i.quid === true, showInPrep: i.showInPrep === true, mixingOverage: Number(i.mixingOverage ?? 0) })),
         subRecipes: (detail.subRecipes ?? []).map(s => ({ subRecipeId: s.subRecipeId, quantity: Number(s.quantity), marinadeForIngredientId: s.marinadeForIngredientId ?? null, marinadeAddAtCooking: s.marinadeAddAtCooking === true, includeInFillingMix: s.includeInFillingMix ?? false, isTopping: s.isTopping === true, quid: s.quid === true, showInPrep: s.showInPrep === true, mixingOverage: Number(s.mixingOverage ?? 0) })),
       }
     : { name: "", category: "", description: "", servings: 1, servingUnit: "portion", notes: "", packSize: 1, rrp: 0, packagingCost: 0, labourCost: 0, portionsPerBatch: 10, targetBuildMinutes: null, shelfLifeDays: undefined, tinSize: "", maxBatchesPerTin: null, sopUrl: "", isCoreMenu: false, isCurrentSpecial: false, isFridgeProduct: false, color: "", secondaryColor: "", cookingLossPercent: 3, builderFillingDeductionGrams: 0, dietaryCategory: null, ovenTempC: null, ovenTimeMinutes: null, tags: [], ingredients: [], subRecipes: [] };
@@ -2054,7 +2062,7 @@ export default function Recipes() {
         ovenTempC: duplicateDetail.ovenTempC ?? null,
         ovenTimeMinutes: duplicateDetail.ovenTimeSeconds != null ? Number(duplicateDetail.ovenTimeSeconds) / 60 : null,
         tags: Array.isArray(duplicateDetail.tags) ? duplicateDetail.tags : [],
-        ingredients: (duplicateDetail.ingredients ?? []).map(i => ({ ingredientId: i.ingredientId, quantity: Number(i.quantity), marinadeForIngredientId: i.marinadeForIngredientId ?? null, marinadeAddAtCooking: i.marinadeAddAtCooking === true, includeInFillingMix: i.includeInFillingMix ?? false, isTopping: i.isTopping === true, quid: i.quid === true, showInPrep: i.showInPrep === true, mixingOverage: Number(i.mixingOverage ?? 0) })),
+        ingredients: (duplicateDetail.ingredients ?? []).map(i => ({ ingredientId: i.ingredientId, quantity: Number(i.quantity), marinadeForIngredientId: i.marinadeForIngredientId ?? null, marinadeAddAtCooking: i.marinadeAddAtCooking === true, marinadePrepAtMain: i.marinadePrepAtMain === true, includeInFillingMix: i.includeInFillingMix ?? false, isTopping: i.isTopping === true, quid: i.quid === true, showInPrep: i.showInPrep === true, mixingOverage: Number(i.mixingOverage ?? 0) })),
         subRecipes: (duplicateDetail.subRecipes ?? []).map(s => ({ subRecipeId: s.subRecipeId, quantity: Number(s.quantity), marinadeForIngredientId: s.marinadeForIngredientId ?? null, marinadeAddAtCooking: s.marinadeAddAtCooking === true, includeInFillingMix: s.includeInFillingMix ?? false, isTopping: s.isTopping === true, quid: s.quid === true, showInPrep: s.showInPrep === true, mixingOverage: Number(s.mixingOverage ?? 0) })),
       };
       setDuplicateDefaults(vals);

@@ -798,6 +798,12 @@ export const CreateRecipeBody = zod.object({
       quantity: zod.number(),
       marinadeForIngredientId: zod.number().nullish(),
       marinadeAddAtCooking: zod.boolean().optional(),
+      marinadePrepAtMain: zod
+        .boolean()
+        .optional()
+        .describe(
+          "A marinade line prepped at Main Prep instead of on the Raw Meat screen.",
+        ),
       includeInFillingMix: zod.boolean().optional(),
       isTopping: zod.boolean().optional(),
       quid: zod.boolean().optional(),
@@ -1008,6 +1014,12 @@ export const UpdateRecipeBody = zod.object({
       quantity: zod.number(),
       marinadeForIngredientId: zod.number().nullish(),
       marinadeAddAtCooking: zod.boolean().optional(),
+      marinadePrepAtMain: zod
+        .boolean()
+        .optional()
+        .describe(
+          "A marinade line prepped at Main Prep instead of on the Raw Meat screen.",
+        ),
       includeInFillingMix: zod.boolean().optional(),
       isTopping: zod.boolean().optional(),
       quid: zod.boolean().optional(),

@@ -112,13 +112,14 @@ router.post("/", validate(CreateSubRecipeBodyExt), async (req, res) => {
 
   if (rawIngredients?.length) {
     await db.insert(subRecipeIngredientsTable).values(
-      rawIngredients.map((i: { ingredientId: number; quantity: number; hideFromPrep?: boolean; marinadeForIngredientId?: number | null; marinadeAddAtCooking?: boolean }) => ({
+      rawIngredients.map((i: { ingredientId: number; quantity: number; hideFromPrep?: boolean; marinadeForIngredientId?: number | null; marinadeAddAtCooking?: boolean; marinadePrepAtMain?: boolean }) => ({
         subRecipeId: subRecipe.id,
         ingredientId: i.ingredientId,
         quantity: String(i.quantity),
         hideFromPrep: i.hideFromPrep ?? false,
         marinadeForIngredientId: i.marinadeForIngredientId ?? null,
         marinadeAddAtCooking: i.marinadeAddAtCooking ?? false,
+        marinadePrepAtMain: i.marinadePrepAtMain === true && i.marinadeForIngredientId != null,
       }))
     );
   }
@@ -165,6 +166,7 @@ router.get("/:id", async (req, res) => {
       hideFromPrep: subRecipeIngredientsTable.hideFromPrep,
       marinadeForIngredientId: subRecipeIngredientsTable.marinadeForIngredientId,
       marinadeAddAtCooking: subRecipeIngredientsTable.marinadeAddAtCooking,
+      marinadePrepAtMain: subRecipeIngredientsTable.marinadePrepAtMain,
     })
     .from(subRecipeIngredientsTable)
     .leftJoin(ingredientsTable, eq(subRecipeIngredientsTable.ingredientId, ingredientsTable.id))
@@ -266,13 +268,14 @@ router.put("/:id", validate(UpdateSubRecipeBodyExt), async (req, res) => {
 
   if (rawIngredients?.length) {
     await db.insert(subRecipeIngredientsTable).values(
-      rawIngredients.map((i: { ingredientId: number; quantity: number; hideFromPrep?: boolean; marinadeForIngredientId?: number | null; marinadeAddAtCooking?: boolean }) => ({
+      rawIngredients.map((i: { ingredientId: number; quantity: number; hideFromPrep?: boolean; marinadeForIngredientId?: number | null; marinadeAddAtCooking?: boolean; marinadePrepAtMain?: boolean }) => ({
         subRecipeId: id,
         ingredientId: i.ingredientId,
         quantity: String(i.quantity),
         hideFromPrep: i.hideFromPrep ?? false,
         marinadeForIngredientId: i.marinadeForIngredientId ?? null,
         marinadeAddAtCooking: i.marinadeAddAtCooking ?? false,
+        marinadePrepAtMain: i.marinadePrepAtMain === true && i.marinadeForIngredientId != null,
       }))
     );
   }

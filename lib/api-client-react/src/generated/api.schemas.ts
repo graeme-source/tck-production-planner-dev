@@ -345,6 +345,8 @@ export type CreateRecipeIngredientsItem = {
   quantity: number;
   marinadeForIngredientId?: number | null;
   marinadeAddAtCooking?: boolean;
+  /** A marinade line prepped at Main Prep instead of on the Raw Meat screen. */
+  marinadePrepAtMain?: boolean;
   includeInFillingMix?: boolean;
   isTopping?: boolean;
   quid?: boolean;

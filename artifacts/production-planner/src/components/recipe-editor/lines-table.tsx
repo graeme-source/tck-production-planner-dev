@@ -89,6 +89,9 @@ type LineKindConfig = {
     /** "Linked to" / "Marinade for". */
     word: string;
     addLabel: string;
+    /** Offer "prep at Main Prep" on a linked row (ingredient lines linked
+     *  to a raw meat — migration 0431). */
+    prepAtMain?: (row: Row | undefined) => boolean;
   };
 };
 
@@ -466,6 +469,14 @@ export function LinesTable({ form, ingredients: ingCfg, subRecipes: subCfg, prod
                               <input type="checkbox" {...register(`${path}.marinadeAddAtCooking`)} className="w-5 h-5 accent-primary" />
                               add at cooking
                             </label>
+                            {/* Listed and ticked on the Main Prep list instead of
+                                the Raw Meat screen, which then only adds it in. */}
+                            {cfg.link.prepAtMain?.(row) && (
+                              <label className="inline-flex items-center gap-1.5 min-h-10 cursor-pointer" title="Shows this on the Main Prep list to be prepped and ticked there (e.g. mushrooms with the veg). The Raw Meat screen still lists it, as prepped and ready to add in.">
+                                <input type="checkbox" {...register(`${path}.marinadePrepAtMain`)} className="w-5 h-5 accent-primary" />
+                                prep at Main Prep
+                              </label>
+                            )}
                           </span>
                         ) : (
                           <button
