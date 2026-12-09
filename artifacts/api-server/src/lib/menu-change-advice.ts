@@ -265,6 +265,25 @@ export function adviseChange(change: MenuChange, perBatch: ReadonlyMap<number, n
   return lines.sort((a, b) => rank(a) - rank(b) || (b.changeShare ?? Infinity) - (a.changeShare ?? Infinity) || a.name.localeCompare(b.name));
 }
 
+/**
+ * Has the change itself changed in a way that makes dismissed lines worth a
+ * fresh look (Graeme, 9 Dec 2026)? A line dismissed as "not a problem" was
+ * judged against these numbers: extend the drop, raise the batches, move it
+ * or swap the recipe, and the answer may be different.
+ */
+export function dismissalsAreStale(
+  before: Pick<MenuChange, "kind" | "recipeId" | "productionFrom" | "deliveryFrom" | "endDate" | "productionDays" | "batchesPerProduction">,
+  after: Pick<MenuChange, "kind" | "recipeId" | "productionFrom" | "deliveryFrom" | "endDate" | "productionDays" | "batchesPerProduction">,
+): boolean {
+  return before.kind !== after.kind
+    || before.recipeId !== after.recipeId
+    || before.productionFrom !== after.productionFrom
+    || before.deliveryFrom !== after.deliveryFrom
+    || (before.endDate ?? null) !== (after.endDate ?? null)
+    || (before.productionDays ?? null) !== (after.productionDays ?? null)
+    || before.batchesPerProduction !== after.batchesPerProduction;
+}
+
 /** The calendar phase for a change: its title and the days it covers. */
 export function calendarPhaseFor(c: Pick<MenuChange, "kind" | "recipeName" | "productionFrom" | "deliveryFrom" | "endDate">): { title: string; startDate: string; endDate: string } {
   const label = c.kind === "drop" ? "Product drop" : c.kind === "launch" ? "Product launch" : "Leaving the menu";

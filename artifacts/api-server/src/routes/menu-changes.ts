@@ -12,6 +12,11 @@
  *                       card on today's order. Managers and admins.
  *   DELETE /:id/lock/:ingredientId   undo that
  *
+ * POST /:id/lock with no kanbanQuantity is a DISMISSAL ("not a problem" /
+ * "already ordered"): remembered for that ingredient on that change. Editing
+ * the change's dates, days, batches or recipe clears the dismissals so the
+ * lines come back for a fresh look; kanban levels already locked in stay.
+ *
  * A change keeps a phase on the marketing calendar in step with its dates
  * (marketing_events.menu_change_id), the way a test box does. Rules:
  * lib/menu-change-advice.ts; data: services/menu-change-advice.ts.
@@ -25,7 +30,7 @@ import { requireManagerOrAdmin, resolveRole } from "../middleware/roles";
 import { requireFounderArea } from "../middleware/founder-area-access";
 import { londonDateString } from "../lib/london-time";
 import { queueKanbanForToday } from "../lib/kanban-queue";
-import { MENU_CHANGE_KINDS, calendarPhaseFor } from "../lib/menu-change-advice";
+import { MENU_CHANGE_KINDS, calendarPhaseFor, dismissalsAreStale, type MenuChangeKind } from "../lib/menu-change-advice";
 import { loadMenuChangeAdvice, loadMenuChanges, menuChangeFrom } from "../services/menu-change-advice";
 
 const router: IRouter = Router();
@@ -163,6 +168,18 @@ router.patch("/:id", canPlanMenu, validate(PatchBody), async (req: Request, res:
       ...(body.notes !== undefined ? { notes: body.notes?.trim() || null } : {}),
       updatedById: user.id, updatedByName: user.name, updatedAt: new Date(),
     }).where(eq(menuChangesTable.id, id));
+    const before = menuChangeFrom(existing, "");
+    const after = {
+      ...before,
+      kind: merged.kind as MenuChangeKind, productionFrom: merged.productionFrom, deliveryFrom: merged.deliveryFrom, endDate: merged.endDate,
+      recipeId: body.recipeId ?? before.recipeId,
+      productionDays: body.productionDays !== undefined ? body.productionDays : before.productionDays,
+      batchesPerProduction: body.batchesPerProduction ?? before.batchesPerProduction,
+    };
+    if (dismissalsAreStale(before, after)) {
+      await tx.delete(menuChangeActionsTable)
+        .where(and(eq(menuChangeActionsTable.menuChangeId, id), eq(menuChangeActionsTable.action, "noted")));
+    }
     await syncCalendarPhase(tx, id, user);
   });
   res.json({ ok: true });

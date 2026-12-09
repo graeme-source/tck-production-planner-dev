@@ -6,10 +6,15 @@
  * Every line is a suggestion. A kanban line has an amount that can be edited
  * and then locked in — that changes the ingredient's kanban level and, if
  * ticked, puts its card on today's order. Locking in can be undone.
+ *
+ * Any line can be DISMISSED ("not a problem" / "already ordered"): it drops
+ * out of the list for this change and stays out until the change itself is
+ * edited (extended, more batches…). "Show N dismissed" brings them back to
+ * look at or undo.
  */
 import { useState } from "react";
 import { Link } from "wouter";
-import { ChefHat, Check, Loader2, Lock, RotateCcw } from "lucide-react";
+import { ChefHat, Check, Eye, EyeOff, Loader2, Lock, RotateCcw, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { WhatsThis } from "@/components/whats-this";
 import { KIND_LABEL, dayText, packsText, whenText, whyText } from "@/lib/menu-change-text";
@@ -52,7 +57,7 @@ function Line({ changeId, line, canLock }: { changeId: number; line: AdviceLine;
             <Check className="w-4 h-4" />
             {line.lockedIn.action === "kanban" && k && line.lockedIn.newKanbanQuantity != null
               ? `Locked in: kanban ${kanbanAmount(line.lockedIn.previousKanbanQuantity ?? 0, k, line)} → ${kanbanAmount(line.lockedIn.newKanbanQuantity, k, line)}`
-              : "Noted"}
+              : "Dismissed"}
             {line.lockedIn.queuedOrder ? " · put on the order" : ""}
           </span>
           {line.lockedIn.by && <span className="text-muted-foreground">by {line.lockedIn.by}</span>}
@@ -82,12 +87,13 @@ function Line({ changeId, line, canLock }: { changeId: number; line: AdviceLine;
                 {lock.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Lock className="w-4 h-4" />} Lock in
               </button>
             </>
-          ) : (
-            <button onClick={() => lock.mutate({ changeId, ingredientId: line.ingredientId })} disabled={busy}
-              className="px-3 py-2 rounded-xl border-2 border-border text-sm font-semibold flex items-center gap-1.5 hover:bg-secondary/50 disabled:opacity-50">
-              {lock.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />} Noted — sorted
-            </button>
-          )}
+          ) : null}
+          {/* Not a problem, or already ordered: off the list for this change. */}
+          <button onClick={() => lock.mutate({ changeId, ingredientId: line.ingredientId })} disabled={busy}
+            title="Not a problem, or already ordered — take it off the list for this change"
+            className="min-h-10 px-3 py-2 rounded-xl border-2 border-border text-sm font-semibold flex items-center gap-1.5 hover:bg-secondary/50 disabled:opacity-50">
+            {lock.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <X className="w-4 h-4" />} Dismiss
+          </button>
         </div>
       )}
       {err && <p className="text-sm text-destructive">{err.message}</p>}
@@ -99,6 +105,11 @@ function Line({ changeId, line, canLock }: { changeId: number; line: AdviceLine;
 function Card({ advice, canLock }: { advice: ChangeAdvice; canLock: boolean }) {
   const c = advice.change;
   const open = advice.lines.filter(l => !l.lockedIn).length;
+  // Dismissed lines drop out of sight; kanban levels locked in stay listed.
+  const isDismissed = (l: ChangeAdvice["lines"][number]) => l.lockedIn != null && l.lockedIn.action !== "kanban";
+  const dismissed = advice.lines.filter(isDismissed).length;
+  const [showDismissed, setShowDismissed] = useState(false);
+  const shown = advice.lines.filter(l => showDismissed || !isDismissed(l));
   return (
     <section className={cn("rounded-2xl border-2 bg-card p-4", open > 0 ? "border-amber-500" : "border-border")}>
       <div className="flex items-start gap-2">
@@ -125,8 +136,16 @@ function Card({ advice, canLock }: { advice: ChangeAdvice; canLock: boolean }) {
           <span>Ingredient</span><span>What changes</span><span>What to do</span><span>Kanban / done</span>
         </div>
         <ul className="mt-1 lg:mt-0 divide-y divide-border">
-          {advice.lines.map(l => <Line key={l.ingredientId} changeId={c.id} line={l} canLock={canLock} />)}
+          {shown.map(l => <Line key={l.ingredientId} changeId={c.id} line={l} canLock={canLock} />)}
         </ul>
+        {shown.length === 0 && <p className="text-sm text-muted-foreground py-3">Everything here has been dismissed.</p>}
+        {dismissed > 0 && (
+          <button type="button" onClick={() => setShowDismissed(v => !v)}
+            className="mt-2 min-h-10 px-3 py-2 rounded-xl border border-dashed border-border text-sm font-medium text-muted-foreground flex items-center gap-1.5 hover:bg-secondary/40">
+            {showDismissed ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+            {showDismissed ? `Hide the ${dismissed} dismissed` : `Show ${dismissed} dismissed`}
+          </button>
+        )}
         </>
       )}
       <p className="text-xs text-muted-foreground mt-2">Suggestions only, worked out from the estimated batches. Nothing changes until it is locked in.</p>

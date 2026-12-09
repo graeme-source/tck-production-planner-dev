@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { adviceIsDue, adviceWindow, adviseChange, calendarPhaseFor, workingDayBefore, type IngredientFacts, type MenuChange } from "./menu-change-advice";
+import { adviceIsDue, adviceWindow, adviseChange, calendarPhaseFor, dismissalsAreStale, workingDayBefore, type IngredientFacts, type MenuChange } from "./menu-change-advice";
 
 const notice = { incoming: 7, retire: 21 };
 const drop: MenuChange = {
@@ -157,6 +157,19 @@ describe("adviseChange — a special is made instead of other batches (Graeme, 9
     ]));
     expect(out.map(l => l.name)).toEqual(["Beef"]);
     expect(out[0].perProduction).toBeCloseTo(4);
+  });
+});
+
+describe("dismissalsAreStale — when dismissed lines come back", () => {
+  it("keeps them dismissed while the drop is unchanged (a note edit, a re-save)", () => {
+    expect(dismissalsAreStale(drop, { ...drop })).toBe(false);
+  });
+  it("brings them back when the drop is extended, enlarged, moved or its recipe swapped", () => {
+    expect(dismissalsAreStale(drop, { ...drop, productionDays: 6 })).toBe(true);
+    expect(dismissalsAreStale(drop, { ...drop, endDate: "2026-12-30" })).toBe(true);
+    expect(dismissalsAreStale(drop, { ...drop, batchesPerProduction: 20 })).toBe(true);
+    expect(dismissalsAreStale(drop, { ...drop, productionFrom: "2026-12-15" })).toBe(true);
+    expect(dismissalsAreStale(drop, { ...drop, recipeId: 10 })).toBe(true);
   });
 });
 
