@@ -19,6 +19,21 @@ describe("what a shortened APC address loses (2026-10-26)", () => {
     expect(loss.safe).toBe(false);
     expect(loss.label.county).toBe("Christchurch and Poole");
   });
+  // Regression (9 Dec 2026): a market unit whose address needs four lines.
+  // Line 2's overflow was longer than one line, so ALL of it was dropped and
+  // the County line went unused. Now whole parts are packed onto line 2 and
+  // County, and only what still doesn't fit is flagged.
+  it("packs a long address across line 2 and the County line, losing only what can't fit", () => {
+    const n = normaliseAddress("Units 210-214, Fruit & Vegetable Market,", "New Covent Garden Market, Nine Elms Lane,", "London", { postcode: "SW8 5EN" });
+    expect([n.address1, n.address2, n.county, n.city]).toEqual(["Units 210-214", "Fruit & Vegetable Market", "New Covent Garden Market", "London"]);
+    const loss = n.review.find(r => r.kind === "truncated")!.loss!;
+    expect(loss.lost).toBe("Nine Elms Lane");
+    expect(loss.label.county).toBe("New Covent Garden Market");
+  });
+  it("nothing is flagged when the parts all fit across line 2 and County", () => {
+    const n = normaliseAddress("Unit 4", "Riverside Business Park, Old Mill Lane North", "Leeds", { postcode: "LS1 1AA" });
+    expect([n.address2, n.county, n.review.length]).toEqual(["Riverside Business Park", "Old Mill Lane North", 0]);
+  });
   it("a lost wider area is safe, and the better line is suggested", () => {
     const loss = explainAddressLoss({
       field: "Address line 2", original: "The Royal Town of Sutton Coldfield, Birmingham", kept: "The Royal Town of Sutton Coldf",

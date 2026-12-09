@@ -374,7 +374,9 @@ export function normaliseAddress(
   a1 = fitted.head;
   if (fitted.tail) a2 = a2 ? `${fitted.tail}, ${a2}` : fitted.tail;
 
-  let a2Cut: { full: string } | null = null;
+  // printed: what of line 2 is on the label (line 2 itself, plus anything
+  // of it carried on the County line) — the rest is what was lost.
+  let a2Cut: { full: string; printed?: string } | null = null;
   if (a2) {
     a2 = squash(dedupeComponents(a2));
     const a2Before = a2;
@@ -387,7 +389,33 @@ export function normaliseAddress(
       const trimmed = components(a2).filter(p => !restatesTown(p, c)).join(", ");
       if (trimmed) a2 = trimmed;
     }
-    if (a2.length > ADDRESS_LINE_MAX) {
+    // Several comma parts that won't all go on one line ("Fruit & Vegetable
+    // Market, New Covent Garden Market, Nine Elms Lane"): pack whole parts
+    // onto line 2, then onto the County line when it's free — both print —
+    // and only what STILL doesn't fit is lost and flagged. Before, an
+    // overflow longer than one line was thrown away whole, County line
+    // unused (Graeme, 9 Dec 2026: "there are three address lines we can use").
+    const a2Parts = components(a2);
+    if (a2.length > ADDRESS_LINE_MAX && a2Parts.length > 1 && a2Parts[0].length <= ADDRESS_LINE_MAX) {
+      const take = (from: string[]): string => {
+        let line = "";
+        while (from.length && (line ? `${line}, ${from[0]}` : from[0]).length <= ADDRESS_LINE_MAX) {
+          line = line ? `${line}, ${from.shift()}` : from.shift()!;
+        }
+        return line;
+      };
+      const rest = [...a2Parts];
+      a2 = take(rest);
+      let onCounty = "";
+      if (!county && rest.length) {
+        onCounty = take(rest);
+        if (onCounty) county = onCounty;
+      }
+      if (rest.length) {
+        warnings.push(`Address line 2 lost "${rest.join(", ")}" from "${a2Before}"`);
+        a2Cut = { full: a2Before, printed: onCounty ? `${a2}, ${onCounty}` : a2 };
+      }
+    } else if (a2.length > ADDRESS_LINE_MAX) {
       const split = splitToFit(a2);
       // The rest of line 2 goes on the County line when it's free and fits:
       // it prints, so nothing is lost and nothing needs a look.
@@ -411,7 +439,7 @@ export function normaliseAddress(
     });
   }
   if (a2Cut) {
-    const loss = explainAddressLoss({ field: "Address line 2", original: a2Cut.full, kept: a2, address1: a1, address2: a2 || null, city: c, county: county ?? null, postcode: opts.postcode });
+    const loss = explainAddressLoss({ field: "Address line 2", original: a2Cut.full, kept: a2Cut.printed ?? a2, address1: a1, address2: a2 || null, city: c, county: county ?? null, postcode: opts.postcode });
     review.push({
       kind: "truncated",
       message: `Address line 2 was too long and lost "${loss.lost || a2Cut.full.slice(a2.length).trim()}". Check the address before booking.`,
