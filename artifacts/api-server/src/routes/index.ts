@@ -209,6 +209,7 @@ import productionKpisRouter from "./production-kpis";
 import prepKpiRouter from "./prep-kpi";
 import dispatchCutoffRouter from "./dispatch-cutoff";
 import undatedOrdersRouter from "./undated-orders";
+import bulkOrderChangesRouter from "./bulk-order-changes";
 import uncoveredIngredientsRouter from "./uncovered-ingredients";
 import despatchPackagingRouter from "./despatch-packaging";
 import warningLogRouter from "./warning-log";
@@ -592,6 +593,7 @@ router.use("/prep-kpi", prepKpiRouter);
 router.use("/dispatch-cutoff", dispatchCutoffRouter);
 // Orders with no delivery date — the managers' dashboard warning (23 Nov 2026).
 router.use("/undated-orders", requireAdminOrManager, undatedOrdersRouter);
+router.use("/bulk-order-changes", requireAdminOrManager, bulkOrderChangesRouter);
 // The orders page's "no kanban, no stock check" warning: its actions (23 Nov 2026).
 router.use("/uncovered-ingredients", requireAdminOrManager, uncoveredIngredientsRouter);
 // Big-week packaging check on the orders page (2 Dec 2026).

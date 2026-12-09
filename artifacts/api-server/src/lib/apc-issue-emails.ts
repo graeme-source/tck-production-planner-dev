@@ -89,7 +89,7 @@ export function rescheduleEmailFor(variant: RescheduleEmailVariant, opts: {
 
 /** The link's own paragraph in the HTML becomes a green "Choose a delivery
  *  day" button; the text version keeps the plain link. */
-function withChooseDayButton(html: string, link: string | null): string {
+export function withChooseDayButton(html: string, link: string | null): string {
   if (!link) return html;
   const escaped = link.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   const button = `<p style="margin:0 0 16px"><a href="${escaped}" style="display:inline-block;background:#7cb342;color:#ffffff;text-decoration:none;font-weight:bold;padding:12px 20px;border-radius:10px">Choose a delivery day</a></p>`;

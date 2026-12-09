@@ -10,8 +10,9 @@ import { recordBookingRun, rescheduleRulesForOrder, appendIssueAction, type Resc
 import { recordFridayAction } from "../lib/friday-dispatch-check-db";
 import { loadOwnership, reconcileBarcodes, scanQueueBarcodes } from "../lib/barcode-store";
 import { MANUAL_TICK_KEY, isManualTickEnabled, checkPackedLines } from "../lib/packing-barcode-gate";
-import { removeTagFromOrder, shopifyAdminOrderUrl, shopifyAdminOrderBase, getUnfulfilledOrdersByTag, getOrdersByTag, getOrdersByTagIncludingCancelled, getRecentUnfulfilledOrders, fulfillOrder, getProductsByTag, findOrderByName, addTagToOrder, replaceTagOnOrder, getOrderById, shopifyGraphQL, getOrderForReschedule, updateOrderTagsAndAttributes, type ShopifyOrder, type ShopifyLineItem } from "../services/shopify";
-import { nextAvailableDeliveryDate, deliveryDateChoices, isSaturdayDate, rescheduleTags, withDeliveryDate, friendlyDate, firstNameOf, greetingNameOf, toZapietDate } from "../lib/order-reschedule";
+import { removeTagFromOrder, shopifyAdminOrderUrl, shopifyAdminOrderBase, getUnfulfilledOrdersByTag, getOrdersByTag, getOrdersByTagIncludingCancelled, getRecentUnfulfilledOrders, fulfillOrder, getProductsByTag, findOrderByName, addTagToOrder, replaceTagOnOrder, getOrderById, shopifyGraphQL, getOrderForReschedule, type ShopifyOrder, type ShopifyLineItem } from "../services/shopify";
+import { applyDeliveryMove, planDeliveryMove } from "../services/order-delivery-move";
+import { nextAvailableDeliveryDate, deliveryDateChoices, isSaturdayDate, friendlyDate, firstNameOf, greetingNameOf, toZapietDate } from "../lib/order-reschedule";
 import { rescheduleEmailFor, CUSTOMER_EMAIL_BCC } from "../lib/apc-issue-emails";
 import { validate } from "../middleware/validate";
 import { requireFeature, userCan } from "../lib/feature-access";
@@ -1701,8 +1702,8 @@ async function buildReschedulePlan(orderId: number, fromDate: string, toDate: st
   const order = await getOrderForReschedule(orderId);
   if (!order) return null;
 
-  const tagChange = rescheduleTags(order.tags, fromDate, toDate);
-  const attrChange = withDeliveryDate(order.noteAttributes, toDate);
+  // The one delivery-date move, shared with bulk order changes.
+  const { tagChange, attrChange } = planDeliveryMove(order, fromDate, toDate);
   // "Hi Mr Salmon", not "Hi mr" (2026-10-16): titles and initials are read.
   const customerFirstName = greetingNameOf({ first: order.customerFirstName, last: order.customerLastName, full: order.shippingName }, "there");
   const senderFirstName = firstNameOf(senderFullName, "The Calzone Kitchen");
@@ -1847,21 +1848,12 @@ router.post("/orders/:orderId/reschedule", requireManagerForCourierActions, vali
     // The write goes first. If the email later fails the order is still
     // correctly scheduled and can be re-sent; the reverse — telling a customer
     // about a date we then failed to set — is far worse.
-    await updateOrderTagsAndAttributes(orderId, plan.tagChange.after, plan.attrChange.attributes);
-    console.log(`[Fulfilment] ${plan.order.name} rescheduled ${fromDate} → ${toDate} by ${senderName}`);
-
-    // Any consignment the order holds belongs to the OLD date: retire it so
-    // it can never be reused on the new one (incident #136845 — booked for
-    // the 8th, moved to the 16th, packed on the 15th on the dead waybill).
-    // If it is still live at APC the dialog asks a manager whether to cancel
-    // it there; nothing is sent to APC from here.
-    let oldApcBookings: Array<{ waybill: string; collectionDate: string | null }> = [];
-    try {
-      oldApcBookings = await supersedeOrderConsignments(orderId, `rescheduled ${fromDate} → ${toDate} by ${senderName}`);
-    } catch (retireErr) {
-      // The packing-time date rule still refuses an other-day booking.
-      console.error(`[Fulfilment] could not retire ${plan.order.name}'s old consignment:`, retireErr instanceof Error ? retireErr.message : retireErr);
-    }
+    // Any consignment the order holds belongs to the OLD date: the move
+    // retires it so it can never be reused on the new one (incident #136845
+    // — booked for the 8th, moved to the 16th, packed on the 15th on the
+    // dead waybill). If it is still live at APC the dialog asks a manager
+    // whether to cancel it there; nothing is sent to APC from here.
+    const oldApcBookings = await applyDeliveryMove(plan.order, plan, fromDate, toDate, senderName);
 
     let emailed = false;
     let emailError: string | null = null;

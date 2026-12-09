@@ -1330,6 +1330,9 @@ export interface ShopifyOrderForReschedule {
   /** Delivery postcode — what the APC POSTINFO service check keys on. */
   shippingPostcode: string | null;
   noteAttributes: ShopifyNoteAttribute[];
+  /** Already sent / cancelled — a bulk change leaves such an order alone. */
+  fulfilled: boolean;
+  cancelled: boolean;
 }
 
 /**
@@ -1343,10 +1346,11 @@ export interface ShopifyOrderForReschedule {
 export async function getOrderForReschedule(orderId: number): Promise<ShopifyOrderForReschedule | null> {
   try {
     const data = (await shopifyFetch(`/orders/${orderId}.json`, {
-      fields: "id,name,tags,email,contact_email,customer,shipping_address,note_attributes",
+      fields: "id,name,tags,email,contact_email,customer,shipping_address,note_attributes,fulfillment_status,cancelled_at",
     })) as {
       order?: {
         id: number; name: string; tags: string;
+        fulfillment_status?: string | null; cancelled_at?: string | null;
         email?: string | null; contact_email?: string | null;
         customer?: { first_name?: string | null; last_name?: string | null } | null;
         shipping_address?: { name?: string | null; zip?: string | null } | null;
@@ -1365,6 +1369,8 @@ export async function getOrderForReschedule(orderId: number): Promise<ShopifyOrd
       shippingName: o.shipping_address?.name ?? null,
       shippingPostcode: o.shipping_address?.zip ?? null,
       noteAttributes: o.note_attributes ?? [],
+      fulfilled: o.fulfillment_status === "fulfilled",
+      cancelled: !!o.cancelled_at,
     };
   } catch (err) {
     console.error(`[shopify] getOrderForReschedule(${orderId}) failed:`, err);
