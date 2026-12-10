@@ -7,6 +7,7 @@
 // training server (which rejects production accounts with a 419 Authentication Error).
 
 import { explainAddressLoss, type AddressLoss } from "../lib/apc-address-loss";
+import { apcAddressText, apcText, apcTextChange } from "../lib/apc-text";
 import { buildCancelRequest, interpretCancelReply } from "../lib/apc-cancel";
 
 const APC_API_BASE = process.env.APC_API_BASE ?? "https://apc.hypaship.com/api/3.0";
@@ -295,10 +296,20 @@ export function normaliseAddress(
   const warnings: string[] = [];
   const review: AddressReviewFlag[] = [];
 
-  const originalA1 = squash(address1);
+  // First, only characters APC accepts (lib/apc-text.ts): no apostrophes,
+  // emoji or accents in an address. Done before anything is measured or
+  // split, so the lengths below are the lengths APC will see. Deliberately
+  // NOT a warning: a warning sends the order to "needs a look" on the
+  // booking screen, and the point is that nobody has to look (Graeme,
+  // 10 Dec 2026). placeOrder logs what was changed.
+  const cleanA1 = apcAddressText(address1);
+  const cleanA2 = apcAddressText(address2);
+  const cleanCity = apcAddressText(city);
+
+  const originalA1 = squash(cleanA1);
   let a1 = originalA1;
-  let a2 = squash(address2);
-  const rawCity = squash(city);
+  let a2 = squash(cleanA2);
+  const rawCity = squash(cleanCity);
   const postcodeKey = key(opts.postcode ?? "");
 
   // A town too long for its line ("Bournemouth, Christchurch and Poole") is
@@ -482,12 +493,26 @@ async function placeOrder(req: ApcShipmentRequest): Promise<PlaceOrderResult> {
   for (const flag of addr.review) addr.warnings.push(flag.message);
 
   // Delivery notes typed into an address line belong in Instructions.
-  const combinedInstructions = [req.specialInstructions, addr.instructions]
+  // Cleaned BEFORE it is cut to length: an emoji is two characters to
+  // JavaScript, and a cut through the middle of one is what APC answered
+  // with "WRONG XML STRING" (#140918, 10 Dec 2026).
+  const combinedInstructions = apcText([req.specialInstructions, addr.instructions]
     .filter(Boolean)
-    .join(" ")
-    .trim();
+    .join(" "));
 
-  const rawCompanyName = (req.companyName ?? req.recipient.name);
+  const rawCompanyName = apcText(req.companyName ?? req.recipient.name);
+  const personName = apcText(req.recipient.name);
+  // What the clean-up changed, in the server log only — field names, not
+  // the customer's details.
+  const cleanedFields = [
+    apcTextChange("Address line 1", req.recipient.address1, apcAddressText(req.recipient.address1)),
+    apcTextChange("Address line 2", req.recipient.address2, apcAddressText(req.recipient.address2)),
+    apcTextChange("Town", req.recipient.city, apcAddressText(req.recipient.city)),
+    apcTextChange("Company", req.companyName ?? req.recipient.name, rawCompanyName),
+    apcTextChange("Name", req.recipient.name, personName),
+    apcTextChange("Instructions", [req.specialInstructions, addr.instructions].filter(Boolean).join(" "), combinedInstructions),
+  ].flatMap(c => (c ? [c.field] : []));
+  if (cleanedFields.length) console.log(`[APC] ${req.reference ?? "order"}: characters APC does not accept removed from ${cleanedFields.join(", ")}`);
   const companyName = rawCompanyName.slice(0, 35);
   if (rawCompanyName.length > 35) {
     addr.warnings.push(`Company name truncated from "${rawCompanyName}" to "${companyName}"`);
@@ -513,10 +538,10 @@ async function placeOrder(req: ApcShipmentRequest): Promise<PlaceOrderResult> {
           ...(addr.address2 ? { AddressLine2: addr.address2 } : {}),
           PostalCode: req.recipient.postcode,
           City: addr.city,
-          ...(addr.county ? { County: addr.county } : {}),
+          ...(addr.county ? { County: apcAddressText(addr.county) } : {}),
           CountryCode: req.recipient.country ?? "GB",
           Contact: {
-            PersonName: req.recipient.name.slice(0, 35),
+            PersonName: personName.slice(0, 35),
             ...(req.recipient.phone ? { PhoneNumber: req.recipient.phone } : {}),
             ...(req.recipient.email ? { Email: req.recipient.email } : {}),
           },
