@@ -8,7 +8,10 @@
  *
  * Called by POST /api/deliveries/:id/receive. An issue line is a line that
  * arrived short-dated (accepted or rejected — ingredient minimum shelf life)
- * or was marked Damaged / broken (kept or rejected). For each:
+ * or that the receiver marked as a problem for some or all of what arrived
+ * (kept or rejected): damaged / broken, short shelf life, or something else
+ * (the reason, migration 0433 — Graeme, 10 Dec 2026: a part rejection for
+ * shelf life is reported like any other). For each:
  *
  *   - one row per PO line (delivery_shelf_life_reports /
  *     delivery_damage_reports, UNIQUE line) recording who, when, what;
@@ -34,6 +37,7 @@ import {
 } from "@workspace/db";
 import {
   londonDeliveryDay, shelfLifeReportFor, damageReportFor, deliveryIssueReportEmail, formatReportQty,
+  shelfLifeDaysOnDelivery, normaliseMinShelfLife,
   type DamageInput, type DeliveryEmailIssue, type DeliveryIssueOutcome, type IssueEmailStatus,
 } from "@workspace/goods-in";
 import { sendEmail, FROM_EMAIL } from "./email";
@@ -73,6 +77,9 @@ export interface DamageCandidate {
   quantityReceived: number;
   qty: QtyFormat;
   damage: DamageInput;
+  /** The ingredient's agreed minimum shelf life, for a mark whose reason is
+   *  short shelf life (null / absent = none set). */
+  minDays?: number | null;
 }
 
 /** The London day the goods were received — the delivery record's received
@@ -214,6 +221,7 @@ export async function recordDeliveryIssues(input: {
   for (const c of input.damage) {
     const report = damageReportFor({ quantityReceived: c.quantityReceived, damage: c.damage });
     if (!report) continue;
+    const minDays = report.reason === "short_shelf_life" ? normaliseMinShelfLife(c.minDays) : null;
     const [row] = await db
       .insert(deliveryDamageReportsTable)
       .values({
@@ -226,6 +234,9 @@ export async function recordDeliveryIssues(input: {
         unit: c.qty.unit,
         note: report.note,
         disposition: report.disposition,
+        reason: report.reason,
+        useByDate: report.useByDate,
+        minShelfLifeDays: minDays,
         deliveryDate: input.deliveryDate,
         reportedById: input.actor.id,
         reportedByName: input.actor.name,
@@ -236,15 +247,36 @@ export async function recordDeliveryIssues(input: {
       .returning({ id: deliveryDamageReportsTable.id });
     if (!row) { outcome.alreadyReported++; continue; }
     newDamageRows.push(row.id);
-    outcome.reported.push({ lineId: c.lineId, kind: "damaged", ingredientName: c.ingredientName });
-    emailIssues.push({
-      kind: "damaged",
+    outcome.reported.push({ lineId: c.lineId, kind: report.reason, ingredientName: c.ingredientName });
+    const common = {
       productName: c.ingredientName,
       productCode: productCodeOf(c.ingredientId),
       quantityText: formatReportQty(report.quantity, c.qty),
-      note: report.note,
-      disposition: report.disposition,
-    });
+    };
+    // Marked short shelf life by hand: it reads exactly as the automatic
+    // report does — use-by, days on arrival, the agreed minimum if any.
+    const days = report.reason === "short_shelf_life" && report.useByDate
+      ? shelfLifeDaysOnDelivery(input.deliveryDate, report.useByDate)
+      : null;
+    if (report.reason === "short_shelf_life" && report.useByDate && days != null) {
+      emailIssues.push({
+        kind: "short_shelf_life", ...common,
+        useByDate: report.useByDate,
+        days,
+        minDays,
+        decision: report.disposition === "rejected" ? "rejected" : "accepted",
+        note: report.note,
+      });
+    } else if (report.reason === "damaged") {
+      emailIssues.push({ kind: "damaged", ...common, note: report.note, disposition: report.disposition });
+    } else {
+      // "Something else" — or a shelf-life mark whose date can't be read,
+      // which still goes, in the receiver's words.
+      const note = report.reason === "short_shelf_life"
+        ? ["Short shelf life", report.note].filter(Boolean).join(" — ")
+        : report.note;
+      emailIssues.push({ kind: "other", ...common, note, disposition: report.disposition });
+    }
   }
 
   if (emailIssues.length === 0) return outcome;
@@ -351,6 +383,8 @@ export async function deliveryIssuesForOrder(purchaseOrderId: number) {
       unit: r.unit,
       note: r.note,
       disposition: r.disposition,
+      reason: r.reason,
+      useByDate: r.useByDate,
       reportedByName: r.reportedByName,
       reportedAt: r.reportedAt.toISOString(),
       emailStatus: r.emailStatus,

@@ -21,7 +21,7 @@ import { packNoun, packSizeHint } from "@/pages/station/shared/prep-helpers";
 import { cn } from "@/lib/utils";
 import { decisionForQuantity, receivingColumns, rowQuantity, rowTone, type RowTone } from "@/lib/receiving-row";
 import { ShelfLifeWarning, ShelfLifeRejectedNote, ShelfLifeRecordNote } from "./shelf-life-warning";
-import { DamagePanel, DamageRecordNote, type LineDamage } from "./damage-panel";
+import { DamagePanel, DamageRecordNote, newLineDamage, type LineDamage } from "./damage-panel";
 
 export interface ReceivingLine {
   lineId: number;
@@ -91,7 +91,7 @@ export function ReceivingColumnHeader({ anyUseBy }: { anyUseBy: boolean }) {
       <span className={cell}>Ordered · item</span>
       <span className={cn(cell, "text-center")}>Received</span>
       {anyUseBy && <span className={cell}>Use-by</span>}
-      <span className={cn(cell, "text-center")}>Damaged</span>
+      <span className={cn(cell, "text-center")}>Problem</span>
     </div>
   );
 }
@@ -319,14 +319,15 @@ export function ReceivingLineRow({
         </>
       )}
 
-      {/* Damaged / broken — opens the damage panel under this row only. */}
+      {/* A problem with some or all of it (damaged, short shelf life,
+          something else) — opens the panel under this row only. */}
       {canMarkDamage ? (
         <button
           type="button"
-          onClick={() => onChange({ damage: line.damage ? null : { quantity: line.quantityReceived, disposition: null, note: "" } })}
+          onClick={() => onChange({ damage: line.damage ? null : newLineDamage(line.quantityReceived, line.useByDate) })}
           aria-pressed={!!line.damage}
-          aria-label={line.damage ? `${line.ingredientName}: not damaged` : `${line.ingredientName}: damaged / broken?`}
-          title={line.damage ? "Not damaged" : "Damaged / broken?"}
+          aria-label={line.damage ? `${line.ingredientName}: no problem` : `${line.ingredientName}: damaged, short shelf life or another problem?`}
+          title={line.damage ? "No problem" : "Damaged, short shelf life or another problem?"}
           className={cn(
             "h-11 w-11 md:w-full rounded-xl border-2 inline-flex items-center justify-center transition-colors shrink-0",
             line.damage

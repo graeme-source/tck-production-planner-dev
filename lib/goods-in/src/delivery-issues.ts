@@ -9,7 +9,18 @@
  *
  * An ISSUE LINE is a receive line that is either
  *   - short shelf life (accepted anyway, or rejected) — shelf-life.ts, or
- *   - marked Damaged / broken, kept or rejected (damageReportFor).
+ *   - marked as a problem by the receiver, for some or all of what arrived,
+ *     kept or rejected (damageReportFor): damaged / broken, short shelf life
+ *     or something else.
+ *
+ * Rejecting for shelf life by hand (Graeme, 10 Dec 2026): the shelf-life
+ * rule only speaks when the WHOLE line's use-by is under the ingredient's
+ * minimum, and its "Reject it" sends the whole line back. On 9 Dec 10 kg of
+ * a 22.5 kg chicken delivery went back for its date, the rest was kept, the
+ * photos were taken — and no report went, because a part rejection had
+ * nowhere to be recorded. The problem mark now takes a reason, so some or
+ * all of any line can be rejected (or kept) for its shelf life, minimum set
+ * or not, and the supplier is told the same way.
  *
  * When a receive has any NEW issue line (not reported on an earlier save):
  *   - at least one photo (up to MAX_ISSUE_PHOTOS) of every affected item, its
@@ -24,17 +35,50 @@ import { shortDayLabel, longDayLabel, shelfLifePhrase, type ShelfLifeDecision } 
 /** Photos per receive — enough for 8 packs that won't fit one shot. */
 export const MAX_ISSUE_PHOTOS = 4;
 
-export type DeliveryIssueKind = "short_shelf_life" | "damaged";
+export type DeliveryIssueKind = "short_shelf_life" | "damaged" | "other";
 export type DamageDisposition = "kept" | "rejected";
+
+/** Why the receiver marked some of a line as a problem. The table is still
+ *  called "damage" (migration 0199); the reason came later (0433). */
+export type DamageReason = "damaged" | "short_shelf_life" | "other";
+export const DAMAGE_REASONS: readonly DamageReason[] = ["damaged", "short_shelf_life", "other"];
+
+/** A stored or sent reason, or "damaged" for anything else (rows from before
+ *  the reason existed). */
+export function damageReasonOf(v: string | null | undefined): DamageReason {
+  return v === "short_shelf_life" || v === "other" ? v : "damaged";
+}
+
+/** What the receiver still has to fill in on a problem mark before it can be
+ *  saved, in words; null when it is complete. Screen and server agree. */
+export function problemMarkMissing(d: {
+  reason?: DamageReason | null;
+  quantity: number;
+  disposition: DamageDisposition | null | undefined;
+  note?: string | null;
+  useByDate?: string | null;
+}, arrived?: number): string | null {
+  if (!(Number(d.quantity) > 0)) return "enter how many";
+  if (arrived != null && Number(d.quantity) > arrived) return "no more than arrived";
+  const reason = damageReasonOf(d.reason);
+  if (reason === "short_shelf_life" && !/^\d{4}-\d{2}-\d{2}/.test(String(d.useByDate ?? ""))) return "enter the use-by date on them";
+  if (reason === "other" && !d.note?.trim()) return "say what's wrong";
+  if (d.disposition !== "kept" && d.disposition !== "rejected") return "choose Keep or Reject";
+  return null;
+}
 
 // ── Damaged / broken ───────────────────────────────────────────────────────
 
 export interface DamageInput {
-  /** How many are damaged, in the line's unit. */
+  /** How many are affected, in the line's unit. */
   quantity: number;
   /** Kept (we'll use what we can) or rejected (sent back / not received). */
   disposition: DamageDisposition;
   note?: string | null;
+  /** Why (absent = damaged, as before the reason existed). */
+  reason?: DamageReason | null;
+  /** Short shelf life only: the use-by date on the affected ones. */
+  useByDate?: string | null;
 }
 
 /** What the line books in after damage: the damaged quantity comes off what
@@ -53,18 +97,21 @@ export function damageReportFor(input: {
   /** What was saved as received (after any rejection). */
   quantityReceived: number;
   damage: DamageInput | null | undefined;
-}): { quantity: number; disposition: DamageDisposition; note: string | null } | null {
+}): { quantity: number; disposition: DamageDisposition; note: string | null; reason: DamageReason; useByDate: string | null } | null {
   const d = input.damage;
   if (!d) return null;
   const qty = Number(d.quantity);
   if (!Number.isFinite(qty) || qty <= 0) return null;
   const received = Math.max(0, Number(input.quantityReceived) || 0);
   const note = d.note?.trim() ? d.note.trim().slice(0, 300) : null;
+  const reason = damageReasonOf(d.reason);
+  const day = /^\d{4}-\d{2}-\d{2}/.exec(String(d.useByDate ?? ""));
+  const useByDate = reason === "short_shelf_life" && day ? day[0] : null;
   if (d.disposition === "kept") {
     if (received <= 0) return null;
-    return { quantity: Math.min(qty, received), disposition: "kept", note };
+    return { quantity: Math.min(qty, received), disposition: "kept", note, reason, useByDate };
   }
-  return { quantity: qty, disposition: "rejected", note };
+  return { quantity: qty, disposition: "rejected", note, reason, useByDate };
 }
 
 /** Re-opening a saved delivery: the received box shows what ARRIVED, so a
@@ -91,6 +138,7 @@ export interface IssueLineFacts {
   shelfLife: ShelfLifeDecision | null;
   /** Already reported on an earlier save. */
   shelfLifeReported?: boolean;
+  /** The problem mark (damaged / short shelf life / something else). */
   damage: DamageInput | null;
   damageReported?: boolean;
   /** "8 packs" — what's affected, for the photo prompt. */
@@ -115,7 +163,7 @@ export function issueLinesOf(lines: IssueLineFacts[]): IssueLine[] {
       out.push({ lineId: l.lineId, kind: "short_shelf_life", name: l.name, quantityText: l.shelfLifeQuantityText ?? "", alreadyReported: !!l.shelfLifeReported });
     }
     if (l.damage && Number(l.damage.quantity) > 0) {
-      out.push({ lineId: l.lineId, kind: "damaged", name: l.name, quantityText: l.damageQuantityText ?? "", alreadyReported: !!l.damageReported });
+      out.push({ lineId: l.lineId, kind: damageReasonOf(l.damage.reason), name: l.name, quantityText: l.damageQuantityText ?? "", alreadyReported: !!l.damageReported });
     }
   }
   return out;
@@ -162,13 +210,28 @@ function joinAnd(parts: string[]): string {
 export function photoPromptText(issues: IssueLine[]): string {
   const sl = issues.filter(i => i.kind === "short_shelf_life");
   const dm = issues.filter(i => i.kind === "damaged");
-  // A line both short-dated and damaged is one set of items.
-  const items = new Map<string, Pick<IssueLine, "name" | "quantityText">>();
-  for (const i of [...sl, ...dm]) if (!items.has(`${i.lineId}`)) items.set(`${i.lineId}`, i);
-  const all = joinAnd([...items.values()].map(itemPhrase));
-  const how = sl.length && dm.length
-    ? "so every use-by date and all the damage can be seen"
-    : sl.length ? "so every use-by date can be read" : "so all the damage can be seen";
+  const other = issues.filter(i => i.kind === "other");
+  // A line both short-dated and damaged is one set of items. Two
+  // short-dated lots of one line (some rejected for their date by hand,
+  // the rest accepted short-dated) are two lots to lay out.
+  const items: Array<Pick<IssueLine, "name" | "quantityText">> = [];
+  const seenLines = new Set<number>();
+  const seenLots = new Set<string>();
+  for (const i of sl) {
+    const lot = `${i.lineId}|${i.quantityText}`;
+    if (seenLots.has(lot)) continue;
+    seenLots.add(lot);
+    seenLines.add(i.lineId);
+    items.push(i);
+  }
+  for (const i of [...dm, ...other]) {
+    if (seenLines.has(i.lineId)) continue;
+    seenLines.add(i.lineId);
+    items.push(i);
+  }
+  const all = joinAnd(items.map(itemPhrase));
+  const what = [sl.length ? "every use-by date" : "", dm.length ? "all the damage" : "", other.length ? "what's wrong" : ""].filter(Boolean);
+  const how = what.length === 1 && sl.length ? "so every use-by date can be read" : `so ${joinAnd(what)} can be seen`;
   return `Lay out all ${all} ${how}, then take the photo. Add more photos if they don't all fit in one (up to ${MAX_ISSUE_PHOTOS}).`;
 }
 
@@ -184,10 +247,15 @@ function damagedPhrase(i: Pick<IssueLine, "name" | "quantityText">): string {
 export function photoConfirmationText(issues: IssueLine[]): string {
   const sl = joinAnd(issues.filter(i => i.kind === "short_shelf_life").map(itemPhrase));
   const dm = joinAnd(issues.filter(i => i.kind === "damaged").map(damagedPhrase));
-  if (sl && dm) return `All ${sl} (use-by dates showing) and ${dm} (damage showing) are in the photo(s).`;
-  if (sl) return `All ${sl} are in the photo(s) with their use-by dates showing.`;
-  if (dm) return `All ${dm} are in the photo(s), with the damage showing.`;
-  return "All the affected items are in the photo(s).";
+  const other = joinAnd(issues.filter(i => i.kind === "other").map(itemPhrase));
+  if (!other) {
+    if (sl && dm) return `All ${sl} (use-by dates showing) and ${dm} (damage showing) are in the photo(s).`;
+    if (sl) return `All ${sl} are in the photo(s) with their use-by dates showing.`;
+    if (dm) return `All ${dm} are in the photo(s), with the damage showing.`;
+    return "All the affected items are in the photo(s).";
+  }
+  const parts = [sl ? `${sl} (use-by dates showing)` : "", dm ? `${dm} (damage showing)` : "", `${other} (what's wrong showing)`].filter(Boolean);
+  return `All ${joinAnd(parts)} are in the photo(s).`;
 }
 
 // ── The photo gate (client AND server) ─────────────────────────────────────
@@ -234,8 +302,23 @@ export type ShelfLifeEmailIssue = {
   quantityText: string;
   useByDate: string;
   days: number;
-  minDays: number;
+  /** The ingredient's agreed minimum; null when it has none (a rejection
+   *  made by hand on an ingredient with no minimum set). */
+  minDays: number | null;
   decision: ShelfLifeDecision;
+  /** The receiver's note, when they wrote one. */
+  note?: string | null;
+};
+
+/** A problem that is neither damage nor shelf life — the receiver's own
+ *  words say what ("wrong product sent", "bags not sealed"). */
+export type OtherEmailIssue = {
+  kind: "other";
+  productName: string;
+  productCode?: string | null;
+  quantityText: string;
+  note: string | null;
+  disposition: DamageDisposition;
 };
 
 export type DamagedEmailIssue = {
@@ -247,7 +330,13 @@ export type DamagedEmailIssue = {
   disposition: DamageDisposition;
 };
 
-export type DeliveryEmailIssue = ShelfLifeEmailIssue | DamagedEmailIssue;
+export type DeliveryEmailIssue = ShelfLifeEmailIssue | DamagedEmailIssue | OtherEmailIssue;
+
+/** Under the minimum the supplier agreed — as opposed to a date that is
+ *  within it (or has no minimum) but too short for us to use. */
+function belowAgreedMinimum(i: ShelfLifeEmailIssue): boolean {
+  return i.minDays != null && i.days < i.minDays;
+}
 
 export interface DeliveryIssueEmailInput {
   supplierName: string;
@@ -301,17 +390,22 @@ function issueBlock(i: DeliveryEmailIssue): { heading: string; facts: Array<[str
   const code = cleanCode(i.productCode);
   const codeFacts: Array<[string, string]> = code ? [["Product code", code]] : [];
   if (i.kind === "short_shelf_life") {
-    return {
-      heading: `${i.productName} — short shelf life`,
-      facts: [
-        ...codeFacts,
-        ["Quantity", i.quantityText],
-        ["Use-by date received", longDayLabel(i.useByDate)],
-        ["Shelf life on arrival", shelfLifePhrase(i.days)],
-        ["Minimum shelf life agreed", daysPhrase(i.minDays)],
-        ["What we did", i.decision === "accepted" ? "Accepted (to be used or frozen before the use-by date)" : "Rejected — not received into our stock"],
-      ],
-    };
+    const facts: Array<[string, string]> = [
+      ...codeFacts,
+      ["Quantity", i.quantityText],
+      ["Use-by date received", longDayLabel(i.useByDate)],
+      ["Shelf life on arrival", shelfLifePhrase(i.days)],
+    ];
+    if (i.minDays != null) facts.push(["Minimum shelf life agreed", daysPhrase(i.minDays)]);
+    if (i.note?.trim()) facts.push(["Note", i.note.trim()]);
+    facts.push(["What we did", i.decision === "accepted" ? "Accepted (to be used or frozen before the use-by date)" : "Rejected — not received into our stock"]);
+    return { heading: `${i.productName} — short shelf life`, facts };
+  }
+  if (i.kind === "other") {
+    const facts: Array<[string, string]> = [...codeFacts, ["Quantity", i.quantityText]];
+    if (i.note?.trim()) facts.push(["What was wrong", i.note.trim()]);
+    facts.push(["What we did", i.disposition === "kept" ? "Kept (we'll use what we can)" : "Rejected — not received into our stock"]);
+    return { heading: `${i.productName} — ${i.disposition === "kept" ? "problem on delivery" : "rejected on delivery"}`, facts };
   }
   const facts: Array<[string, string]> = [...codeFacts, ["Quantity damaged", i.quantityText]];
   if (i.note?.trim()) facts.push(["Damage", i.note.trim()]);
@@ -323,10 +417,14 @@ function issueBlock(i: DeliveryEmailIssue): { heading: string; facts: Array<[str
 export function photoSentenceFor(issues: DeliveryEmailIssue[], photoCount: number): string {
   const sl = issues.filter(i => i.kind === "short_shelf_life");
   const dm = issues.filter(i => i.kind === "damaged");
+  const other = issues.filter(i => i.kind === "other");
+  // One mention per product — except two short-dated lots of one product
+  // (some rejected, the rest accepted), which are both in the photo.
   const items = joinAnd(issues
-    .filter((i, idx) => issues.findIndex(j => j.productName === i.productName) === idx)
+    .filter((i, idx) => issues.findIndex(j => j.productName === i.productName
+      && (i.kind !== "short_shelf_life" || j.kind !== "short_shelf_life" || j.quantityText === i.quantityText)) === idx)
     .map(i => (i.quantityText ? `${i.quantityText} of ${i.productName}` : i.productName)));
-  const showing = sl.length && dm.length ? "their use-by dates and the damage" : sl.length ? "their use-by dates" : "the damage";
+  const showing = joinAnd([sl.length ? "their use-by dates" : "", dm.length ? "the damage" : "", other.length ? "what was wrong" : ""].filter(Boolean));
   const head = photoCount === 1 ? "Photo attached" : `${photoCount} photos attached`;
   return `${head} showing all ${items} and ${showing}.`;
 }
@@ -339,24 +437,39 @@ export function deliveryIssueReportEmail(r: DeliveryIssueEmailInput): DeliveryIs
   const kinds = new Set(r.issues.map(i => i.kind));
   const label = kinds.size > 1
     ? "Problems with our delivery"
-    : kinds.has("damaged") ? "Damaged on delivery" : "Short shelf life on delivery";
+    : kinds.has("damaged") ? "Damaged on delivery"
+    : kinds.has("other") ? (r.issues.every(i => i.kind === "other" && i.disposition === "rejected") ? "Rejected on delivery" : "Problem with our delivery")
+    : "Short shelf life on delivery";
   // The subject names the product only when there's one — and then its code.
   const onlyCode = r.issues.length === 1 ? cleanCode(r.issues[0]!.productCode) : null;
   const subject = r.issues.length === 1
     ? `${label} — ${r.issues[0]!.productName}${onlyCode ? ` (code ${onlyCode})` : ""} — ${day} (our order #${r.orderNumber})`
     : `${label} — ${r.issues.length} items — ${day} (our order #${r.orderNumber})`;
 
-  const what = kinds.size > 1
+  const shelfLifeIssues = r.issues.filter((i): i is ShelfLifeEmailIssue => i.kind === "short_shelf_life");
+  // "Than agreed" only when every short-dated item really is under its
+  // agreed minimum; otherwise the date is simply too short for us to use.
+  const allBelowMinimum = shelfLifeIssues.length > 0 && shelfLifeIssues.every(belowAgreedMinimum);
+  const anyRejected = r.issues.some(i => (i.kind === "short_shelf_life" ? i.decision === "rejected" : i.disposition === "rejected"));
+  const one = r.issues.length === 1;
+  const what = kinds.has("other")
+    ? (one ? "there was a problem with an item" : "there were problems with some items")
+    : kinds.size > 1
     ? "some items arrived short-dated or damaged"
-    : kinds.has("damaged") ? (r.issues.length === 1 ? "an item arrived damaged" : "some items arrived damaged")
-    : (r.issues.length === 1 ? "an item arrived with less shelf life than agreed" : "some items arrived with less shelf life than agreed");
+    : kinds.has("damaged") ? (one ? "an item arrived damaged" : "some items arrived damaged")
+    : allBelowMinimum
+    ? (one ? "an item arrived with less shelf life than agreed" : "some items arrived with less shelf life than agreed")
+    : (one ? "an item arrived with too little shelf life for us to use" : "some items arrived with too little shelf life for us to use");
   const intro = `Our delivery on ${longDayLabel(r.deliveryDate)} (our order #${r.orderNumber}) had a problem: ${what}.`;
   const photo = r.photoCount > 0 ? photoSentenceFor(r.issues, r.photoCount) : "No photo could be attached.";
-  const ask = kinds.has("short_shelf_life") && kinds.has("damaged")
-    ? "Please could you look into this, let us know what will be done about it, and make sure future deliveries arrive undamaged and meet the agreed minimum shelf life."
-    : kinds.has("damaged")
+  const shelfLifeInFuture = allBelowMinimum ? "meet the agreed minimum shelf life" : "arrive with a longer shelf life";
+  const ask = kinds.has("other") || (kinds.has("damaged") && !kinds.has("short_shelf_life"))
     ? "Please could you look into this and let us know what will be done about it — a credit or replacement for anything we've rejected."
-    : "Please could you look into this and let us know what will be done to make sure future deliveries meet the agreed minimum shelf life.";
+    : kinds.has("damaged")
+    ? `Please could you look into this, let us know what will be done about it, and make sure future deliveries arrive undamaged and ${shelfLifeInFuture}.`
+    : anyRejected
+    ? `Please could you look into this and let us know what will be done about it — a credit or replacement for what we've rejected — and make sure future deliveries ${shelfLifeInFuture}.`
+    : `Please could you look into this and let us know what will be done to make sure future deliveries ${shelfLifeInFuture}.`;
   const signOff = ["Kind regards,", "The Calzone Kitchen"];
   const blocks = r.issues.map(issueBlock);
   const accountNumber = cleanCode(r.accountNumber);

@@ -418,12 +418,12 @@ export const APP_GUIDE: AppGuideEntry[] = [
     canDo: [
       "See what is Expected for a day and tick off what has arrived",
       "Record Received quantities against Ordered, and add Delivery Notes",
-      "Report a damaged or short line with photos; one email goes to the supplier's account manager",
+      "Report a problem with some or all of a line — damaged, short shelf life or something else, kept or rejected — with photos; one email goes to the supplier's account manager",
       "Check minimum shelf life on receipt",
       "Receive an unexpected delivery by searching items and matching open orders",
       "Collections and visitor check-in are reached from the same Front Door card on the Dashboard",
     ],
-    keywords: ["delivery", "deliveries", "goods in", "goods-in", "receive", "receiving", "front door", "damaged", "short", "delivery note", "supplier delivery", "unexpected delivery", "collection", "shelf life"],
+    keywords: ["delivery", "deliveries", "goods in", "goods-in", "receive", "receiving", "front door", "damaged", "rejected", "reject", "short", "delivery note", "supplier delivery", "unexpected delivery", "collection", "shelf life"],
   },
   {
     path: "/suppliers",
