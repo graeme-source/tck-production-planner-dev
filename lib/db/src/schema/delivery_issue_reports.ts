@@ -28,8 +28,11 @@ export const deliveryIssuePhotosTable = pgTable("delivery_issue_photos", {
 
 export type DeliveryIssuePhoto = typeof deliveryIssuePhotosTable.$inferSelect;
 
-// One row per PO line marked Damaged / broken at goods-in. UNIQUE line id =
-// a re-save never re-sends.
+// One row per PO line the receiver marked as a problem at goods-in, for some
+// or all of what arrived. UNIQUE line id = a re-save never re-sends. The
+// table is named for damage, its first use; since migration 0433 (Graeme,
+// 10 Dec 2026) `reason` says why: damaged / short shelf life / something
+// else — so part of a delivery can be rejected for its date and reported.
 export const deliveryDamageReportsTable = pgTable("delivery_damage_reports", {
   id: serial("id").primaryKey(),
   purchaseOrderId: integer("purchase_order_id").notNull().references(() => purchaseOrdersTable.id, { onDelete: "cascade" }),
@@ -42,6 +45,12 @@ export const deliveryDamageReportsTable = pgTable("delivery_damage_reports", {
   note: text("note"),
   /** 'kept' | 'rejected' */
   disposition: text("disposition").notNull(),
+  /** 'damaged' | 'short_shelf_life' | 'other' */
+  reason: text("reason").notNull().default("damaged"),
+  /** Short shelf life only: the use-by date on the affected ones, and the
+   *  ingredient's agreed minimum at the time (null = none set). */
+  useByDate: date("use_by_date"),
+  minShelfLifeDays: integer("min_shelf_life_days"),
   deliveryDate: date("delivery_date").notNull(),
   reportedById: integer("reported_by_id").references(() => usersTable.id, { onDelete: "set null" }),
   reportedByName: text("reported_by_name"),

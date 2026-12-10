@@ -18,7 +18,7 @@ import { adjustInventoryLevel } from "../services/shopify";
 import { outstandingCollectionsForOrder } from "./collections";
 import { receiptDelta, stockQuantityForReceipt } from "../lib/goods-in-stock";
 import { z } from "zod";
-import { effectiveReceived, issuePhotoGate, MAX_ISSUE_PHOTOS, SHOPIFY_UPLOAD_NOT_CONFIRMED, shopifyUnitsFor, type DeliveryIssueOutcome } from "@workspace/goods-in";
+import { effectiveReceived, issuePhotoGate, problemMarkMissing, MAX_ISSUE_PHOTOS, SHOPIFY_UPLOAD_NOT_CONFIRMED, shopifyUnitsFor, type DeliveryIssueOutcome } from "@workspace/goods-in";
 import { validate } from "../middleware/validate";
 import { sendShortDeliveryReport, type ShortReportOutcome } from "../lib/short-delivery-report";
 import {
@@ -643,13 +643,18 @@ const receiveBody = z.object({
      *  received, and this carries the use-by the receiver saw so the
      *  supplier can be told (migration 0198). */
     shelfLifeRejected: z.object({ useByDate: z.string().min(1) }).nullish(),
-    /** "Damaged / broken" (migration 0199): how many, kept or rejected, and
-     *  a short note. A rejected quantity is already taken off
-     *  quantityReceived by the screen — the server only records it. */
+    /** A problem with some or all of the line (migration 0199): how many,
+     *  kept or rejected, and a short note. A rejected quantity is already
+     *  taken off quantityReceived by the screen — the server only records
+     *  it. The reason (migration 0433) says why: damaged (the default, and
+     *  what an older screen means), short shelf life — with the use-by date
+     *  on the affected ones — or something else, said in the note. */
     damage: z.object({
-      quantity: z.number().positive("The damaged quantity must be more than 0"),
+      quantity: z.number().positive("The quantity with a problem must be more than 0"),
       disposition: z.enum(["kept", "rejected"]),
       note: z.string().trim().max(300).nullish(),
+      reason: z.enum(["damaged", "short_shelf_life", "other"]).optional(),
+      useByDate: z.string().regex(/^\d{4}-\d{2}-\d{2}/, "The use-by date must be a date").nullish(),
     }).nullish(),
   })).max(500).optional(),
   newLines: z.array(z.object({
@@ -848,13 +853,24 @@ router.post("/:id/receive", validate(receiveBody), async (req, res) => {
       rejected: line.shelfLifeRejected ?? null,
     });
     if (line.damage) {
+      // A shelf-life mark needs its date, "something else" needs its words
+      // — the same rule the screen applies before it lets the save through.
+      const missing = problemMarkMissing(line.damage);
+      if (missing) {
+        res.status(400).json({ error: `${lineName(existing)}: ${missing} for the problem you marked.` });
+        return;
+      }
       damageCandidates.push({
         lineId: line.lineId,
         ingredientId: existing.ingredientId,
         ingredientName: lineName(existing),
         quantityReceived: newTotal,
         qty,
-        damage: { quantity: line.damage.quantity, disposition: line.damage.disposition, note: line.damage.note ?? null },
+        minDays: existing.minDeliveryShelfLifeDays ?? null,
+        damage: {
+          quantity: line.damage.quantity, disposition: line.damage.disposition, note: line.damage.note ?? null,
+          reason: line.damage.reason ?? "damaged", useByDate: line.damage.useByDate ?? null,
+        },
       });
     }
   }

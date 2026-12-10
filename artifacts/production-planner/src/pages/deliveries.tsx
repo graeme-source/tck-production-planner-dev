@@ -28,7 +28,7 @@ import {
   canCompleteGoodsIn, initialDecision, initialQuantity, isReceivedOrderStatus, lineStatus, lineToSubmit,
   orderShortage, shortLinesOf, shortSignature, undecidedLines, type LineDecision,
   checkShelfLife, londonDeliveryDay, issueEmailToldText, issueLinesOf, newIssueLines, issuePhotoGate, issueLinesMissingCode,
-  receivedAfterDamage, reopenDamagedLine, formatReportQty, type DeliveryIssueOutcome, type DamageDisposition,
+  receivedAfterDamage, reopenDamagedLine, formatReportQty, damageReasonOf, problemMarkMissing, type DeliveryIssueOutcome, type DamageDisposition,
   shopifyUploadsOf,
   stockConfirmLines,
   acceptInvoiceNumbers,
@@ -133,9 +133,11 @@ interface DeliveryOrder {
     emailStatus: string; emailError: string | null; emailedToName: string | null; emailedAt: string | null;
     photoIds?: number[];
   }>;
-  /** Damaged / broken reports already recorded (one per line, migration 0199). */
+  /** Problem reports already recorded — damaged, short shelf life or
+   *  something else (one per line, migrations 0199 and 0433). */
   damageReports?: Array<{
     lineId: number; quantity: number; unit: string | null; note: string | null; disposition: string;
+    reason?: string | null; useByDate?: string | null;
     reportedByName: string | null; reportedAt: string;
     emailStatus: string; emailError: string | null; emailedToName: string | null; emailedAt: string | null;
     photoIds?: number[];
@@ -427,7 +429,9 @@ function ReceivingDialog({
             shelfLifeAccepted: slReport?.decision === "accepted" && slReport.useByDate === existingUseBy,
             shelfLifeRejectedUseBy: slReport?.decision === "rejected" ? slReport.useByDate : null,
             shelfLifeReported: !!slReport,
-            damage: dmReport ? { quantity: dmReport.quantity, disposition: dmDisposition, note: dmReport.note ?? "" } : null,
+            damage: dmReport
+              ? { quantity: dmReport.quantity, disposition: dmDisposition, note: dmReport.note ?? "", reason: damageReasonOf(dmReport.reason), useByDate: dmReport.useByDate?.slice(0, 10) ?? "" }
+              : null,
             damageReported: !!dmReport,
           };
         })
@@ -469,7 +473,7 @@ function ReceivingDialog({
     .map(({ i }) => i);
 
   // Delivery issues on this save — short shelf life (accepted or rejected)
-  // and damaged — and the photo gate for the new ones.
+  // and anything marked as a problem — and the photo gate for the new ones.
   const issues = issueLinesOf(lines.map((l) => {
     const sent = submitOf(l);
     const qtyFmt = { unit: l.unit, nativeUnit: l.nativeUnit, packWeight: l.packWeight, stockInPacks: l.stockInPacks };
@@ -482,7 +486,7 @@ function ReceivingDialog({
       shelfLifeReported: l.shelfLifeReported,
       shelfLifeQuantityText: formatReportQty(accepted ? sent.quantityReceived : l.quantityOrdered, qtyFmt),
       damage: l.decision === "received" && l.damage?.disposition && l.damage.quantity > 0
-        ? { quantity: l.damage.quantity, disposition: l.damage.disposition, note: l.damage.note }
+        ? { quantity: l.damage.quantity, disposition: l.damage.disposition, note: l.damage.note, reason: l.damage.reason, useByDate: l.damage.useByDate || null }
         : null,
       damageReported: l.damageReported,
       damageQuantityText: l.damage ? formatReportQty(l.damage.quantity, qtyFmt) : "",
@@ -494,9 +498,14 @@ function ReceivingDialog({
   const issuesMissingCode = issueLinesMissingCode(newIssues, new Map(order.lines.map((l) => [l.id, { ingredientId: l.ingredientId ?? null, productCode: l.supplierPartNumber }])));
   const uploadedPhotoIds = issuePhotos.filter((p) => p.status === "done" && p.id != null).map((p) => p.id!);
   const photoGate = issuePhotoGate({ newIssueCount: newIssues.length, uploadedPhotoCount: uploadedPhotoIds.length, allItemsConfirmed: photosConfirmed });
-  // A damage mark needs a quantity (no more than arrived) and keep/reject.
-  const damageUnfinished = lines.filter((l) => l.decision === "received" && l.damage && !l.damageReported
-    && (!l.damage.disposition || !(l.damage.quantity > 0) || l.damage.quantity > l.quantityReceived));
+  // A problem mark needs a quantity (no more than arrived) and keep/reject;
+  // short shelf life needs the use-by date on them, "something else" needs
+  // its words (problemMarkMissing — the server applies the same rule).
+  const damageUnfinished = lines.flatMap((l) => {
+    if (l.decision !== "received" || !l.damage || l.damageReported) return [];
+    const missing = problemMarkMissing(l.damage, l.quantityReceived);
+    return missing ? [{ ingredientName: l.ingredientName, missing }] : [];
+  });
 
   const missingRequiredUseBy = lines.some(
     (l) => l.decision === "received" && l.requiresUseByDate && l.quantityReceived > 0 && !l.useByDate
@@ -602,9 +611,14 @@ function ReceivingDialog({
               // "Reject it" on a short shelf life: the server records it and
               // tells the supplier.
               shelfLifeRejected: !sent.checked && l.shelfLifeRejectedUseBy ? { useByDate: l.shelfLifeRejectedUseBy } : null,
-              // Damaged / broken: recorded and reported with the photos.
+              // A problem with some or all of it (damaged, short shelf life,
+              // something else): recorded and reported with the photos.
               damage: l.decision === "received" && l.damage?.disposition && l.damage.quantity > 0
-                ? { quantity: l.damage.quantity, disposition: l.damage.disposition, note: l.damage.note.trim() || null }
+                ? {
+                    quantity: l.damage.quantity, disposition: l.damage.disposition, note: l.damage.note.trim() || null,
+                    reason: l.damage.reason,
+                    useByDate: l.damage.reason === "short_shelf_life" ? (l.damage.useByDate || null) : null,
+                  }
                 : null,
             };
           }),
@@ -967,9 +981,9 @@ function ReceivingDialog({
             <div className="rounded-xl border-2 border-orange-500 bg-orange-50 dark:bg-orange-950/30 p-3 text-base text-orange-900 dark:text-orange-200">
               <p className="font-bold flex items-center gap-2">
                 <AlertTriangle className="w-5 h-5 shrink-0" />
-                Damaged — enter how many and choose Keep or Reject for:
+                Finish the problem you marked:
               </p>
-              <p className="mt-1">{damageUnfinished.map((l) => l.ingredientName).join(", ")}</p>
+              <p className="mt-1">{damageUnfinished.map((l) => `${l.ingredientName} — ${l.missing}`).join("; ")}</p>
             </div>
           )}
 
@@ -1088,7 +1102,7 @@ function ReceivingDialog({
               ) : shelfLifeUndecided.length > 0 ? (
                 <><AlertCircle className="w-4 h-4" /> Accept or reject the short-dated {shelfLifeUndecided.length === 1 ? "item" : "items"} first</>
               ) : damageUnfinished.length > 0 ? (
-                <><AlertCircle className="w-4 h-4" /> Finish the damaged {damageUnfinished.length === 1 ? "item" : "items"} first</>
+                <><AlertCircle className="w-4 h-4" /> Finish the {damageUnfinished.length === 1 ? "problem" : "problems"} you marked first</>
               ) : !photoGate.ok ? (
                 <><AlertCircle className="w-4 h-4" /> {photoGate.message}</>
               ) : !canReceive ? (

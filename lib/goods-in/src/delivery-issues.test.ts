@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   MAX_ISSUE_PHOTOS, damageReportFor, deliveryIssueReportEmail, issueEmailToldText, issueLinesOf,
   issuePhotoGate, issueLinesMissingCode, newIssueLines, photoConfirmationText, photoPromptText, photoSentenceFor,
-  receivedAfterDamage, reopenDamagedLine, issueEmailStatusText,
+  receivedAfterDamage, reopenDamagedLine, issueEmailStatusText, damageReasonOf, problemMarkMissing,
   type DeliveryEmailIssue, type DeliveryIssueOutcome, type IssueLine,
 } from "./delivery-issues";
 
@@ -24,9 +24,24 @@ describe("receivedAfterDamage — the quantity booked in", () => {
 describe("damageReportFor — what the server records", () => {
   it("records kept and rejected damage with the note trimmed", () => {
     expect(damageReportFor({ quantityReceived: 8, damage: { quantity: 2, disposition: "kept", note: "  2 bags split " } }))
-      .toEqual({ quantity: 2, disposition: "kept", note: "2 bags split" });
+      .toEqual({ quantity: 2, disposition: "kept", note: "2 bags split", reason: "damaged", useByDate: null });
     expect(damageReportFor({ quantityReceived: 6, damage: { quantity: 2, disposition: "rejected" } }))
-      .toEqual({ quantity: 2, disposition: "rejected", note: null });
+      .toEqual({ quantity: 2, disposition: "rejected", note: null, reason: "damaged", useByDate: null });
+  });
+  // 9 Dec 2026: 10 kg of a 22.5 kg chicken delivery went back for its date,
+  // 12.5 kg was kept — and nothing could be recorded or sent.
+  it("part of a line rejected for its shelf life is recorded with its use-by date", () => {
+    expect(damageReportFor({
+      quantityReceived: 12.5,
+      damage: { quantity: 10, disposition: "rejected", reason: "short_shelf_life", useByDate: "2026-12-10" },
+    })).toEqual({ quantity: 10, disposition: "rejected", note: null, reason: "short_shelf_life", useByDate: "2026-12-10" });
+  });
+  it("the use-by date is kept only for short shelf life; an unknown reason counts as damaged", () => {
+    expect(damageReportFor({ quantityReceived: 5, damage: { quantity: 1, disposition: "kept", reason: "other", note: "wrong product", useByDate: "2026-12-10" } }))
+      .toEqual({ quantity: 1, disposition: "kept", note: "wrong product", reason: "other", useByDate: null });
+    expect(damageReasonOf(undefined)).toBe("damaged");
+    expect(damageReasonOf("nonsense")).toBe("damaged");
+    expect(damageReasonOf("short_shelf_life")).toBe("short_shelf_life");
   });
   it("a whole delivery rejected as damaged is still recorded (received 0)", () => {
     expect(damageReportFor({ quantityReceived: 0, damage: { quantity: 8, disposition: "rejected" } })!.quantity).toBe(8);
@@ -38,6 +53,23 @@ describe("damageReportFor — what the server records", () => {
   });
   it("kept damage can't be more than was booked in", () => {
     expect(damageReportFor({ quantityReceived: 3, damage: { quantity: 5, disposition: "kept" } })!.quantity).toBe(3);
+  });
+});
+
+describe("problemMarkMissing — what must be filled in before saving", () => {
+  it("damaged: a quantity and keep or reject, as before", () => {
+    expect(problemMarkMissing({ quantity: 0, disposition: "kept" })).toBe("enter how many");
+    expect(problemMarkMissing({ quantity: 2, disposition: null })).toBe("choose Keep or Reject");
+    expect(problemMarkMissing({ quantity: 2, disposition: "kept" })).toBeNull();
+    expect(problemMarkMissing({ quantity: 9, disposition: "kept" }, 8)).toBe("no more than arrived");
+  });
+  it("short shelf life needs the use-by date on them", () => {
+    expect(problemMarkMissing({ reason: "short_shelf_life", quantity: 10, disposition: "rejected" })).toBe("enter the use-by date on them");
+    expect(problemMarkMissing({ reason: "short_shelf_life", quantity: 10, disposition: "rejected", useByDate: "2026-12-10" })).toBeNull();
+  });
+  it("something else needs saying what", () => {
+    expect(problemMarkMissing({ reason: "other", quantity: 1, disposition: "rejected", note: "  " })).toBe("say what's wrong");
+    expect(problemMarkMissing({ reason: "other", quantity: 1, disposition: "rejected", note: "wrong product sent" })).toBeNull();
   });
 });
 
@@ -69,6 +101,24 @@ describe("issueLinesOf / newIssueLines — which lines are issues", () => {
   });
   it("only issues not reported before need the photo", () => {
     expect(newIssueLines(issueLinesOf(lines)).map(i => `${i.lineId}:${i.kind}`)).toEqual(["1:short_shelf_life", "2:damaged", "4:damaged"]);
+  });
+  it("a problem mark is an issue of its own reason — a line can be short-dated twice (kept and rejected lots)", () => {
+    const issues = issueLinesOf([{
+      lineId: 7, name: "Diced Chicken", shelfLife: "accepted", shelfLifeQuantityText: "12.5 kg",
+      damage: { quantity: 10, disposition: "rejected", reason: "short_shelf_life", useByDate: "2026-12-10" }, damageQuantityText: "10 kg",
+    }, {
+      lineId: 8, name: "Mozzarella", shelfLife: null,
+      damage: { quantity: 2, disposition: "rejected", reason: "other", note: "wrong product" }, damageQuantityText: "2 packs",
+    }]);
+    expect(issues.map(i => [i.lineId, i.kind, i.quantityText])).toEqual([
+      [7, "short_shelf_life", "12.5 kg"], [7, "short_shelf_life", "10 kg"], [8, "other", "2 packs"],
+    ]);
+    expect(photoPromptText(issues)).toBe(
+      "Lay out all 12.5 kg of Diced Chicken, 10 kg of Diced Chicken and 2 packs of Mozzarella so every use-by date and what's wrong can be seen, then take the photo. Add more photos if they don't all fit in one (up to 4).",
+    );
+    expect(photoConfirmationText(issues)).toBe(
+      "All 12.5 kg of Diced Chicken and 10 kg of Diced Chicken (use-by dates showing) and 2 packs of Mozzarella (what's wrong showing) are in the photo(s).",
+    );
   });
   it("damage of 0 isn't an issue", () => {
     expect(issueLinesOf([{ lineId: 9, name: "X", shelfLife: null, damage: { quantity: 0, disposition: "kept" } }])).toEqual([]);
@@ -216,6 +266,56 @@ describe("deliveryIssueReportEmail — one email per receive", () => {
       const e = deliveryIssueReportEmail({ ...base, accountNumber: "<1>", issues: [{ ...damagedFlour, productCode: "F&150200" }] });
       expect(e.html).toContain("&lt;1&gt;");
       expect(e.html).toContain("F&amp;150200");
+    });
+  });
+
+  describe("rejected for shelf life by hand (Graeme, 10 Dec 2026)", () => {
+    // The 9 Dec chicken: use-by 2 days on, the ingredient's minimum is 2,
+    // so the automatic rule said nothing — 10 kg still went back.
+    const rejectedChicken: DeliveryEmailIssue = {
+      kind: "short_shelf_life", productName: "Diced Chicken Breast", quantityText: "10 kg",
+      useByDate: "2026-10-18", days: 2, minDays: 2, decision: "rejected",
+    };
+    it("says it was rejected, asks for a credit or replacement, and doesn't claim the agreed minimum was missed", () => {
+      const e = deliveryIssueReportEmail({ ...base, issues: [rejectedChicken] });
+      expect(e.subject).toBe("Short shelf life on delivery — Diced Chicken Breast — Fri 16 Oct (our order #1234)");
+      expect(e.text).toContain("an item arrived with too little shelf life for us to use");
+      expect(e.text).not.toContain("than agreed");
+      expect(e.text).toContain("Quantity: 10 kg");
+      expect(e.text).toContain("Shelf life on arrival: 2 days");
+      expect(e.text).toContain("Minimum shelf life agreed: 2 days");
+      expect(e.text).toContain("What we did: Rejected — not received into our stock");
+      expect(e.text).toContain("a credit or replacement for what we've rejected");
+      expect(e.text).toContain("arrive with a longer shelf life");
+    });
+    it("no minimum set on the ingredient: that line is left out", () => {
+      const e = deliveryIssueReportEmail({ ...base, issues: [{ ...rejectedChicken, minDays: null, note: "too short to use" }] });
+      expect(e.text).not.toContain("Minimum shelf life agreed");
+      expect(e.text).not.toContain("null");
+      expect(e.text).toContain("Note: too short to use");
+    });
+    it("under the agreed minimum and rejected: says so, and asks for the credit", () => {
+      const e = deliveryIssueReportEmail({ ...base, issues: [{ ...rejectedChicken, days: 1, minDays: 3 }] });
+      expect(e.text).toContain("an item arrived with less shelf life than agreed");
+      expect(e.text).toContain("a credit or replacement for what we've rejected");
+      expect(e.text).toContain("meet the agreed minimum shelf life");
+    });
+    it("some rejected and the rest accepted short-dated: both lots are in the email and the photo sentence", () => {
+      const kept: DeliveryEmailIssue = { ...rejectedChicken, quantityText: "12.5 kg", days: 1, minDays: 2, decision: "accepted" };
+      const e = deliveryIssueReportEmail({ ...base, issues: [kept, { ...rejectedChicken, days: 1 }] });
+      expect(e.text).toContain("Quantity: 12.5 kg");
+      expect(e.text).toContain("Quantity: 10 kg");
+      expect(photoSentenceFor([kept, rejectedChicken], 1))
+        .toBe("Photo attached showing all 12.5 kg of Diced Chicken Breast and 10 kg of Diced Chicken Breast and their use-by dates.");
+    });
+    it("something else: the receiver's words are the report", () => {
+      const e = deliveryIssueReportEmail({ ...base, issues: [{ kind: "other", productName: "Mozzarella", quantityText: "2 packs", note: "wrong product sent", disposition: "rejected" }] });
+      expect(e.subject).toBe("Rejected on delivery — Mozzarella — Fri 16 Oct (our order #1234)");
+      expect(e.text).toContain("there was a problem with an item");
+      expect(e.text).toContain("What was wrong: wrong product sent");
+      expect(e.text).toContain("What we did: Rejected — not received into our stock");
+      expect(photoSentenceFor([{ kind: "other", productName: "Mozzarella", quantityText: "2 packs", note: "wrong product sent", disposition: "rejected" }], 1))
+        .toBe("Photo attached showing all 2 packs of Mozzarella and what was wrong.");
     });
   });
 
