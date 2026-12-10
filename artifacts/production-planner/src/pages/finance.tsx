@@ -1080,8 +1080,12 @@ function LineRow({
   return (
     <Card className={noVat ? "border-2 border-violet-300 bg-violet-50/70 dark:bg-violet-950/20" : undefined}>
       <div className="flex flex-wrap items-center">
-      <button className="flex-1 min-w-[min(100%,22rem)] text-left" onClick={onToggle}>
-        <div className="flex items-center gap-3 px-4 py-3">
+      {/* Three siblings, not one button: "Add file" sits in the collapsed row,
+          left of the amount (Graeme, 10 Dec 2026), and a button can't hold a
+          button. Both outer parts open and close the row. */}
+      <div className="flex-1 min-w-[min(100%,22rem)] flex items-center">
+      <button className="flex-1 min-w-0 text-left" onClick={onToggle}>
+        <div className="flex items-center gap-3 pl-4 pr-3 py-3">
           {expanded ? <ChevronDown className="h-4 w-4 shrink-0" /> : <ChevronRight className="h-4 w-4 shrink-0" />}
           <div className="flex-1 min-w-0">
             <div className="font-medium truncate">{vendor?.name ?? line.merchant ?? line.descriptor}</div>
@@ -1089,7 +1093,7 @@ function LineRow({
               <div className="text-xs font-medium text-emerald-700 dark:text-emerald-400">Invoice matched automatically</div>
             )}
             <div className="text-xs text-muted-foreground truncate">
-              {line.lineDate}
+              <span className="text-base leading-4 font-semibold tabular-nums text-foreground">{line.lineDate}</span>
               {line.cardholder ? ` · ${line.cardholder}` : ""}
               {line.cardLast4 ? ` · card ${line.cardLast4}` : ""}
               {line.originalCurrency && line.originalCurrency !== "GBP" ? ` · ${line.originalAmount} ${line.originalCurrency}` : ""}
@@ -1099,6 +1103,11 @@ function LineRow({
             <SpreadBadge spread={spreadOf(line)} className="mt-1" />
             {provenance && <div className="text-xs font-medium text-primary">{provenance}</div>}
           </div>
+        </div>
+      </button>
+      {line.status !== "done" && line.status !== "not_needed" && !noVat && <AddFileControl line={line} compact />}
+      <button className="shrink-0 text-left" onClick={onToggle} tabIndex={-1} aria-label={expanded ? "Close" : "Open"}>
+        <div className="flex items-center gap-3 pl-3 pr-4 py-3">
           <div className="text-right shrink-0">
             <div className="font-semibold tabular-nums">£{Number(line.amount).toFixed(2)}</div>
           </div>
@@ -1117,6 +1126,7 @@ function LineRow({
           )}
         </div>
       </button>
+      </div>
       {/* Where to get the invoice, without opening it (Graeme, 26 Nov 2026). */}
       {vendor && line.status !== "done" && !hasInvoiceDoc && !noVat && (
         <div className="px-4 pb-3 sm:pb-0 sm:pl-0 sm:pr-4 has-[form]:basis-full has-[form]:pl-11 has-[form]:pb-3">
@@ -1151,7 +1161,6 @@ function LineRow({
           <DocumentsBlock line={line} docs={docs} />
           {/* Hunting for an invoice only matters while one is expected. */}
           {line.status !== "done" && line.status !== "not_needed" && !noVat && <SupplierFieldsBlock line={line} />}
-          {line.status !== "done" && line.status !== "not_needed" && !noVat && <AddFileControl line={line} />}
           {/* Once the VAT invoice is in, mailbox suggestions are just noise. */}
           {(line.status === "open" || line.status === "identified" || line.status === "matched") && !hasInvoiceDoc && !noVat && (
             <SuggestionsBlock lineId={line.id} />
@@ -1288,12 +1297,12 @@ function useAttachWithConfirm(line: FinLine) {
  *  getting evidence onto the line (just above the mailbox suggestions),
  *  away from the stored-documents list so the two kind dropdowns can't be
  *  confused (Graeme, 2026-09-10). */
-function AddFileControl({ line }: { line: FinLine }) {
+function AddFileControl({ line, compact }: { line: FinLine; compact?: boolean }) {
   const input = useRef<HTMLInputElement>(null);
   const attach = useAttachWithConfirm(line);
   return (
-    <div className="flex items-center gap-2 flex-wrap">
-      <span className="text-sm font-medium">Attach from this device:</span>
+    <div className={compact ? "shrink-0" : "flex items-center gap-2 flex-wrap"}>
+      {!compact && <span className="text-sm font-medium">Attach from this device:</span>}
       <input
         ref={input}
         type="file"
@@ -1302,8 +1311,9 @@ function AddFileControl({ line }: { line: FinLine }) {
         className="hidden"
         onChange={(e) => { attach.ask(Array.from(e.target.files ?? [])); e.target.value = ""; }}
       />
-      <Button size="sm" variant="outline" onClick={() => input.current?.click()} disabled={attach.busy}>
-        {attach.busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4 mr-1" />} Add file
+      <Button size="sm" variant="outline" onClick={() => input.current?.click()} disabled={attach.busy} title="Attach a file from this device" aria-label="Add file from this device">
+        {attach.busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className={compact ? "h-4 w-4 sm:mr-1" : "h-4 w-4 mr-1"} />}
+        <span className={compact ? "hidden sm:inline" : undefined}>Add file</span>
       </Button>
       {attach.dialog}
     </div>
@@ -1448,7 +1458,7 @@ function DocumentsBlock({ line, docs }: { line: FinLine; docs: FinDocMeta[] }) {
       {attach.dialog}
       <div className="text-sm font-medium mb-2">Documents</div>
       {docs.length === 0 && (
-        <p className="text-sm text-muted-foreground mb-2">None yet — drop a PDF or photo here, or use Add file below.</p>
+        <p className="text-sm text-muted-foreground mb-2">None yet — drop a PDF or photo here, or use Add file on the row above.</p>
       )}
       <div className="flex flex-wrap gap-2">
         {docs.map((d) => (
