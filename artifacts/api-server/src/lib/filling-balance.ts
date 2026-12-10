@@ -157,8 +157,12 @@ export function fillingAdvice(input: {
   };
 }
 
-export interface MixExtraLine { name: string; currentG: number; recipeGramsPerPortion: number }
-export interface MixExtraChange { name: string; currentG: number; suggestedG: number }
+export interface MixExtraLine {
+  name: string; currentG: number; recipeGramsPerPortion: number;
+  /** Which recipe line this is ("ingredient:123"), so a change can be applied to it. */
+  key?: string;
+}
+export interface MixExtraChange { name: string; currentG: number; suggestedG: number; key?: string }
 
 /**
  * The new Mix +g for each line, to the nearest 5 g.
@@ -176,7 +180,7 @@ export function mixExtraChanges(lines: readonly MixExtraLine[], deltaG: number):
   const total = basis.reduce((s, l) => s + weight(l), 0);
   if (!(total > 0)) return [];
   return basis
-    .map(l => ({ name: l.name, currentG: Math.round(l.currentG), suggestedG: Math.max(0, roundTo(l.currentG + deltaG * (weight(l) / total), 5)) }))
+    .map(l => ({ ...(l.key ? { key: l.key } : {}), name: l.name, currentG: Math.round(l.currentG), suggestedG: Math.max(0, roundTo(l.currentG + deltaG * (weight(l) / total), 5)) }))
     .filter(c => c.suggestedG !== c.currentG);
 }
 
@@ -185,4 +189,10 @@ export function mixExtraChanges(lines: readonly MixExtraLine[], deltaG: number):
 export function reportWeekDue(args: { today: string; weekdayMon0: number; hour: number; mondayOfToday: string; addDays: (d: string, n: number) => string }): string | null {
   if (args.weekdayMon0 === 0 && args.hour < 7) return null;
   return args.addDays(args.mondayOfToday, -7);
+}
+
+/** Only days made AFTER the recipe's Mix +g was last changed from the report
+ *  count: earlier days were made with the old figure. */
+export function daysSinceChange<T extends { date: string }>(days: readonly T[], changedOn: string | null): T[] {
+  return changedOn ? days.filter(d => d.date > changedOn) : [...days];
 }

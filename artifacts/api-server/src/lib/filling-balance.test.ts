@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fillingAdvice, fillingDay, mixExtraChanges, quantile, reportWeekDue } from "./filling-balance";
+import { daysSinceChange, fillingAdvice, fillingDay, mixExtraChanges, quantile, reportWeekDue } from "./filling-balance";
 
 const day = (over: Partial<Parameters<typeof fillingDay>[0]>) => fillingDay({
   batchesTarget: 10, portionsPerBatch: 10, packSize: 2, buildingBatches: 10, extraPacksBuilt: 0,
@@ -114,6 +114,18 @@ describe("mixExtraChanges", () => {
     const out = mixExtraChanges(none, 111);
     expect(out.map(c => c.name)).toEqual(["Chicken", "Tomato base", "Peppers"]);
     expect(out[0]!.suggestedG).toBe(60);
+  });
+});
+
+describe("applying a change", () => {
+  it("carries the line's key through so the right line is changed", () => {
+    const out = mixExtraChanges([{ key: "ingredient:7", name: "Sauce", currentG: 100, recipeGramsPerPortion: 45 }, { key: "ingredient:8", name: "Sauce", currentG: 100, recipeGramsPerPortion: 6 }], 100);
+    expect(out.map(c => c.key)).toEqual(["ingredient:7", "ingredient:8"]);
+  });
+  it("days made before the change stop counting, so it isn't suggested twice", () => {
+    const days = [{ date: "2026-12-08" }, { date: "2026-12-10" }, { date: "2026-12-11" }];
+    expect(daysSinceChange(days, "2026-12-10")).toEqual([{ date: "2026-12-11" }]);
+    expect(daysSinceChange(days, null)).toHaveLength(3);
   });
 });
 

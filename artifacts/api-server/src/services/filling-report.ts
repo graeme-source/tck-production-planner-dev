@@ -9,10 +9,10 @@
  */
 import { db } from "@workspace/db";
 import { sql } from "drizzle-orm";
-import { gramsOrNull, effectivePackSize } from "@workspace/units";
+import { gramsOrNull, convertQuantity, effectivePackSize } from "@workspace/units";
 import { addDaysToDateString } from "../lib/london-time";
 import {
-  FILLING_TARGET_G, fillingAdvice, fillingDay, mixExtraChanges,
+  FILLING_TARGET_G, MIN_DAYS_FOR_ADVICE, daysSinceChange, fillingAdvice, fillingDay, mixExtraChanges,
   type FillingAdvice, type FillingDay, type MixExtraChange, type MixExtraLine,
 } from "../lib/filling-balance";
 
@@ -28,6 +28,8 @@ export interface FillingReportRecipe {
   days: FillingReportDay[];
   week: { leftoverG: number; extraG: number; shortG: number; totalG: number; daysMade: number; daysWeighed: number };
   advice: FillingAdvice & { mixChanges: MixExtraChange[]; biggestLines: string[]; words: string[] };
+  /** The last time Mix +g was changed from this report, if ever. */
+  lastChange: { on: string; byName: string | null; lines: Array<{ name: string; beforeG: number; afterG: number }> } | null;
 }
 export interface FillingReport {
   weekStart: string;
@@ -93,17 +95,18 @@ export async function loadFillingReport(weekStart: string): Promise<FillingRepor
   }>;
 
   const lineRes = await db.execute(sql`
-    SELECT ri.recipe_id, g.name, g.unit, ri.quantity, ri.mixing_overage
+    SELECT 'ingredient' AS kind, ri.id AS line_id, ri.recipe_id, g.name, g.unit, ri.quantity, ri.mixing_overage
     FROM recipe_ingredients ri JOIN ingredients g ON g.id = ri.ingredient_id
     WHERE ri.include_in_filling_mix AND ri.marinade_for_ingredient_id IS NULL
     UNION ALL
-    SELECT rs.recipe_id, s.name, s.yield_unit, rs.quantity, rs.mixing_overage
+    SELECT 'subRecipe', rs.id, rs.recipe_id, s.name, s.yield_unit, rs.quantity, rs.mixing_overage
     FROM recipe_sub_recipes rs JOIN sub_recipes s ON s.id = rs.sub_recipe_id
     WHERE rs.include_in_filling_mix AND rs.marinade_for_ingredient_id IS NULL
   `);
   const linesByRecipe = new Map<number, MixExtraLine[]>();
-  for (const l of lineRes.rows as Array<{ recipe_id: number; name: string; unit: string | null; quantity: string; mixing_overage: string | null }>) {
+  for (const l of lineRes.rows as Array<{ kind: string; line_id: number; recipe_id: number; name: string; unit: string | null; quantity: string; mixing_overage: string | null }>) {
     const line: MixExtraLine = {
+      key: `${l.kind}:${l.line_id}`,
       name: l.name,
       recipeGramsPerPortion: gramsOrNull(Number(l.quantity) || 0, l.unit) ?? 0,
       currentG: gramsOrNull(Number(l.mixing_overage) || 0, l.unit) ?? 0,
@@ -132,13 +135,28 @@ export async function loadFillingReport(weekStart: string): Promise<FillingRepor
     byRecipe.set(Number(it.recipe_id), rec);
   }
 
+  // The newest change made from this report, per recipe.
+  const actionRes = await db.execute(sql`
+    SELECT a.recipe_id, (a.applied_at AT TIME ZONE 'UTC' AT TIME ZONE 'Europe/London')::date::text AS on_day,
+           a.applied_by_name, a.item_name, a.before_grams, a.after_grams
+    FROM filling_report_actions a
+    WHERE a.applied_at = (SELECT MAX(b.applied_at) FROM filling_report_actions b WHERE b.recipe_id = a.recipe_id)
+  `);
+  const lastChangeByRecipe = new Map<number, NonNullable<FillingReportRecipe["lastChange"]>>();
+  for (const a of actionRes.rows as Array<{ recipe_id: number; on_day: string; applied_by_name: string | null; item_name: string; before_grams: string; after_grams: string }>) {
+    const c = lastChangeByRecipe.get(Number(a.recipe_id)) ?? { on: a.on_day, byName: a.applied_by_name, lines: [] };
+    c.lines.push({ name: a.item_name, beforeG: Number(a.before_grams), afterG: Number(a.after_grams) });
+    lastChangeByRecipe.set(Number(a.recipe_id), c);
+  }
+
   const recipes: FillingReportRecipe[] = [];
   for (const [recipeId, rec] of byRecipe) {
     const lines = linesByRecipe.get(recipeId) ?? [];
     const mixExtraG = lines.reduce((s, l) => s + l.currentG, 0);
     const days = rec.all.filter(d => d.date >= weekStart).map(({ batches: _b, ...d }) => d);
     if (days.length === 0) continue;
-    const usable = rec.all.filter(d => d.totalG != null);
+    const lastChange = lastChangeByRecipe.get(recipeId) ?? null;
+    const usable = daysSinceChange(rec.all, lastChange?.on ?? null).filter(d => d.totalG != null);
     const advice = fillingAdvice({
       totals: usable.map(d => d.totalG as number),
       mixExtraG,
@@ -160,7 +178,13 @@ export async function loadFillingReport(weekStart: string): Promise<FillingRepor
         daysMade: days.length,
         daysWeighed: days.filter(d => !d.leftoverMissing).length,
       },
-      advice: { ...advice, mixChanges, biggestLines, words: adviceWords(advice, mixChanges, biggestLines) },
+      advice: {
+        ...advice, mixChanges, biggestLines,
+        words: lastChange && advice.kind === "not-enough-days"
+          ? [`Mix +g was changed from this report on ${lastChange.on}${lastChange.byName ? ` by ${lastChange.byName}` : ""}. ${advice.days} day${advice.days === 1 ? "" : "s"} made since then; the next suggestion comes after ${MIN_DAYS_FOR_ADVICE}, so the change is judged on its own results.`]
+          : adviceWords(advice, mixChanges, biggestLines),
+      },
+      lastChange,
     });
   }
   // Biggest problem first, over or short.
@@ -206,4 +230,52 @@ export async function ensureFillingReportTodo(weekStart: string, founderEmails: 
         WHERE p.plan_date BETWEEN ${weekStart}::date AND ${weekEnd}::date AND b.station_type LIKE 'building%')
   `);
   return res.rowCount ?? 0;
+}
+
+export interface ApplyChange { key: string; currentG: number; suggestedG: number }
+export type ApplyResult =
+  | { ok: true; changed: number }
+  | { ok: false; reason: string };
+
+/**
+ * "Action these changes": set Mix +g on the named recipe lines, in one
+ * transaction, and record each one. Refuses the whole lot — nothing changed —
+ * if any line is no longer on the recipe or no longer holds the figure the
+ * report showed (someone edited the recipe in between).
+ */
+export async function applyMixExtraChanges(args: {
+  recipeId: number; weekStart: string; changes: readonly ApplyChange[]; userId: number | null; userName: string | null;
+}): Promise<ApplyResult> {
+  return db.transaction(async (tx): Promise<ApplyResult> => {
+    const planned: Array<{ kind: "ingredient" | "subRecipe"; lineId: number; name: string; beforeG: number; afterG: number; stored: number }> = [];
+    for (const c of args.changes) {
+      const [kind, idText] = c.key.split(":");
+      const lineId = Number(idText);
+      if ((kind !== "ingredient" && kind !== "subRecipe") || !Number.isInteger(lineId)) return { ok: false, reason: "That change doesn't name a recipe line." };
+      const res = kind === "ingredient"
+        ? await tx.execute(sql`
+            SELECT g.name, g.unit, ri.mixing_overage FROM recipe_ingredients ri JOIN ingredients g ON g.id = ri.ingredient_id
+            WHERE ri.id = ${lineId} AND ri.recipe_id = ${args.recipeId} AND ri.include_in_filling_mix AND ri.marinade_for_ingredient_id IS NULL
+            FOR UPDATE OF ri`)
+        : await tx.execute(sql`
+            SELECT s.name, s.yield_unit AS unit, rs.mixing_overage FROM recipe_sub_recipes rs JOIN sub_recipes s ON s.id = rs.sub_recipe_id
+            WHERE rs.id = ${lineId} AND rs.recipe_id = ${args.recipeId} AND rs.include_in_filling_mix AND rs.marinade_for_ingredient_id IS NULL
+            FOR UPDATE OF rs`);
+      const row = res.rows[0] as { name: string; unit: string | null; mixing_overage: string | null } | undefined;
+      if (!row) return { ok: false, reason: "The recipe has been edited since this report was opened. Reload the report and try again." };
+      const nowG = gramsOrNull(Number(row.mixing_overage) || 0, row.unit);
+      const stored = convertQuantity(c.suggestedG, "g", row.unit);
+      if (nowG == null || stored == null) return { ok: false, reason: `${row.name} isn't measured by weight, so its Mix +g can't be set in grams.` };
+      if (Math.abs(nowG - c.currentG) > 1) return { ok: false, reason: `${row.name}'s Mix +g is now ${Math.round(nowG)} g, not the ${Math.round(c.currentG)} g this report showed. Reload the report and try again.` };
+      planned.push({ kind, lineId, name: row.name, beforeG: nowG, afterG: c.suggestedG, stored });
+    }
+    for (const p of planned) {
+      if (p.kind === "ingredient") await tx.execute(sql`UPDATE recipe_ingredients SET mixing_overage = ${p.stored} WHERE id = ${p.lineId}`);
+      else await tx.execute(sql`UPDATE recipe_sub_recipes SET mixing_overage = ${p.stored} WHERE id = ${p.lineId}`);
+      await tx.execute(sql`
+        INSERT INTO filling_report_actions (recipe_id, week_start, line_kind, item_name, before_grams, after_grams, applied_by_user_id, applied_by_name)
+        VALUES (${args.recipeId}, ${args.weekStart}::date, ${p.kind}, ${p.name}, ${p.beforeG}, ${p.afterG}, ${args.userId}, ${args.userName})`);
+    }
+    return { ok: true, changed: planned.length };
+  });
 }
