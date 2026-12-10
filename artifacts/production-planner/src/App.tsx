@@ -50,6 +50,7 @@ import FinancePage from "@/pages/finance";
 import Supplies from "@/pages/supplies";
 import Settings from "@/pages/settings";
 import LeanCave from "@/pages/lean-cave";
+import FillingReportPage from "@/pages/filling-report";
 import LeanStart from "@/pages/lean-start";
 import ReturnToWorkPage from "@/pages/return-to-work";
 import PeoplePinPage from "@/pages/people-pin";
@@ -351,6 +352,8 @@ function Router() {
               <Route path="/station-training/:station">{(p: { station: string }) => <Redirect to={stationTrainingPath(p.station)} />}</Route>
               <Route path="/lean-curriculum">{() => <ProtectedRoute component={LeanCurriculum} pageKey="/lean-curriculum" />}</Route>
               <Route path="/lean-cave" component={LeanCave} />
+              {/* Weekly leftover-filling report — opens from the Monday to-do; the API is manager/admin only. */}
+              <Route path="/filling-report" component={FillingReportPage} />
               <Route path="/lean-review" component={LeanReviewPage} />
               <Route path="/lean-start" component={LeanStart} />
               <Route path="/return-to-work" component={ReturnToWorkPage} />

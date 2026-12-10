@@ -141,6 +141,7 @@ import wonkyToFreezerRouter from "./wonky-to-freezer";
 import closingFridgeFreezeRouter from "./closing-fridge-freeze";
 import buildingEditRouter from "./building-edit";
 import extraPacksRouter from "./extra-packs";
+import fillingReportRouter from "./filling-report";
 import defectsRouter from "./defects";
 import slowMeatRouter, { slowMeatPlanGuard } from "./slow-meat";
 import liveScheduleRouter from "./live-schedule";
@@ -400,6 +401,8 @@ router.use("/production-plans", buildingEditRouter);
 // Extra packs + / − (building lines and the ovens) — moved out of the
 // frozen router 2026-10-09; picks a building line when the ovens tap.
 router.use("/production-plans", extraPacksRouter);
+// Weekly leftover-filling report (Graeme, 10 Dec 2026).
+router.use(fillingReportRouter);
 // Slow-meat tray limit check on plan create/save — also ahead of the frozen
 // router, so no new code goes in production-plans.ts.
 router.use("/production-plans", slowMeatPlanGuard);
