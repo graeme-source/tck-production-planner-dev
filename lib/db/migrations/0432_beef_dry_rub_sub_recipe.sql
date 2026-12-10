@@ -15,6 +15,10 @@
 -- confit stay as their own lines on the beef. The chestnut mushrooms are
 -- also marked "prep at Main Prep" (Graeme ticked it; it had not saved).
 --
+-- The braise used FRESH rosemary (ingredient 19), which will not keep in a
+-- bulk dry mix, so the rub uses the dried rosemary (224) at the same weight
+-- (Graeme's choice, 10 Dec). The fresh rosemary line comes off the braise.
+--
 -- Every step checks first, so this is safe to run twice, and does nothing on
 -- a database that has no such braise.
 
@@ -35,7 +39,7 @@ SELECT r.id, i.id, v.quantity
          (3,   'kg', 0.8),    -- Table Salt            800 g
          (215, 'g',  300),    -- Cracked Black Pepper  300 g
          (27,  'kg', 0.5),    -- Demerara Sugar        500 g
-         (19,  'g',  300),    -- Rosemary              300 g
+         (224, 'g',  300),    -- Rosemary (dried)      300 g
          (62,  'g',  150),    -- Dried Thyme           150 g
          (98,  'kg', 3.5)     -- Plain Flour           3.5 kg
        ) AS v(ingredient_id, unit, quantity) ON TRUE
