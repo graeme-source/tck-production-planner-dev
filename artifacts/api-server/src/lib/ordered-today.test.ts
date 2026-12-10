@@ -76,3 +76,34 @@ describe("the 'Ordered today' list", () => {
     expect(suppliersOrderedToday([po({ supplierName: null })], TODAY, londonDateString)[0].supplierName).toBe("Supplier #7");
   });
 });
+
+// Wed 9 Dec 2026: wine-only order to Brakes at 08:25, Friday's plan made at
+// 15:21. Brakes' card stayed hidden, the plan's diced beef was never
+// suggested, and Thursday's prep ran out.
+describe("an order placed before the plan existed does not hide the supplier for that plan", () => {
+  const DAY = "2026-12-09";
+  const brakes = (over: Partial<PurchaseOrderForToday>) => po({ id: 901, supplierId: 1, supplierName: "Brakes", ...over });
+  const planMade = new Date("2026-12-09T15:21:54Z");
+  const run = (orders: PurchaseOrderForToday[], plan: Date | null = planMade) =>
+    suppliersOrderedToday(orders, DAY, d => londonDateString(d), plan);
+
+  it("08:25 order, plan made 15:21 → the card comes back", () => {
+    expect(run([brakes({ placedAt: new Date("2026-12-09T08:25:38Z") })])).toEqual([]);
+  });
+  it("ordered (or re-sent) after the plan was made → hidden again", () => {
+    expect(run([brakes({ placedAt: new Date("2026-12-09T16:59:05Z") })]).map(s => s.supplierId)).toEqual([1]);
+  });
+  it("one order before and one after → hidden, both order numbers kept", () => {
+    const out = run([
+      brakes({ placedAt: new Date("2026-12-09T08:25:38Z") }),
+      brakes({ id: 905, placedAt: new Date("2026-12-09T16:10:00Z") }),
+    ]);
+    expect(out).toEqual([{ supplierId: 1, supplierName: "Brakes", orderIds: [901, 905] }]);
+  });
+  it("a plan made yesterday: this morning's order still hides the card (#748 unchanged)", () => {
+    expect(run([brakes({ placedAt: new Date("2026-12-09T08:25:38Z") })], new Date("2026-12-08T15:21:00Z")).length).toBe(1);
+  });
+  it("no plan time given → the old rule", () => {
+    expect(run([brakes({ placedAt: new Date("2026-12-09T08:25:38Z") })], null).length).toBe(1);
+  });
+});

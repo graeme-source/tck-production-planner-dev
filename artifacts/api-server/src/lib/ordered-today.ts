@@ -10,6 +10,16 @@
  * team brings it back by hand ("Add supplier order", or tapping the name in
  * the page's "Ordered today" line). Tomorrow the normal maths resumes.
  *
+ * Unless the order went in BEFORE the plan being ordered for existed
+ * (Graeme, 10 Dec 2026). On Wed 9 Dec a wine-only order went to Brakes at
+ * 08:25; Friday's plan was made at 15:21, and Brakes' card — the diced beef
+ * and chicken that plan needed — never came up, so Thursday ran out of
+ * beef. An order placed before the plan was created cannot have covered
+ * it, so that supplier's card comes back for that plan. What was ordered
+ * that morning is still on its way and is counted as inbound, so it is not
+ * asked for twice. Once the supplier is ordered from (or the order re-sent)
+ * after the plan was made, the card is hidden again as before.
+ *
  * Pure — the route loads the purchase orders and passes London's today.
  * Objective B.
  */
@@ -50,20 +60,27 @@ export function placedOnDay(
   return toLondonDate(po.placedAt) === today;
 }
 
-/** The suppliers ordered from today, A–Z, each with today's order numbers. */
+/** The suppliers ordered from today, A–Z, each with today's order numbers.
+ *  With `planCreatedAt` (the plan being ordered for): only suppliers with an
+ *  order placed today AT OR AFTER that moment — an earlier order was placed
+ *  without the plan and does not hide the supplier's card for it. */
 export function suppliersOrderedToday(
   orders: readonly PurchaseOrderForToday[],
   today: string,
   toLondonDate: (d: Date) => string,
+  planCreatedAt?: Date | null,
 ): OrderedTodaySupplier[] {
+  const since = planCreatedAt ? planCreatedAt.getTime() : null;
+  const knewThePlan = new Set<number>();
   const bySupplier = new Map<number, OrderedTodaySupplier>();
   for (const po of orders) {
     if (!placedOnDay(po, today, toLondonDate)) continue;
+    if (since == null || po.placedAt!.getTime() >= since) knewThePlan.add(po.supplierId);
     const entry = bySupplier.get(po.supplierId)
       ?? { supplierId: po.supplierId, supplierName: po.supplierName ?? `Supplier #${po.supplierId}`, orderIds: [] };
     if (!entry.orderIds.includes(po.id)) entry.orderIds.push(po.id);
     bySupplier.set(po.supplierId, entry);
   }
   for (const e of bySupplier.values()) e.orderIds.sort((a, b) => a - b);
-  return [...bySupplier.values()].sort((a, b) => a.supplierName.localeCompare(b.supplierName));
+  return [...bySupplier.values()].filter(e => knewThePlan.has(e.supplierId)).sort((a, b) => a.supplierName.localeCompare(b.supplierName));
 }

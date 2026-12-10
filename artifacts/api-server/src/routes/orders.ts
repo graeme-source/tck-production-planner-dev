@@ -56,7 +56,7 @@ router.use("/calculate", readCacheMiddleware);
 const FREEZER_LOCATIONS = ["production_freezer", "raw_freezer"];
 
 /** Suppliers we placed an order with today (London) — lib/ordered-today.ts. */
-async function loadOrderedToday(): Promise<OrderedTodaySupplier[]> {
+async function loadOrderedToday(planCreatedAt: Date | null): Promise<OrderedTodaySupplier[]> {
   const rows = await db
     .select({
       id: purchaseOrdersTable.id,
@@ -72,7 +72,7 @@ async function loadOrderedToday(): Promise<OrderedTodaySupplier[]> {
       inArray(purchaseOrdersTable.status, [...PLACED_ORDER_STATUSES]),
       gte(purchaseOrdersTable.placedAt, londonStartOfDay()),
     ));
-  return suppliersOrderedToday(rows, londonDateString(), d => londonDateString(d));
+  return suppliersOrderedToday(rows, londonDateString(), d => londonDateString(d), planCreatedAt);
 }
 
 router.get("/calculate", async (req, res) => {
@@ -87,7 +87,7 @@ router.get("/calculate", async (req, res) => {
   const timer = createStageTimer(`[orders/calculate] plan ${planId}`);
 
   const plan = await db
-    .select({ id: productionPlansTable.id, planDate: productionPlansTable.planDate, name: productionPlansTable.name, status: productionPlansTable.status })
+    .select({ id: productionPlansTable.id, planDate: productionPlansTable.planDate, name: productionPlansTable.name, status: productionPlansTable.status, createdAt: productionPlansTable.createdAt })
     .from(productionPlansTable)
     .where(eq(productionPlansTable.id, planId))
     .limit(1);
@@ -190,8 +190,9 @@ router.get("/calculate", async (req, res) => {
 
   // Ordered today → no automatic card for that supplier today, only what
   // the team adds back by hand (Fix queue #351/#384). Sent to the page for
-  // its "Ordered today: …" line.
-  const orderedToday = await loadOrderedToday();
+  // its "Ordered today: …" line. An order placed before this plan existed
+  // doesn't count (lib/ordered-today.ts, 10 Dec 2026).
+  const orderedToday = await loadOrderedToday(plan[0].createdAt ?? null);
   const orderedTodayIds = new Set(orderedToday.map(s => s.supplierId));
 
   const ingredientIds = Object.keys(ingredientMap).map(Number);
