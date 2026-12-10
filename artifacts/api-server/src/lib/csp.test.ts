@@ -13,4 +13,9 @@ describe("CSP_DIRECTIVES", () => {
     expect(CSP_DIRECTIVES.scriptSrc).not.toContain("blob:");
     expect(CSP_DIRECTIVES.scriptSrc).not.toContain("https:");
   });
+  // Regression (10 Dec 2026): the Finance upload pop-up showed a grey broken
+  // page instead of the picked PDF, because frames could not load blob: URLs.
+  it("lets a picked PDF be previewed in a frame (blob:)", () => {
+    expect(CSP_DIRECTIVES.frameSrc).toContain("blob:");
+  });
 });

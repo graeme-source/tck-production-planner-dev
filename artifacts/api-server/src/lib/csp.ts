@@ -24,8 +24,13 @@ export const CSP_DIRECTIVES = {
   //     the SOP viewer auto-embeds (see detectVideoEmbed in
   //     standards-sops-dialog.tsx). Without this, both surfaces render
   //     blocked-frame placeholders on production.
+  // blob: — the upload pop-up on Finance previews a picked PDF in a frame
+  // before it is sent (attach-confirm-dialog.tsx). Without it Chrome showed
+  // its grey "broken page" box instead (Graeme, 10 Dec 2026). Same reasoning
+  // as img-src above: a blob: URL is only ever this page's own data.
   frameSrc: [
     "'self'",
+    "blob:",
     "https://www.youtube.com",
     "https://www.youtube-nocookie.com",
     "https://player.vimeo.com",
