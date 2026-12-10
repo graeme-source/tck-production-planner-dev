@@ -36,17 +36,19 @@ type SortKey =
 
 const COLUMNS: Array<{ key: SortKey; label: string }> = [
   { key: "name", label: "Order" },
+  // Margin second, straight after the order number, so it is on screen on a
+  // phone without scrolling sideways; Source moved to the end of the group,
+  // where Margin was (Graeme, 10 Dec 2026).
+  { key: "contributionMargin", label: "Margin" },
   // New customer / new subscription / recurring, as a pill. It took the
   // place of the Items count (Graeme, 7 Dec 2026); what's in an order now
   // opens from its Placed time.
   { key: "kind", label: "Type" },
+  { key: "day", label: "Placed" },
   // Where the order came from — Meta, Google, ChatGPT, email… as an outlined
   // pill (Graeme, 9 Dec 2026). Read for the orders on screen only, so it
-  // doesn't sort.
+  // doesn't sort. A line after it, then the breakdown.
   { key: "source", label: "Source" },
-  { key: "day", label: "Placed" },
-  // Margin first, then a line, then the breakdown (Graeme, 28 Nov 2026).
-  { key: "contributionMargin", label: "Margin" },
   { key: "revenue", label: "Revenue" },
   { key: "shippingCharged", label: "Shipping" },
   { key: "discounts", label: "Discount" },
@@ -164,10 +166,14 @@ export function OrderAnalysis({ data }: { data: Prediction }) {
                   for the first order. */}
               {avg.values && (
                 <tr className="border-b-2 border-border bg-primary/5 font-semibold">
-                  <td className="px-3 py-2 whitespace-nowrap" colSpan={4}>
-                    Average <span className="font-normal text-xs text-muted-foreground">of all {avg.count.toLocaleString("en-GB")} order{avg.count === 1 ? "" : "s"}</span>
+                  {/* Two short lines, so this label doesn't widen the Order
+                      column and push Margin off a phone screen. */}
+                  <td className="px-3 py-1 whitespace-nowrap leading-4">
+                    Average
+                    <span className="block font-normal text-xs text-muted-foreground">of {avg.count.toLocaleString("en-GB")} order{avg.count === 1 ? "" : "s"}</span>
                   </td>
                   <MarginCell margin={avg.margin} target={target} />
+                  <td colSpan={3} className={GROUP_DIVIDER} />
                   {MONEY.map(k => (
                     <td key={k} className="px-3 py-2 text-right whitespace-nowrap">{gbp.format(avg.values![k])}</td>
                   ))}
@@ -175,7 +181,7 @@ export function OrderAnalysis({ data }: { data: Prediction }) {
               )}
               <tr>
                 {COLUMNS.map(c => (
-                  <th key={c.key} className={cn("px-3 py-2 font-semibold whitespace-nowrap", c.key === "name" || c.key === "kind" || c.key === "source" || c.key === "day" ? "text-left" : "text-right", c.key === "contributionMargin" && MARGIN_DIVIDER)}>
+                  <th key={c.key} className={cn("px-3 py-2 font-semibold whitespace-nowrap", c.key === "name" || c.key === "kind" || c.key === "source" || c.key === "day" ? "text-left" : "text-right", c.key === "source" && GROUP_DIVIDER)}>
                     {c.key === "source" ? <span title="Where the order came from: the customer's last visit, or their first if the last was typed in. Hover a pill for detail.">{c.label}</span> : (
                     <button onClick={() => toggle(c.key)} className="inline-flex items-center gap-1 hover:text-primary">
                       {c.label}
@@ -205,14 +211,12 @@ export function OrderAnalysis({ data }: { data: Prediction }) {
                       </button>
                     )}
                   </td>
+                  <MarginCell margin={resend ? null : o.contributionMargin} target={target} />
                   <td className="px-3 py-2 whitespace-nowrap">
                     {(() => {
                       const k = orderKind(o.tags);
                       return k ? <span title={ORDER_KIND_PILL[k].title} className={cn("inline-block rounded-full px-2 py-0.5 text-xs font-semibold leading-4 text-white", ORDER_KIND_PILL[k].className)}>{ORDER_KIND_PILL[k].text}</span> : null;
                     })()}
-                  </td>
-                  <td className="px-3 py-2 whitespace-nowrap">
-                    {sources.isLoading ? <span className="text-xs text-muted-foreground/50">…</span> : <OrderSourcePill source={sources.data?.sources[String(o.id)]} />}
                   </td>
                   <td className="px-3 py-1 whitespace-nowrap">
                     <button
@@ -223,7 +227,9 @@ export function OrderAnalysis({ data }: { data: Prediction }) {
                       {placedLabel(o.createdAt, o.day)}
                     </button>
                   </td>
-                  <MarginCell margin={resend ? null : o.contributionMargin} target={target} />
+                  <td className={cn("px-3 py-2 whitespace-nowrap", GROUP_DIVIDER)}>
+                    {sources.isLoading ? <span className="text-xs text-muted-foreground/50">…</span> : <OrderSourcePill source={sources.data?.sources[String(o.id)]} />}
+                  </td>
                   {MONEY.map(k => (
                     <td key={k} className={`px-3 py-2 text-right whitespace-nowrap ${k === "orderProfit" ? "font-semibold" : ""} ${k === "orderProfit" && o[k] < 0 && !resend ? "text-red-600" : ""}`}>
                       {gbp.format(o[k])}
@@ -349,13 +355,13 @@ function Pager({ page, pages, total, onPage }: { page: number; pages: number; to
   );
 }
 
-/** The line between Margin and the breakdown (Items, Revenue … Contribution). */
-const MARGIN_DIVIDER = "border-r-2 border-border";
+/** The line after Source, before the breakdown (Revenue … Contribution). */
+const GROUP_DIVIDER = "border-r-2 border-border";
 
 function MarginCell({ margin, target }: { margin: number | null; target: number | undefined }) {
   const shade = marginShade(margin, target);
   return (
-    <td className={cn("px-2 py-1 text-right whitespace-nowrap", MARGIN_DIVIDER)}>
+    <td className="px-2 py-1 text-right whitespace-nowrap">
       <span
         className={cn("inline-block min-w-[4.5rem] rounded-md px-2 py-1.5 font-bold tabular-nums",
           !shade && "text-muted-foreground",
