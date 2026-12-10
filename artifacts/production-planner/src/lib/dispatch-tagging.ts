@@ -49,6 +49,16 @@ export function isLocalDelivery(order: { tags: string }): boolean {
   return orderTags(order.tags).some(isLocalDeliveryTag);
 }
 
+/** Local deliveries are packed last, after wholesale, large and small boxes
+ *  (Graeme, 10 Dec 2026: "it should always be the last one to be packed").
+ *  Takes the pick list in the order the packer sees it and
+ *  moves the local deliveries to the end, everything else (and the local
+ *  deliveries among themselves) keeping its place. Applied after "Newest
+ *  first" has flipped the list, so they are last either way round. */
+export function localDeliveriesLast<T extends { tags: string }>(orders: T[]): T[] {
+  return [...orders.filter(o => !isLocalDelivery(o)), ...orders.filter(isLocalDelivery)];
+}
+
 export function isCollection(order: { tags: string }): boolean {
   const tags = orderTags(order.tags);
   return COLLECTION_TAGS.some(t => tags.includes(t));

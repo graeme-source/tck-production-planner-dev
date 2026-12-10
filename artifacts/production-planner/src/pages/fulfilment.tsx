@@ -19,6 +19,7 @@ import {
   LOCAL_DELIVERY_TAG,
   isLocalDelivery,
   isLocalDeliveryTag,
+  localDeliveriesLast,
   isCollection,
   isDispatchTagged,
   boxCategoryOf,
@@ -1934,9 +1935,12 @@ export default function Fulfilment() {
     ...collectionsForList,
     ...unfulfilledOrders.filter(passesFilters),
   ];
-  const filteredUnfulfilledOrdered = pickListReversed
+  // Local deliveries always sit at the very end of the list, whichever way
+  // round it is (Graeme, 10 Dec 2026: "it should always be the last one to
+  // be packed").
+  const filteredUnfulfilledOrdered = localDeliveriesLast(pickListReversed
     ? [...filteredUnfulfilledBase].reverse()
-    : filteredUnfulfilledBase;
+    : filteredUnfulfilledBase);
 
   // ── Label gate ──────────────────────────────────────────────────────────
   // "Ready to pack" MEANS dispatch-tagged AND label booked (Graeme,
