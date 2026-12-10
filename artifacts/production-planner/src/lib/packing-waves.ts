@@ -1,19 +1,21 @@
 /**
  * Packing waves (Graeme, 13 Nov 2026): "we always pack these boxes in the
  * same order … just put the person on the view that we want." Order (Graeme,
- * 13 Nov 2026): local delivery, wholesale, large boxes, small boxes. The
- * bench opens on the first wave that has orders ready (label booked) and
- * moves on by itself when it's done; a tap on another wave jumps there. Pure.
+ * 10 Dec 2026): wholesale, large boxes, small boxes, then local delivery —
+ * "It should always be the last one to be packed." (It was first from
+ * 13 Nov until then.) The bench opens on the first wave that has orders
+ * ready (label booked) and moves on by itself when it's done; a tap on
+ * another wave jumps there. Pure.
  */
 import type { BoxCategory, LabelFilter } from "./dispatch-tagging";
 
 export type WaveKey = "local" | "large" | "wholesale" | "small";
 
 export const WAVES: ReadonlyArray<{ key: WaveKey; label: string }> = [
-  { key: "local", label: "Local delivery" },
   { key: "wholesale", label: "Wholesale" },
   { key: "large", label: "Large boxes" },
   { key: "small", label: "Small boxes" },
+  { key: "local", label: "Local delivery" },
 ];
 
 /** Which wave an order's box category belongs to (collections aren't packed
