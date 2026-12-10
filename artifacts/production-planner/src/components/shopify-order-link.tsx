@@ -29,19 +29,24 @@ export function useShopifyAdminBase(): string | undefined {
   return data?.shopifyAdminOrderBase;
 }
 
-export function ShopifyOrderNumber({ orderId, name, adminBase, className }: {
-  orderId: number | string;
+export function ShopifyOrderNumber({ orderId, name, adminBase, href, className }: {
+  /** The Shopify order id. Not needed when `href` is given. */
+  orderId?: number | string | null;
   name: string;
   adminBase?: string;
+  /** The order's admin page, when the server already sent the whole
+   *  address (booking issues, label booking). Used as it is. */
+  href?: string | null;
   className?: string;
 }) {
   const hookBase = useShopifyAdminBase();
   const base = adminBase ?? hookBase;
+  const url = href || (base && orderId ? `${base}${orderId}` : null);
   // No base yet, or a synthetic row with no real order id — plain text.
-  if (!base || !orderId) return <span className={className}>{name}</span>;
+  if (!url) return <span className={className}>{name}</span>;
   return (
     <a
-      href={`${base}${orderId}`}
+      href={url}
       target="_blank"
       rel="noopener noreferrer"
       onClick={e => e.stopPropagation()}

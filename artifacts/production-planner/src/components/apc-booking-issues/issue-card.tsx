@@ -13,6 +13,7 @@ import {
   PackageCheck, RotateCcw, Undo2, Loader2, Receipt, ChevronDown,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { ShopifyOrderNumber } from "@/components/shopify-order-link";
 import { PostcodeServiceCard } from "@/components/apc-postcode-service";
 import { issueChips, issueWarnings, shortDay } from "@/lib/booking-issue-chips";
 import type { Availability, BookingIssue, IssueScenario } from "./api";
@@ -120,25 +121,12 @@ export function IssueCard({ issue, h, bare = false }: { issue: BookingIssue; h: 
       )}
 
       <div className={cn(bare ? "px-4 sm:px-5 py-4 space-y-3 flex-1" : "p-5 space-y-4 flex-1", issue.done && !bare && "opacity-75")}>
-        {bare && (
-          <p className="text-sm text-muted-foreground">
-            {issue.wording.explain}
-            {issue.adminUrl && (
-              <> · <a href={issue.adminUrl} target="_blank" rel="noopener noreferrer" className="font-semibold text-primary hover:underline inline-flex items-center gap-1">
-                Open {issue.orderName} in Shopify <ExternalLink className="w-3.5 h-3.5" />
-              </a></>
-            )}
-          </p>
-        )}
+        {/* No "Open #… in Shopify" line here: the order number on the row
+            above is the link (Graeme, 10 Dec 2026). */}
+        {bare && <p className="text-sm text-muted-foreground">{issue.wording.explain}</p>}
         {/* Who and where — the order number is the way into Shopify. */}
         {!bare && <div className="flex flex-wrap items-start gap-x-4 gap-y-1">
-          {issue.adminUrl ? (
-            <a href={issue.adminUrl} target="_blank" rel="noopener noreferrer"
-              className="text-3xl font-black tabular-nums text-primary hover:underline inline-flex items-center gap-1.5"
-              title={`Open ${issue.orderName} in Shopify`}>
-              {issue.orderName} <ExternalLink className="w-5 h-5" />
-            </a>
-          ) : <span className="text-3xl font-black tabular-nums">{issue.orderName}</span>}
+          <ShopifyOrderNumber orderId={issue.orderId} name={issue.orderName} href={issue.adminUrl} className="text-3xl font-black tabular-nums text-primary" />
           <div className="min-w-0 flex-1">
             <p className="text-lg font-semibold leading-tight truncate">{issue.customerName ?? "—"}</p>
             <p className="text-sm text-muted-foreground">
@@ -287,13 +275,22 @@ export function IssueRow({ issue, h, open, onToggle }: { issue: BookingIssue; h:
   ];
   return (
     <div className={cn("rounded-2xl border-2 bg-card overflow-hidden", issue.done ? "border-border" : style.ring, open && "shadow-md")}>
-      <div className={cn("flex items-center", issue.done && !open && "opacity-70")}>
+      <div className={cn("flex items-stretch", issue.done && !open && "opacity-70")}>
+      {/* The order number is the link to the order in Shopify (Graeme,
+          10 Dec 2026: "I was clicking on it and it wasn't working"). A link
+          can't sit inside a button, so the row is three parts: the status
+          icon and the rest of the row open and close it, the number between
+          them opens Shopify. */}
+      <button type="button" onClick={onToggle} aria-label={open ? "Close" : "Open"} tabIndex={-1}
+        className="shrink-0 pl-3 sm:pl-4 pr-2 sm:pr-3 min-h-14 flex items-center hover:bg-secondary/40">
+        {issue.done ? <CheckCircle2 className="w-6 h-6 text-emerald-600" /> : style.icon}
+      </button>
+      <span className="w-[4.75rem] sm:w-[5.5rem] shrink-0 flex items-center">
+        <ShopifyOrderNumber orderId={issue.orderId} name={issue.orderName} href={issue.adminUrl}
+          className="py-3 text-base sm:text-lg font-black tabular-nums text-primary" />
+      </span>
       <button type="button" onClick={onToggle} aria-expanded={open}
-        className="flex-1 min-w-0 text-left pl-3 sm:pl-4 pr-2 py-2.5 min-h-14 flex items-center gap-2 sm:gap-3 hover:bg-secondary/40">
-        <span className="shrink-0">
-          {issue.done ? <CheckCircle2 className="w-6 h-6 text-emerald-600" /> : style.icon}
-        </span>
-        <span className="w-[4.75rem] sm:w-[5.5rem] shrink-0 text-base sm:text-lg font-black tabular-nums">{issue.orderName}</span>
+        className="flex-1 min-w-0 text-left pl-2 sm:pl-3 pr-2 py-2.5 min-h-14 flex items-center gap-2 sm:gap-3 hover:bg-secondary/40">
         <span className="min-w-0 flex-1">
           <span className="block truncate text-base">
             <span className="font-semibold">{issue.customerName ?? "—"}</span>
