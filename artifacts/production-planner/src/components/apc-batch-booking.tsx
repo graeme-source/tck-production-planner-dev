@@ -28,6 +28,7 @@ import {
   Truck, ClipboardCopy, ShieldAlert, ClipboardList,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { ShopifyOrderNumber } from "@/components/shopify-order-link";
 import { bookButtonLabel, defaultSelection } from "@/lib/apc-book-selection";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/hooks/use-toast";
@@ -189,20 +190,8 @@ function OrderLine({ o, tone, adminBase, selectable, checked, onToggle }: {
           link only after booking, so a fix meant hunting the order by hand
           (Graeme, 2026-09-04). stopPropagation keeps the tap off the row's
           tick — the label would otherwise toggle the checkbox too. */}
-      {adminBase ? (
-        <a
-          href={`${adminBase}${o.orderId}`}
-          target="_blank"
-          rel="noopener noreferrer"
-          onClick={e => e.stopPropagation()}
-          className="font-semibold w-[4.5rem] shrink-0 text-primary hover:underline"
-          title={`Open ${o.orderName} in Shopify`}
-        >
-          {o.orderName}
-        </a>
-      ) : (
-        <span className="font-semibold w-[4.5rem] shrink-0">{o.orderName}</span>
-      )}
+      <ShopifyOrderNumber orderId={o.orderId} name={o.orderName} adminBase={adminBase}
+        className="font-semibold w-[4.5rem] shrink-0 text-primary" />
       <span className="flex-1 min-w-0">
         <span className="text-muted-foreground">{o.customerName}</span>
         {(o.problems.length > 0 || o.reviews.length > 0) && (
@@ -641,19 +630,8 @@ export function ApcBatchBookingDialog({ tag, adminBase, onClose, onBooked, onOpe
                       almost always assessed there, and hunting for the order
                       by hand is the slow part. Opens in a new tab so the
                       report stays put while several are checked. */}
-                  {r.adminUrl ? (
-                    <a
-                      href={r.adminUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="font-semibold w-[4.5rem] shrink-0 text-primary hover:underline"
-                      title={`Open ${r.orderName} in Shopify`}
-                    >
-                      {r.orderName}
-                    </a>
-                  ) : (
-                    <span className="font-semibold w-[4.5rem] shrink-0">{r.orderName}</span>
-                  )}
+                  <ShopifyOrderNumber orderId={r.orderId} name={r.orderName} href={r.adminUrl} adminBase={adminBase}
+                    className="font-semibold w-[4.5rem] shrink-0 text-primary" />
                   <span className="flex-1 min-w-0">
                     {r.waybill && <span className="font-mono text-xs">{r.waybill}</span>}
                     {r.reference && r.reference !== r.orderName && (

@@ -8,6 +8,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Loader2, RefreshCw, X } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
+import { ShopifyOrderNumber } from "@/components/shopify-order-link";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 const KEY = ["dispatch-cutoff"] as const;
@@ -81,7 +82,7 @@ export function DispatchCutoffBanner() {
         <ul className="space-y-1">
           {alert.orders.map(o => (
             <li key={o.id} className="text-base">
-              <b>{o.name}</b>{o.customer ? ` · ${o.customer}` : ""} · placed {placedTime(o.placedAt)} · {o.reason}
+              <ShopifyOrderNumber orderId={o.id} name={o.name} className="font-bold" />{o.customer ? ` · ${o.customer}` : ""} · placed {placedTime(o.placedAt)} · {o.reason}
             </li>
           ))}
         </ul>

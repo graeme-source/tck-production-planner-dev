@@ -13,6 +13,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, Loader2, X } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
+import { ShopifyOrderNumber } from "@/components/shopify-order-link";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 
@@ -106,7 +107,11 @@ export function ApcDuplicateConsignmentsCard({ onChanged }: { onChanged?: () => 
       )}
       {d.leftAlone.length > 0 && (
         <p className="text-sm text-amber-900 dark:text-amber-100">
-          Check by hand: {d.leftAlone.map(o => o.orderName ?? o.orderId).join(", ")} — more than one label already printed or sent.
+          Check by hand:{" "}
+          {d.leftAlone.map((o, i) => (
+            <span key={o.orderId}>{i > 0 ? ", " : ""}<ShopifyOrderNumber orderId={o.orderId} name={o.orderName ?? String(o.orderId)} className="font-semibold" /></span>
+          ))}
+          {" "}— more than one label already printed or sent.
         </p>
       )}
 

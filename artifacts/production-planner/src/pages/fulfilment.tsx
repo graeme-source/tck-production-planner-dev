@@ -3186,7 +3186,7 @@ export default function Fulfilment() {
           <div className="rounded-xl border border-border bg-card p-4 space-y-2 text-sm">
             <div className="flex justify-between">
               <span className="text-muted-foreground">Order</span>
-              <span className="font-semibold">{activeOrder.name}</span>
+              <OrderNumber orderId={activeOrder.id} name={activeOrder.name} adminBase={configStatus?.shopifyAdminOrderBase} className="font-semibold" />
             </div>
             <div className="flex justify-between">
               <span className="text-muted-foreground">Customer</span>
@@ -3399,7 +3399,7 @@ export default function Fulfilment() {
           <CheckCircle2 className="w-16 h-16 text-green-500 mx-auto mb-4" />
           <h2 className="text-2xl font-bold text-green-800 dark:text-green-200 mb-1">Order Complete!</h2>
           <p className="text-green-700 dark:text-green-300 mb-4">
-            {activeOrder.name} — {activeOrder.shipping_address?.name ?? activeOrder.customer?.first_name}
+            <OrderNumber orderId={activeOrder.id} name={activeOrder.name} adminBase={configStatus?.shopifyAdminOrderBase} /> — {activeOrder.shipping_address?.name ?? activeOrder.customer?.first_name}
           </p>
           {shipment && (
             <div className="inline-flex items-center gap-2 bg-green-100 dark:bg-green-900/50 px-5 py-3 rounded-xl mb-6">

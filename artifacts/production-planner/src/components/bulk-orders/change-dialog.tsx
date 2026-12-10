@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
+import { ShopifyOrderNumber } from "@/components/shopify-order-link";
 import { call, type BulkAction, type BulkOrderRow, type Filters, type OrderResult, type Preview, type SearchResult } from "./api";
 
 /** Orders per request: small enough that the bar moves and a hiccup loses little. */
@@ -207,7 +208,7 @@ export function ChangeDialog({ action, orders, filters, data, draft, onDraft, on
                 <details className="rounded-xl border-2 border-border p-3 text-sm" open={preview.leftAlone.length <= 5}>
                   <summary className="font-semibold cursor-pointer">{preview.leftAlone.length} left alone</summary>
                   <ul className="mt-2 space-y-1">
-                    {preview.leftAlone.map(l => <li key={l.id}><b>{l.name}</b> — {l.reason}</li>)}
+                    {preview.leftAlone.map(l => <li key={l.id}><ShopifyOrderNumber orderId={l.id} name={l.name} className="font-bold" /> — {l.reason}</li>)}
                   </ul>
                 </details>
               )}
@@ -241,7 +242,7 @@ export function ChangeDialog({ action, orders, filters, data, draft, onDraft, on
                   <div className="font-semibold mb-1">To look at</div>
                   <ul className="space-y-1">
                     {notOk.map(r => (
-                      <li key={r.id}><b>{r.name}</b> — {r.outcome === "moved" ? `moved, but the email didn't go: ${r.emailError}` : r.detail ?? r.emailError ?? "not done"}</li>
+                      <li key={r.id}><ShopifyOrderNumber orderId={r.id} name={r.name} className="font-bold" /> — {r.outcome === "moved" ? `moved, but the email didn't go: ${r.emailError}` : r.detail ?? r.emailError ?? "not done"}</li>
                     ))}
                   </ul>
                 </div>

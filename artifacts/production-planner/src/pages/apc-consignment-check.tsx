@@ -220,6 +220,7 @@ export default function ApcConsignmentCheckPage({ embedded = false }: { embedded
                   <OldBookingPrompt
                     key={r.waybill}
                     waybill={r.waybill}
+                    orderId={r.orderId}
                     orderName={r.orderName}
                     collectionDate={r.collectionDate}
                     reason={r.supersededReason}

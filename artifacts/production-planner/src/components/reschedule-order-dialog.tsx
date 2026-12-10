@@ -14,12 +14,13 @@
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { Loader2, AlertTriangle, CalendarClock, Mail, Tag, CheckCircle2, X, ExternalLink, Truck } from "lucide-react";
+import { Loader2, AlertTriangle, CalendarClock, Mail, Tag, CheckCircle2, X, Truck } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { toast } from "@/hooks/use-toast";
 import { PostcodeServiceCard, type PostcodeServiceFacts } from "@/components/apc-postcode-service";
 import { useOldApcBookings } from "@/components/apc-consignment-check/api";
 import { OldBookingPrompt } from "@/components/apc-consignment-check/old-booking-prompt";
+import { ShopifyOrderNumber } from "@/components/shopify-order-link";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 
@@ -68,7 +69,7 @@ function OldApcBookingsAfterMove({ orderId, orderName }: { orderId: number; orde
   return (
     <div className="space-y-2">
       {data.oldBookings.map(b => (
-        <OldBookingPrompt key={b.waybill} waybill={b.waybill} orderName={orderName} collectionDate={b.collectionDate}
+        <OldBookingPrompt key={b.waybill} waybill={b.waybill} orderId={orderId} orderName={orderName} collectionDate={b.collectionDate}
           reason={b.supersededReason} apcStatus={b.apcStatus} liveInApc={b.liveInApc} />
       ))}
     </div>
@@ -172,17 +173,11 @@ export function RescheduleOrderDialog({ orderId, orderName, fromDate, adminUrl, 
         <div className="flex items-center gap-3 px-5 py-4 border-b border-border">
           <CalendarClock className="w-5 h-5 text-amber-600" />
           <div className="flex-1 min-w-0">
-            <h2 className="text-xl font-bold leading-tight">Move {orderName}{preview?.customerName ? ` — ${preview.customerName}` : ""}</h2>
+            <h2 className="text-xl font-bold leading-tight">Move <ShopifyOrderNumber orderId={orderId} name={orderName} href={adminUrl} />{preview?.customerName ? ` — ${preview.customerName}` : ""}</h2>
             <p className="text-sm text-muted-foreground">
               to {initialDate && initialDate < fromDate ? "an earlier" : "a later"} delivery date · currently {fromDate}
             </p>
           </div>
-          {adminUrl && (
-            <a href={adminUrl} target="_blank" rel="noopener noreferrer"
-               className="text-xs text-primary hover:underline inline-flex items-center gap-1">
-              Shopify <ExternalLink className="w-3 h-3" />
-            </a>
-          )}
           <button onClick={onClose} aria-label="Close" className="h-11 w-11 shrink-0 rounded-xl border-2 border-border flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-secondary/60"><X className="w-5 h-5" /></button>
         </div>
 

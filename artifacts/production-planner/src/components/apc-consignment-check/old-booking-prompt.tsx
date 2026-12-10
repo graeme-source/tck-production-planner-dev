@@ -10,10 +10,13 @@
 import { useState } from "react";
 import { AlertTriangle, Ban, CheckCircle2, Loader2 } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
+import { ShopifyOrderNumber } from "@/components/shopify-order-link";
 import { useCancelInApc, useCancelDecision, friendlyDay } from "./api";
 
-export function OldBookingPrompt({ waybill, orderName, collectionDate, reason, apcStatus, liveInApc }: {
+export function OldBookingPrompt({ waybill, orderId, orderName, collectionDate, reason, apcStatus, liveInApc }: {
   waybill: string;
+  /** The Shopify order id, so the order number can be the link to it. */
+  orderId?: number | null;
   orderName?: string | null;
   collectionDate: string | null;
   reason: string | null;
@@ -44,7 +47,7 @@ export function OldBookingPrompt({ waybill, orderName, collectionDate, reason, a
           <p className="text-lg font-bold text-amber-950 dark:text-amber-100 break-words">
             Old APC booking <span className="font-mono">{waybill}</span>
             {liveInApc === false ? " is no longer live" : liveInApc ? " is still live" : " may still be live"}
-            {orderName ? ` (${orderName})` : ""} — Cancel it in APC?
+            {orderName ? <> (<ShopifyOrderNumber orderId={orderId} name={orderName} />)</> : ""} — Cancel it in APC?
           </p>
           <p className="text-sm text-amber-900/80 dark:text-amber-200/80 mt-1">
             Collection {friendlyDay(collectionDate)}

@@ -17,11 +17,14 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { cn } from "@/lib/utils";
 import { toast } from "@/hooks/use-toast";
 import { showQueuedOrder } from "@/lib/queued-bags-show";
+import { ShopifyOrderNumber } from "@/components/shopify-order-link";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 
 export interface QueuedBagOrder {
   id: number;
+  /** The Shopify order id (the server has always sent it). */
+  shopifyOrderId?: number;
   orderName: string;
   customerName: string | null;
   deliveryDate: string;
@@ -122,7 +125,7 @@ function QueuedBagOrderDialog({ order, onClose }: { order: QueuedBagOrder | null
           <>
             <DialogHeader>
               <DialogTitle className="text-xl">
-                {order.orderName}{order.customerName ? <span className="font-normal text-muted-foreground"> · {order.customerName}</span> : null}
+                <ShopifyOrderNumber orderId={order.shopifyOrderId} name={order.orderName} />{order.customerName ? <span className="font-normal text-muted-foreground"> · {order.customerName}</span> : null}
               </DialogTitle>
               <DialogDescription>Queued 8-pack bag order — its bags go on the plan for its make day when that plan is saved.</DialogDescription>
             </DialogHeader>

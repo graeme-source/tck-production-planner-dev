@@ -104,6 +104,8 @@ function SortIcon({ col, sortCol, sortDir }: { col: SortCol; sortCol: SortCol; s
 }
 
 interface TagResult {
+  /** The Shopify order id, once Shopify has found the order. */
+  orderId?: number | null;
   orderName: string;
   customerName: string | null;
   alreadyTagged: boolean;
@@ -162,7 +164,7 @@ export default function Dispatches() {
       } else {
         const customer = data.order?.customer;
         const customerName = customer ? `${customer.first_name ?? ""} ${customer.last_name ?? ""}`.trim() || null : null;
-        setTagHistory(prev => [{ orderName: data.order?.name ?? orderName, customerName, alreadyTagged: data.alreadyTagged, success: true }, ...prev]);
+        setTagHistory(prev => [{ orderId: data.order?.id ?? null, orderName: data.order?.name ?? orderName, customerName, alreadyTagged: data.alreadyTagged, success: true }, ...prev]);
       }
     } catch {
       setTagHistory(prev => [{ orderName, customerName: null, alreadyTagged: false, success: false, error: "Network error — check connection" }, ...prev]);
@@ -434,7 +436,7 @@ export default function Dispatches() {
                       : <XCircle className="w-5 h-5 flex-shrink-0 mt-0.5 text-red-500" />}
                     <div className="min-w-0 flex-1">
                       <div className="flex items-baseline gap-2">
-                        <span className="font-mono font-bold text-sm">{r.orderName}</span>
+                        <ShopifyOrderNumber orderId={r.orderId} name={r.orderName} className="font-mono font-bold text-sm" />
                         {r.customerName && <span className="text-xs text-muted-foreground truncate">— {r.customerName}</span>}
                       </div>
                       <p className={`text-xs mt-0.5 ${r.success ? (r.alreadyTagged ? "text-muted-foreground" : "text-emerald-700 dark:text-emerald-300") : "text-red-700 dark:text-red-300"}`}>

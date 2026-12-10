@@ -59,6 +59,7 @@ import { benchmarkDays, dayForecast, londonHoursGone, shareOfDayDone, type KpiId
 import { PeriodChange, previousCaption, usePreviousPeriod } from "@/components/period-change";
 import { completeSpend } from "@/lib/period-compare";
 import { useEmailRevenue } from "@/components/email-revenue-card";
+import { ShopifyOrderNumber } from "@/components/shopify-order-link";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 
@@ -559,7 +560,7 @@ function OrderTable({
               key={order.id}
               className="border-b border-border/50 hover:bg-secondary/30 transition-colors"
             >
-              <td className="py-3 px-4 font-medium text-primary">{order.orderNumber}</td>
+              <td className="py-3 px-4 font-medium text-primary"><ShopifyOrderNumber orderId={order.id} name={order.orderNumber} /></td>
               <td className="py-3 px-4">{order.customerName}</td>
               <td className="py-3 px-4 text-muted-foreground">
                 {format(new Date(order.date + "T00:00:00"), "d MMM yyyy")}

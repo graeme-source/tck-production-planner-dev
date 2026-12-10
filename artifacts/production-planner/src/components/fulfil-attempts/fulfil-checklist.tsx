@@ -25,6 +25,7 @@ import { cn } from "@/lib/utils";
 import { forgetOrder, type QueueEntry } from "@/lib/fulfil-queue";
 import { labelEnding, shouldHaveGoneWords, whenWords } from "@/lib/fulfil-flag-words";
 import { useNow } from "./fulfil-attempt-flag";
+import { ShopifyOrderNumber } from "@/components/shopify-order-link";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 
@@ -183,7 +184,7 @@ export function FulfilChecklist({ orderId, local, customerName, onBack }: {
             {(data.firstAttemptBy ?? (local ? "this screen" : null)) && <> by <strong>{data.firstAttemptBy ?? "this screen"}</strong></>}, but Shopify never got it.
           </p>
         )}
-        <p className="text-base">Order <strong>{data.orderName}</strong>{who && <> · <strong>{who}</strong></>}{ending && <> · label ending <strong className="font-mono">{ending}</strong></>}</p>
+        <p className="text-base">Order <ShopifyOrderNumber orderId={orderId} name={data.orderName} className="font-bold" />{who && <> · <strong>{who}</strong></>}{ending && <> · label ending <strong className="font-mono">{ending}</strong></>}</p>
         {data.previousChecks.length > 0 && (
           <p className="text-xs">Checked before: {data.previousChecks.map(c => `${whenWords(c.at, now)} ${c.by ?? "someone"} — ${c.found ? "found it" : "couldn't find it"}`).join("; ")}</p>
         )}

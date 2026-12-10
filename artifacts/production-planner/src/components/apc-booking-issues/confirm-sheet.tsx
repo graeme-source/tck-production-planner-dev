@@ -10,10 +10,13 @@ import { useEffect, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Loader2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { ShopifyOrderNumber } from "@/components/shopify-order-link";
 
-export function ConfirmSheet({ title, orderName, customerName, children, confirmLabel, onConfirm, onClose, busy, tone = "primary", confirmDisabled }: {
+export function ConfirmSheet({ title, orderName, adminUrl, customerName, children, confirmLabel, onConfirm, onClose, busy, tone = "primary", confirmDisabled }: {
   title: string;
   orderName: string;
+  /** The order's Shopify admin page: makes the number at the top the link to it. */
+  adminUrl?: string | null;
   customerName: string | null;
   children?: ReactNode;
   confirmLabel: string;
@@ -39,7 +42,7 @@ export function ConfirmSheet({ title, orderName, customerName, children, confirm
         <div className="flex items-start gap-3 px-5 py-4 border-b border-border">
           <div className="flex-1 min-w-0">
             <p className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">{title}</p>
-            <p className="text-3xl font-black tabular-nums leading-tight mt-1">{orderName}</p>
+            <p className="text-3xl font-black tabular-nums leading-tight mt-1">{adminUrl ? <ShopifyOrderNumber name={orderName} href={adminUrl} /> : orderName}</p>
             {customerName && <p className="text-lg font-semibold text-muted-foreground">{customerName}</p>}
           </div>
           <button onClick={onClose} disabled={busy} aria-label="Close"

@@ -28,6 +28,7 @@ import { ConfirmSheet } from "./confirm-sheet";
 import { SendIssuesToManager } from "./send-to-manager";
 import { IssueRow, type CardHandlers } from "./issue-card";
 import { stableIssueOrder } from "@/lib/booking-issue-chips";
+import { ShopifyOrderNumber } from "@/components/shopify-order-link";
 import {
   BOOKING_ISSUES_KEY, useBookingIssuesToday, useCantDeliverPreview, useDealtWith, useEscalateIssue,
   useRefundTick, useRetryIssues, useSendCantDeliverEmail, type BookingIssue,
@@ -261,7 +262,7 @@ export function BookingIssuesReport({ onClose, onChanged }: {
       </div>
 
       {pending?.kind === "email" && (
-        <ConfirmSheet title="Send the “can't deliver” email to" orderName={pending.issue.orderName} customerName={pending.issue.customerName}
+        <ConfirmSheet title="Send the “can't deliver” email to" orderName={pending.issue.orderName} adminUrl={pending.issue.adminUrl} customerName={pending.issue.customerName}
           confirmLabel={`Send to ${pending.issue.customerName?.split(/\s+/)[0] ?? "the customer"}`} tone="danger"
           onConfirm={confirmPending} onClose={() => setPending(null)} busy={sendEmail.isPending}>
           <p className="text-base flex items-center gap-2 font-semibold"><Mail className="w-5 h-5" /> Exactly what the customer will receive:</p>
@@ -270,7 +271,7 @@ export function BookingIssuesReport({ onClose, onChanged }: {
       )}
 
       {pending?.kind === "escalate" && (
-        <ConfirmSheet title="Escalate to a manager" orderName={pending.issue.orderName} customerName={pending.issue.customerName}
+        <ConfirmSheet title="Escalate to a manager" orderName={pending.issue.orderName} adminUrl={pending.issue.adminUrl} customerName={pending.issue.customerName}
           confirmLabel="Send to the managers" tone="primary" onConfirm={confirmPending} onClose={() => setPending(null)} busy={escalate.isPending}
           confirmDisabled={(data?.escalateTo.length ?? 0) === 0}>
           <p className="text-base flex items-start gap-2"><Megaphone className="w-5 h-5 shrink-0 mt-0.5 text-violet-600" />
@@ -286,7 +287,7 @@ export function BookingIssuesReport({ onClose, onChanged }: {
       )}
 
       {pending?.kind === "retry" && (
-        <ConfirmSheet title={`Book again with APC${pending.code ? ` on ${pending.code}` : ""}`} orderName={pending.issue.orderName} customerName={pending.issue.customerName}
+        <ConfirmSheet title={`Book again with APC${pending.code ? ` on ${pending.code}` : ""}`} orderName={pending.issue.orderName} adminUrl={pending.issue.adminUrl} customerName={pending.issue.customerName}
           confirmLabel={`Yes — book ${pending.issue.orderName}`} tone="danger" onConfirm={confirmPending} onClose={() => setPending(null)} busy={retry.isPending}>
           <p className="text-base">This raises a real, chargeable consignment with APC for delivery {shortDay(pending.issue.dispatchTag)}. The order is re-read from Shopify first, so any fix you made there is used, and APC is asked whether it already holds one — nothing is booked twice.</p>
         </ConfirmSheet>
@@ -296,7 +297,7 @@ export function BookingIssuesReport({ onClose, onChanged }: {
         <ConfirmSheet title={`Book ${pending.issues.length} orders again with APC`} orderName={pending.issues.map(i => i.orderName).join(", ")} customerName={null}
           confirmLabel={`Yes — book all ${pending.issues.length}`} tone="danger" onConfirm={confirmPending} onClose={() => setPending(null)} busy={retry.isPending}>
           <ul className="text-base space-y-1">
-            {pending.issues.map(i => <li key={i.id}><strong>{i.orderName}</strong> — {i.customerName ?? "—"} · {i.postcode ?? ""}</li>)}
+            {pending.issues.map(i => <li key={i.id}><ShopifyOrderNumber name={i.orderName} href={i.adminUrl} className="font-bold" /> — {i.customerName ?? "—"} · {i.postcode ?? ""}</li>)}
           </ul>
           <p className="text-base">Real, chargeable consignments. Orders that APC refused for a postcode reason will most likely fail again.</p>
         </ConfirmSheet>
