@@ -160,12 +160,15 @@ function Sparkline({ points, target, band, caption }: { points: SparkPoint[]; ta
  *  ROAS for that particular day only, not the average on that day"). The big
  *  number above stays the window's figure; the line still shows the rolling
  *  figure across 30 days on hover/drag. Coloured against the card's target. */
-function LastSevenDays({ points, dayOnly, target, caption, expandId }: {
+function LastSevenDays({ points, dayOnly, spendByDay, target, caption, expandId }: {
   /** The card's rolling figure as it stood each day — the coloured column. */
   points: SparkPoint[];
   /** Each day on its own (that day's sales ÷ that day's spend), shown plain
    *  to the left of the rolling figure, like Graeme's sheet (2026-10-14). */
   dayOnly?: SparkPoint[];
+  /** That day's ad spend, shown plain to the left of "That day" so the ROAS
+   *  can be read against how much was spent (Graeme, 2026-12-10). */
+  spendByDay?: Map<string, number | null>;
   target: number;
   caption: string;
   /** Set on the 30-day cards: the list can open to every day of the window
@@ -187,12 +190,18 @@ function LastSevenDays({ points, dayOnly, target, caption, expandId }: {
   };
   const dayBy = new Map((dayOnly ?? []).map(p => [p.date, p.percent]));
   const pct = (v: number | null | undefined) => (v == null ? "—" : `${Math.round(v)}%`);
+  const showSpend = !!dayOnly && !!spendByDay;
+  const spent = (date: string) => {
+    const v = spendByDay?.get(date);
+    return v == null ? "—" : `£${Math.round(v).toLocaleString("en-GB")}`;
+  };
   return (
     <div className="space-y-px" aria-label={expandable ? shownCaption : `Last 7 days — ${caption}`}>
       <div className="flex items-center justify-between gap-2 px-1 pb-0.5 text-xs text-muted-foreground">
         <span>{dayOnly ? "Last 7 days" : shownCaption}</span>
         {dayOnly && (
           <span className="flex items-center gap-2">
+            {showSpend && <span className="w-14 text-right">Spent</span>}
             <span className="w-14 text-right">That day</span>
             <span className="w-14 text-right">{caption}</span>
           </span>
@@ -205,6 +214,7 @@ function LastSevenDays({ points, dayOnly, target, caption, expandId }: {
           <div key={p.date} className="flex items-center justify-between gap-2 px-1 text-[13px] leading-5">
             <span className="text-muted-foreground">{d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "Europe/London" })}</span>
             <span className="flex items-center gap-2">
+              {showSpend && <span className="w-14 text-right tabular-nums text-foreground">{spent(p.date)}</span>}
               {dayOnly && <span className="w-14 text-right tabular-nums text-foreground">{pct(dayBy.get(p.date))}</span>}
               <span
                 className={cn("w-14 text-right rounded px-1.5 font-bold tabular-nums", !shade && "bg-secondary text-muted-foreground", shade && (shade.darkBackground ? "text-white" : "text-stone-900"))}
@@ -231,7 +241,7 @@ function LastSevenDays({ points, dayOnly, target, caption, expandId }: {
 }
 
 function RoasCard({
-  title, qualifier, result, target, settings, spark, daily, dailyCaption, dayListId, sparkCaption, window: win, revenueLabel, onShowHistory, previous, previousWindow,
+  title, qualifier, result, target, settings, spark, daily, dailySpend, dailyCaption, dayListId, sparkCaption, window: win, revenueLabel, onShowHistory, previous, previousWindow,
 }: {
   /** The same measure over the window straight before, for the up/down arrow. */
   previous?: RoasResult;
@@ -248,6 +258,8 @@ function RoasCard({
    *  cards — Graeme, 2026-10-14: "change these two panels back to
    *  averages… leaving the 7-day one showing… each of those days"). */
   daily?: SparkPoint[];
+  /** Ad spend per day, for the "Spent" column beside "That day". */
+  dailySpend?: Map<string, number | null>;
   /** Caption over the list when it shows the rolling figure. */
   dailyCaption?: string;
   /** Lets the day list open to the whole window (30-day cards only). */
@@ -305,7 +317,7 @@ function RoasCard({
           </div>
         </div>
         <Sparkline points={spark} target={target} band={band} caption={sparkCaption} />
-        <LastSevenDays points={spark} dayOnly={daily} target={target} caption={dailyCaption ?? "Average as it stood each day"} expandId={dayListId} />
+        <LastSevenDays points={spark} dayOnly={daily} spendByDay={dailySpend} target={target} caption={dailyCaption ?? "Average as it stood each day"} expandId={dayListId} />
         {onShowHistory && (
           <button
             type="button"
@@ -373,6 +385,7 @@ export function AdEfficiencyRow() {
       sparkNc30: rollingSeries(days, "newCustomer", 30, lastDay),
       spark30: rollingSeries(days, "total", 30, lastDay),
       dailyNc: rollingSeries(days, "newCustomer", 1, lastDay, 7),
+      spendByDay: new Map(days.map(d => [d.date, d.spend])),
     };
   }, [days, windows, before, settings, trend.data, lastDay]);
 
@@ -408,6 +421,7 @@ export function AdEfficiencyRow() {
               settings={settings}
               spark={view.spark7}
               daily={view.dailyNc}
+              dailySpend={view.spendByDay}
               dailyCaption="7-day avg"
               onShowHistory={() => setHistoryOpen(true)}
               sparkCaption="Rolling 7-day, last 30 days"
