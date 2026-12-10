@@ -63,6 +63,33 @@ describe("mergeMarinadeLinesIntoMainPrep", () => {
     expect(entry.totalQty).toBe(5);
   });
 
+  // Graeme, 10 Dec 2026: Raw Meat split the beef into two trays but Main
+  // Prep showed the mushrooms as one total. Main Prep follows the trays.
+  it("splits a line into one tin per tray of its meat, each the tray's share", () => {
+    const map = new Map<number, MainPrepEntry>();
+    mergeMarinadeLinesIntoMainPrep(map, [{ ...beefLine, trays: 2 }], new Map([[MUSHROOMS, info("Chestnut Mushrooms")]]));
+    const entry = map.get(MUSHROOMS)!;
+    expect(entry.totalQty).toBe(4.5);
+    expect(entry.recipes[0]).toEqual(expect.objectContaining({ qtyForRecipe: 4.5, tinCount: 2, qtyPerTin: 2.25 }));
+  });
+  it("gives each tin the same whole-gram share Raw Meat shows per tray", () => {
+    const map = new Map<number, MainPrepEntry>();
+    mergeMarinadeLinesIntoMainPrep(map, [{ ...beefLine, grams: 1000, trays: 3 }], new Map([[MUSHROOMS, info("Chestnut Mushrooms")]]));
+    expect(map.get(MUSHROOMS)!.recipes[0]).toEqual(expect.objectContaining({ tinCount: 3, qtyPerTin: 0.333 }));
+  });
+  it("stays one tin when the meat is not split into trays", () => {
+    for (const trays of [null, 0, undefined]) {
+      const map = new Map<number, MainPrepEntry>();
+      mergeMarinadeLinesIntoMainPrep(map, [{ ...beefLine, trays }], new Map([[MUSHROOMS, info("Chestnut Mushrooms")]]));
+      expect(map.get(MUSHROOMS)!.recipes[0]).toEqual(expect.objectContaining({ tinCount: 1, qtyPerTin: 4.5 }));
+    }
+  });
+  it("adds up the tins when the ingredient goes onto two meats", () => {
+    const map = new Map<number, MainPrepEntry>();
+    mergeMarinadeLinesIntoMainPrep(map, [{ ...beefLine, trays: 2 }, { ...beefLine, grams: 1500, trays: 1 }], new Map([[MUSHROOMS, info("Chestnut Mushrooms")]]));
+    expect(map.get(MUSHROOMS)!.recipes[0]).toEqual(expect.objectContaining({ qtyForRecipe: 6, tinCount: 3, qtyPerTin: 2 }));
+  });
+
   it("keeps two recipes' lines apart", () => {
     const map = new Map<number, MainPrepEntry>();
     mergeMarinadeLinesIntoMainPrep(

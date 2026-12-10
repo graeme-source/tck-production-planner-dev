@@ -60,6 +60,22 @@ export interface MarinadeLineForMainPrep {
   /** The sub-recipe the line sits inside, when it came from one. */
   viaSubRecipeId: number | null;
   viaSubRecipeName: string | null;
+  /** The trays the Raw Meat screen splits this line's meat into (Graeme,
+   *  10 Dec 2026: "follow whatever the raw section says with the tin number
+   *  and the split"). Null/absent/0 = the meat isn't split: one tin. */
+  trays?: number | null;
+}
+
+/** An amount already in the ingredient's unit, rounded as the list rounds. */
+function roundInUnit(qty: number, unit: string): number {
+  const u = unit.toLowerCase();
+  return u === "kg" || u === "l" ? Math.round(qty * 1000) / 1000 : Math.round(qty);
+}
+
+/** The meat's trays when it is split into trays, else 0. */
+function traysOf(line: MarinadeLineForMainPrep): number {
+  const n = Math.floor(Number(line.trays) || 0);
+  return n > 0 ? n : 0;
 }
 
 /** Grams in the ingredient's own unit, rounded the way the list rounds. A
@@ -80,6 +96,9 @@ export function gramsInUnit(grams: number, unit: string): number {
  * - Two lines for the same recipe and origin (the ingredient linked to two
  *   meats) are one prep job: their weights add up.
  * - A line whose ingredient is unknown, or that weighs nothing, is left out.
+ * - One tin per tray of the meat it goes onto, each holding that tray's
+ *   share — the same number and the same weight Raw Meat shows per tray, so
+ *   it can be prepped straight into the tins that go on the trays.
  */
 export function mergeMarinadeLinesIntoMainPrep(
   map: Map<number, MainPrepEntry>,
@@ -87,6 +106,9 @@ export function mergeMarinadeLinesIntoMainPrep(
   infoById: Map<number, MainPrepIngredientInfo>,
 ): void {
   const added = new Map<string, MainPrepRecipeShare>();
+  /** Per share: trays of its split meats, and whether an unsplit meat (one
+   *  tin, however many such meats) is in it too. */
+  const tinParts = new Map<string, { trays: number; unsplit: boolean }>();
   for (const line of lines) {
     if (!(line.grams > 0)) continue;
     let entry = map.get(line.ingredientId);
@@ -100,10 +122,18 @@ export function mergeMarinadeLinesIntoMainPrep(
     if (!(qty > 0)) continue;
     entry.totalQty += qty;
     const key = `${line.ingredientId}:${line.recipeId}:${line.viaSubRecipeId ?? 0}`;
+    const trays = traysOf(line);
+    const parts = tinParts.get(key) ?? { trays: 0, unsplit: false };
+    parts.trays += trays;
+    if (trays === 0) parts.unsplit = true;
+    tinParts.set(key, parts);
+    const tins = parts.trays + (parts.unsplit ? 1 : 0);
     const share = added.get(key);
     if (share) {
+      // The same ingredient on a second meat: its trays are more tins.
       share.qtyForRecipe += qty;
-      share.qtyPerTin += qty;
+      share.tinCount = tins;
+      share.qtyPerTin = roundInUnit(share.qtyForRecipe / share.tinCount, entry.unit);
       continue;
     }
     const fresh: MainPrepRecipeShare = {
@@ -113,8 +143,8 @@ export function mergeMarinadeLinesIntoMainPrep(
       qtyForRecipe: qty,
       tinSize: null,
       maxBatchesPerTin: null,
-      tinCount: 1,
-      qtyPerTin: qty,
+      tinCount: tins,
+      qtyPerTin: tins > 1 ? gramsInUnit(line.grams / tins, entry.unit) : qty,
       isOverridden: false,
       isFillingMix: false,
       subRecipeOriginId: line.viaSubRecipeId,
