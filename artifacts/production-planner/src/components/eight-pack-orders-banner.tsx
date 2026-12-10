@@ -10,6 +10,7 @@ import { OrderDateCalendar } from "@/components/order-date-calendar";
 import { useEightPackBagsOnHand } from "@/components/eight-pack-bags-on-hand";
 import { allocateBagsOnHand } from "@/lib/eight-pack-shortfall";
 import { packLabel, packTotals } from "@/lib/pack-label";
+import { bagMakeDays } from "@workspace/business-days";
 
 const BASE = import.meta.env.BASE_URL?.replace(/\/$/, "") ?? "";
 
@@ -143,13 +144,11 @@ function evaluate(order: QueueOrder, deliveryDate: string, productionDate: strin
 // The PICKER passes today — today stays choosable all day as a deliberate
 // override (Graeme, 2026-12-09). The DEFAULT passes the cutoff day (today
 // before 7 a.m., tomorrow after it — Graeme, 2026-08-25).
-function productionCandidates(deliveryDate: string, earliestProduction: string): string[] {
-  const out: string[] = [];
-  for (let back = 3; back >= 1; back--) {
-    const d = addDaysStr(deliveryDate, -back);
-    if (d >= earliestProduction) out.push(d);
-  }
-  return out;
+// A Tuesday delivery's PICKER also offers the Friday before (Graeme,
+// 10 Dec 2026) — the rule is shared with the server: bagMakeDays. The
+// default never picks that Friday by itself.
+function productionCandidates(deliveryDate: string, earliestProduction: string, forPicker = false): string[] {
+  return bagMakeDays(deliveryDate, earliestProduction, { withFridayBefore: forPicker });
 }
 
 // Default production day: the EARLIEST candidate whose plan already has every
@@ -411,7 +410,7 @@ function ReviewDialog({ data, onClose, onProcessed }: { data: QueuePayload; onCl
     const collectionOptions = collectionDateOptions(delivery, data.today);
     const isWholesale = order.kind === "wholesale_2pack";
     // Choosable from today; the default (above) still starts at the cutoff day.
-    const prodCandidates = productionCandidates(delivery, data.today);
+    const prodCandidates = productionCandidates(delivery, data.today, true);
     // 2-pack-only orders are limited by the 14:00 despatch cutoff, not by
     // production, so they get their own (possibly earlier) delivery options.
     const kindDates = (isWholesale ? data.wholesaleDeliveryDates : undefined) ?? data.deliveryDates;
@@ -514,7 +513,7 @@ function ReviewDialog({ data, onClose, onProcessed }: { data: QueuePayload; onCl
                     value={production}
                     onChange={e => pickProduction(e.target.value)}
                     className="px-2 py-1.5 border border-border rounded-lg text-sm bg-background"
-                    title="Which production plan the bags go on — up to 3 days before delivery. Defaults to the earliest plan that already has these products."
+                    title="Which production plan the bags go on — up to 3 days before delivery (a Tuesday delivery can also use the Friday before). Defaults to the earliest plan that already has these products."
                   >
                     {prodCandidates.map(d => {
                       const s = evaluateProduction(order, d, data.plansByDespatchDate);

@@ -38,6 +38,7 @@ import {
 } from "../lib/production-cutoff";
 import { getRecentUnfulfilledOrders, getOrderById, addTagsToOrder, removeTagFromOrder } from "../services/shopify";
 import { z } from "zod";
+import { earliestBagMakeDay } from "@workspace/business-days";
 import { validate } from "../middleware/validate";
 import { applyQueuedBags, listQueuedBagOrders } from "../services/queued-bags";
 import { suggestDeliveryDateFromNote } from "../lib/note-delivery-date";
@@ -373,9 +374,10 @@ router.post("/process", async (req, res) => {
     return;
   }
   // No more than three days ahead of delivery (Graeme, 2026-08): bags made
-  // earlier than that arrive with too little life left.
-  if (requestedProductionDate && requestedProductionDate < addDays(deliveryDate, -3)) {
-    res.status(400).json({ error: `Production day can be at most 3 days before delivery (${addDays(deliveryDate, -3)} at the earliest for delivery ${deliveryDate}).` });
+  // earlier than that arrive with too little life left. A Tuesday delivery
+  // may also use the Friday before (10 Dec 2026) — earliestBagMakeDay.
+  if (requestedProductionDate && requestedProductionDate < earliestBagMakeDay(deliveryDate)) {
+    res.status(400).json({ error: `Production day can be at most 3 days before delivery (${earliestBagMakeDay(deliveryDate)} at the earliest for delivery ${deliveryDate}).` });
     return;
   }
 
@@ -574,8 +576,8 @@ router.post("/queue-order", validate(queueBody), async (req, res) => {
     res.status(400).json({ error: `Production day must be on or before the dispatch day (${despatchDate} for delivery ${deliveryDate}).` });
     return;
   }
-  if (productionDate < addDays(deliveryDate, -3)) {
-    res.status(400).json({ error: `Production day can be at most 3 days before delivery (${addDays(deliveryDate, -3)} at the earliest).` });
+  if (productionDate < earliestBagMakeDay(deliveryDate)) {
+    res.status(400).json({ error: `Production day can be at most 3 days before delivery (${earliestBagMakeDay(deliveryDate)} at the earliest).` });
     return;
   }
   const earliestAllowed = earliestSelectableProductionDay();
