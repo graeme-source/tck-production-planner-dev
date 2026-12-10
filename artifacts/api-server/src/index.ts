@@ -3431,6 +3431,11 @@ async function startup() {
     const { startLeanTodoScheduler } = await import("./lib/lean-todo-scheduler");
     startLeanTodoScheduler();
 
+    // Monday 7am: last week's leftover-filling report lands on the founder's
+    // to-do list (Graeme, 10 Dec 2026) — hourly idempotent check.
+    const { startFillingReportScheduler } = await import("./lib/filling-report-scheduler");
+    startFillingReportScheduler();
+
     // The 2:16 check for orders that have missed tomorrow's run.
     const { startDispatchCutoffScheduler } = await import("./lib/dispatch-cutoff");
     startDispatchCutoffScheduler();
