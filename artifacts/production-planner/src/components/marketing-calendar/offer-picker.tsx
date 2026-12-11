@@ -65,7 +65,7 @@ export function OfferPicker({ value, onChange, disabled }: {
               }}
               maxLength={300}
               placeholder="Type or pick an offer, e.g. Free pack on orders over £39.95"
-              className="flex-1 min-w-0 px-4 py-2.5 rounded-xl border-2 border-border bg-background text-base focus:outline-none focus:border-primary"
+              className="flex-1 min-w-0 px-3 py-2.5 rounded-xl border border-border bg-background text-base focus:outline-none focus:border-primary"
               aria-label="Add an offer"
             />
             <button

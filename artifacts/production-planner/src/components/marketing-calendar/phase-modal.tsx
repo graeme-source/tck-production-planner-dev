@@ -21,7 +21,7 @@ import { AlertTriangle, Check, ExternalLink, History, Loader2, Package, Sparkles
 import {
   CUSTOMER_GROUPS, CUSTOMER_GROUP_LABELS, formatRange,
 } from "@workspace/marketing-calendar";
-import { ColourPicker } from "./colour-picker";
+import { ColourButton } from "./colour-picker";
 import { useAuth } from "@/contexts/auth-context";
 import { useAutosave, type AutosaveState } from "@/hooks/use-autosave";
 import { SaveChip } from "@/components/save-chip";
@@ -231,7 +231,7 @@ export function PhaseModal({ phaseId, newOn, onClose }: {
   const body = (
     <div className="fixed inset-0 z-[130] bg-black/60 flex items-center justify-center p-2 sm:p-6" onClick={() => void close()}>
       <div
-        className="bg-card border-2 border-border rounded-2xl shadow-2xl w-full max-w-2xl max-h-[92dvh] flex flex-col overflow-hidden"
+        className="bg-card border-2 border-border rounded-2xl shadow-2xl w-full max-w-6xl max-h-[92dvh] flex flex-col overflow-hidden"
         onClick={e => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
@@ -287,73 +287,80 @@ export function PhaseModal({ phaseId, newOn, onClose }: {
           )}
 
           <fieldset disabled={deleted} className="space-y-5 disabled:opacity-60">
-            <Field label="Name">
-              <input
-                value={draft.title}
-                onChange={e => setField("title", e.target.value)}
-                onBlur={() => void fields.flush()}
-                placeholder="e.g. Halloween Week"
-                autoFocus={id == null}
-                disabled={isTestBox}
-                maxLength={160}
-                className="w-full px-4 py-3 rounded-xl border-2 border-border bg-background text-lg font-semibold focus:outline-none focus:border-primary disabled:opacity-60"
-              />
-            </Field>
-
-            <div className="grid grid-cols-2 gap-3">
+            {/* Name and dates on one line on a wide screen. */}
+            <div className="grid grid-cols-2 lg:grid-cols-[minmax(0,1fr)_11rem_11rem] gap-3">
+              <div className="col-span-2 lg:col-span-1">
+                <Field label="Name">
+                  <input
+                    value={draft.title}
+                    onChange={e => setField("title", e.target.value)}
+                    onBlur={() => void fields.flush()}
+                    placeholder="e.g. Halloween Week"
+                    autoFocus={id == null}
+                    disabled={isTestBox}
+                    maxLength={160}
+                    className={cn(INPUT, "font-semibold")}
+                  />
+                </Field>
+              </div>
               <Field label="Starts">
                 <input type="date" value={draft.startDate} disabled={isTestBox}
                   onChange={e => setDates(e.target.value, draft.endDate < e.target.value ? e.target.value : draft.endDate)}
-                  className="w-full px-3 py-2.5 rounded-xl border-2 border-border bg-background text-base disabled:opacity-60" />
+                  className={INPUT} />
               </Field>
               <Field label="Ends">
                 <input type="date" value={draft.endDate} disabled={isTestBox} min={draft.startDate}
                   onChange={e => setDates(draft.startDate, e.target.value)}
-                  className="w-full px-3 py-2.5 rounded-xl border-2 border-border bg-background text-base disabled:opacity-60" />
+                  className={INPUT} />
               </Field>
             </div>
             {datesInvalid && <p className="text-sm text-destructive -mt-3">The end date can't be before the start.</p>}
 
-            <Field label="Offers" hint="optional — pick from the list or type a new one">
-              <OfferPicker value={draft.offers} onChange={v => setNow("offers", v)} disabled={deleted} />
-            </Field>
+            {/* Wide screen: what's on offer and who for on the left, notes on the right. */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 lg:gap-6">
+              <div className="space-y-5">
+                <Field label="Offers" hint="pick from the list or type a new one">
+                  <OfferPicker value={draft.offers} onChange={v => setNow("offers", v)} disabled={deleted} />
+                </Field>
 
-            <Field label="Customers" hint="optional">
-              <div className="flex flex-wrap gap-2">
-                {CUSTOMER_GROUPS.map(g => (
-                  <button
-                    key={g}
-                    type="button"
-                    onClick={() => setNow("customerGroup", g)}
-                    aria-pressed={draft.customerGroup === g}
-                    className={cn(
-                      "px-4 py-2.5 rounded-full border-2 text-base font-semibold transition-colors",
-                      draft.customerGroup === g ? "border-primary bg-primary/10 text-foreground" : "border-border bg-background text-muted-foreground hover:bg-secondary/50",
-                    )}
-                  >
-                    {CUSTOMER_GROUP_LABELS[g]}
-                  </button>
-                ))}
+                <Field label="Who it's for">
+                  <div className="flex flex-wrap gap-1.5">
+                    {CUSTOMER_GROUPS.map(g => (
+                      <button
+                        key={g}
+                        type="button"
+                        onClick={() => setNow("customerGroup", g)}
+                        aria-pressed={draft.customerGroup === g}
+                        className={cn(
+                          "min-h-11 px-3.5 rounded-full border text-sm font-semibold transition-colors",
+                          draft.customerGroup === g ? "border-primary bg-primary text-primary-foreground" : "border-border bg-background text-muted-foreground hover:bg-secondary/50",
+                        )}
+                      >
+                        {CUSTOMER_GROUP_LABELS[g]}
+                      </button>
+                    ))}
+                  </div>
+                </Field>
+
+                <Field label="Colour on the calendar">
+                  {/* One button; null = follow the calendar's default colour. */}
+                  <ColourButton
+                    value={draft.color}
+                    calendarDefault={calendarDefault}
+                    allowDefault
+                    disabled={deleted}
+                    previewLabel={draft.title.trim() || "New phase"}
+                    onPick={(v, now) => (now ? setNow("color", v) : setField("color", v))}
+                  />
+                </Field>
               </div>
-            </Field>
 
-            <Field label="Colour" hint="how it shows on the calendar">
-              {/* null = follow the calendar's default colour (set under the calendar). */}
-              <ColourPicker
-                value={draft.color}
-                calendarDefault={calendarDefault}
-                allowDefault
-                disabled={deleted}
-                previewLabel={draft.title.trim() || "New phase"}
-                onPick={(v, now) => (now ? setNow("color", v) : setField("color", v))}
-              />
-            </Field>
-
-            <Field label="Notes" hint="optional">
-              <textarea value={draft.notes} onChange={e => setField("notes", e.target.value)} onBlur={() => void fields.flush()}
-                rows={5} maxLength={10000} placeholder="e.g. Philly Cheesesteak ending — we're removing it from the menu"
-                className="w-full px-4 py-2.5 rounded-xl border-2 border-border bg-background text-base focus:outline-none focus:border-primary resize-y" />
-            </Field>
+              <Field label="Notes">
+                <textarea value={draft.notes} onChange={e => setField("notes", e.target.value)} onBlur={() => void fields.flush()}
+                  rows={5} maxLength={10000} placeholder="e.g. Philly Cheesesteak ending — we're removing it from the menu"
+                  className={cn(INPUT, "min-h-[10rem] lg:min-h-[16rem] resize-y")} />
+              </Field>
+            </div>
           </fieldset>
 
           {phase && (
@@ -398,6 +405,9 @@ export function PhaseModal({ phaseId, newOn, onClose }: {
   );
   return createPortal(body, document.body);
 }
+
+// One quiet look for every box on this form (11 Dec 2026 tidy-up).
+const INPUT = "w-full px-3 py-2.5 rounded-xl border border-border bg-background text-base focus:outline-none focus:border-primary disabled:opacity-60";
 
 // A div, not a <label>: a label wrapping a row of chip buttons would "click"
 // the first chip whenever its text is tapped.

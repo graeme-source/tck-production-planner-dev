@@ -11,10 +11,45 @@
  * which the parent's autosave debounces.
  */
 import { useEffect, useState, type CSSProperties } from "react";
-import { Check } from "lucide-react";
+import { Check, ChevronDown } from "lucide-react";
 import { PHASE_COLOURS, PHASE_COLOUR_KEYS, isHexColour, phaseColour } from "@workspace/marketing-calendar";
 import { cn } from "@/lib/utils";
 import { PHASE_CLS, phaseVars } from "./constants";
+
+/**
+ * The picker folded down to ONE button showing the colour in use (Graeme,
+ * 11 Dec 2026: "that colour chooser should just be one button… those
+ * colours are stressing me out"). Tapping it opens the full picker
+ * underneath; picking a quick colour closes it again.
+ */
+export function ColourButton(props: Parameters<typeof ColourPicker>[0]) {
+  const [open, setOpen] = useState(false);
+  const { value, calendarDefault } = props;
+  const name = value == null ? "Calendar default"
+    : isHexColour(value) ? value.toUpperCase()
+    : PHASE_COLOURS[value as keyof typeof PHASE_COLOURS]?.label ?? "Colour";
+  return (
+    <div className="space-y-3">
+      <button
+        type="button"
+        disabled={props.disabled}
+        onClick={() => setOpen(o => !o)}
+        aria-expanded={open}
+        className="min-h-11 pl-2 pr-3 rounded-xl border border-border bg-background text-sm font-semibold inline-flex items-center gap-2 hover:bg-secondary/50 disabled:opacity-60"
+      >
+        <span style={phaseVars(value, calendarDefault)} className={cn("w-7 h-7 rounded-lg border-2", PHASE_CLS.fill)} />
+        {name}
+        <span className="font-normal text-muted-foreground">{open ? "Close" : "Change"}</span>
+        <ChevronDown className={cn("w-4 h-4 text-muted-foreground transition-transform", open && "rotate-180")} />
+      </button>
+      {open && (
+        <div className="rounded-xl border border-border p-3">
+          <ColourPicker {...props} onPick={(v, now) => { props.onPick(v, now); if (now) setOpen(false); }} />
+        </div>
+      )}
+    </div>
+  );
+}
 
 export function ColourPicker({ value, calendarDefault, allowDefault, onPick, disabled, previewLabel = "How it looks" }: {
   /** Stored value: palette key or hex; null = the calendar default (only when allowDefault). */
