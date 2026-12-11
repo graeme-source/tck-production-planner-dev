@@ -162,7 +162,8 @@ export const bottomNavItems: NavItem[] = [
 const ANALYTICS_PATHS = ["/analytics/kpis", "/reports", "/analytics/efficiency", "/analytics/production-kpis", "/analytics/defects", "/test-requests", "/warning-log"];
 export const analyticsSubItems: NavItem[] = [
   { name: "KPIs", href: "/analytics/kpis", icon: Target },
-  { name: "Analytics", href: "/reports", icon: BarChart2 },
+  // "Reports", not a second "Analytics" inside Analytics (Graeme, 11 Dec 2026).
+  { name: "Reports", href: "/reports", icon: BarChart2 },
   { name: "Test requests", href: "/test-requests", icon: ClipboardCheck },
   // Who dismissed a warning, and when (20 Nov 2026) — managers. Wanted but
   // rarely looked at, so it sits at the end of Analytics, not top level

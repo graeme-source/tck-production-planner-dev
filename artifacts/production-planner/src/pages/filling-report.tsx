@@ -4,7 +4,7 @@
 // total — and what to change in the recipe so about 100 g is left each day.
 // All sums are the server's (api-server lib/filling-balance.ts).
 import { Fragment, useState } from "react";
-import { Link, useSearch } from "wouter";
+import { Link, useLocation, useSearch } from "wouter";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -196,8 +196,26 @@ function ActionDialog({ recipe, weekStart, onClose }: { recipe: Recipe | null; w
   );
 }
 
+/** The page: the week comes from the address, so the Monday to-do's link opens the right one. */
 export default function FillingReportPage() {
   const week = new URLSearchParams(useSearch()).get("week") ?? "";
+  const [, setLocation] = useLocation();
+  return <div className="p-4 sm:p-6"><FillingReportView week={week} onWeek={w => setLocation(`/filling-report?week=${w}`)} /></div>;
+}
+
+/** The same report inside Reports → Leftover Filling (Graeme, 11 Dec 2026):
+ *  it opens on last week and keeps its own place as the weeks are stepped. */
+export function FillingReportEmbedded() {
+  const [week, setWeek] = useState("");
+  return (
+    <div className="space-y-6">
+      <FillingReportView week={week} onWeek={setWeek} heading="Weekly report" />
+      <h2 className="text-lg font-bold">Leftover weighed, for the dates picked above</h2>
+    </div>
+  );
+}
+
+function FillingReportView({ week, onWeek, heading = "Leftover filling report" }: { week: string; onWeek: (week: string) => void; heading?: string }) {
   const [acting, setActing] = useState<Recipe | null>(null);
   const { data, isLoading, error } = useQuery({
     queryKey: ["filling-report", week],
@@ -210,16 +228,16 @@ export default function FillingReportPage() {
   });
 
   return (
-    <div className="p-4 sm:p-6 space-y-4">
+    <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
         <div className="flex-1 min-w-[14rem]">
-          <h1 className="text-2xl font-bold">Leftover filling report</h1>
+          <h1 className="text-2xl font-bold">{heading}</h1>
           {data && <p className="text-sm text-muted-foreground">{dayLabel(data.weekStart)} to {dayLabel(data.weekEnd)} · goal: {data.targetG} g left of every recipe, every day</p>}
         </div>
         {data && (
           <div className="flex items-center gap-2">
-            <Link href={`/filling-report?week=${shiftWeek(data.weekStart, -7)}`} className="inline-flex items-center gap-1 rounded-xl border px-3 h-10 text-sm font-semibold hover:bg-secondary"><ChevronLeft className="w-4 h-4" /> Week before</Link>
-            <Link href={`/filling-report?week=${shiftWeek(data.weekStart, 7)}`} className="inline-flex items-center gap-1 rounded-xl border px-3 h-10 text-sm font-semibold hover:bg-secondary">Week after <ChevronRight className="w-4 h-4" /></Link>
+            <button onClick={() => onWeek(shiftWeek(data.weekStart, -7))} className="inline-flex items-center gap-1 rounded-xl border px-3 h-10 text-sm font-semibold hover:bg-secondary"><ChevronLeft className="w-4 h-4" /> Week before</button>
+            <button onClick={() => onWeek(shiftWeek(data.weekStart, 7))} className="inline-flex items-center gap-1 rounded-xl border px-3 h-10 text-sm font-semibold hover:bg-secondary">Week after <ChevronRight className="w-4 h-4" /></button>
           </div>
         )}
       </div>

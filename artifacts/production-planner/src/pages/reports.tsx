@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback, Fragment } from "react";
+import { FillingReportEmbedded } from "@/pages/filling-report";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { useSearch, useLocation } from "wouter";
 import { toast } from "@/hooks/use-toast";
@@ -269,7 +270,7 @@ export default function Reports() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title={isManagerOrAdmin ? "Analytics" : "Issue Log"}
+        title={isManagerOrAdmin ? "Reports" : "Issue Log"}
         description={isManagerOrAdmin ? "Breaks, HACCP, documents and the issue log." : "View and respond to reported issues."}
       />
 
@@ -420,7 +421,7 @@ export default function Reports() {
           {activeTab === "risk-assessments" && <RiskAssessmentsTab userRole={userRole} currentUserName={state.status === "authenticated" ? state.user.name : null} />}
           {activeTab === "improvements" && <ImprovementsTab userRole={userRole} currentUserName={state.status === "authenticated" ? state.user.name : null} />}
           {activeTab === "issues" && <AndonLogTab userRole={userRole} initialIssueId={issueIdParam ? parseInt(issueIdParam, 10) : undefined} />}
-          {activeTab === "leftover-filling" && <LeftoverFillingTab fromDate={fromDate} toDate={toDate} />}
+          {activeTab === "leftover-filling" && <div className="space-y-4"><FillingReportEmbedded /><LeftoverFillingTab fromDate={fromDate} toDate={toDate} /></div>}
           {activeTab === "employees" && isManagerOrAdmin && <EmployeesTab fromDate={fromDate} toDate={toDate} />}
           {activeTab === "printables" && <PrintablesTab />}
         </div>
