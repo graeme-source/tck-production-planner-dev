@@ -1093,7 +1093,13 @@ function StatCard({ title, value, subtitle, icon: Icon, color, bg, href, onClick
         )}
         {/* Just the time (Graeme, 3 Dec 2026); the working is in the tooltip. */}
         {time && !isFinished(time) && (
-          <p className="text-xs font-semibold text-foreground leading-snug tabular-nums" title={time.detail}>Est. finish {time.time}</p>
+          <p className="text-xs font-semibold text-foreground leading-snug tabular-nums" title={time.detail}>
+            {/* Where a clean-down follows the work, "Est. finish" is when
+                production ends and the clean-down has its own line under it
+                (Graeme, 11 Dec 2026). */}
+            Est. finish {time.workDone ?? time.time}
+            {time.workDone && <span className="block font-normal text-muted-foreground">Clean down by {time.time}</span>}
+          </p>
         )}
         {/* Finished: the time, the morning's prediction, early or late — and
             nothing else (Graeme, 3 Dec 2026: "we just literally want that

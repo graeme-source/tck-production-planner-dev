@@ -82,6 +82,11 @@ export interface TileFinish {
   time: string;
   /** How it was worked out, in a line — the tile's tooltip. */
   detail: string;
+  /** "14:56" — when the work itself is done, where a clean-down follows it
+   *  (Graeme, 11 Dec 2026: 14 batches left read as an hour and a half
+   *  because the 45-minute clean-down was inside the one time). The tile
+   *  then shows both: "Est. finish 14:56", and under it "Clean down by 15:41". */
+  workDone?: string;
 }
 
 /** A finished station: when it really finished against the morning's
@@ -171,7 +176,7 @@ function stationFinish(
   const detail = `${count.left} ${unit} left at ${rate(perHour!)} an hour${rateNote}: done ${formatClock(f.finishMinutes)}`
     + withBreaks(f.breaksAdded.map(b => b.label))
     + (clean ? `, cleaned down ${formatClock(f.finishMinutes + clean)} (${clean} min)` : "");
-  return tile(f.finishMinutes + clean, detail);
+  return clean ? { ...tile(f.finishMinutes + clean, detail), workDone: formatClock(f.finishMinutes) } : tile(f.finishMinutes + clean, detail);
 }
 
 export interface RoomCounts {

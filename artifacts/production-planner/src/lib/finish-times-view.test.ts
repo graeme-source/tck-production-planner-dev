@@ -44,6 +44,9 @@ describe("the production line's tiles", () => {
     // 60 ÷ 24 = 2h30: 13:30 + 42 for lunch = 14:12, cleaned down 14:57.
     expect(t.building!.time).toBe("14:57");
     expect(t.building!.detail).toBe("60 batches left at 24 an hour (today's run rate): done 14:12, lunch still to come, cleaned down 14:57 (45 min)");
+    // Both times for the tile: built, then cleaned down (11 Dec 2026).
+    expect(t.building!.workDone).toBe("14:12");
+    expect(t.building!.time).toBe("14:57");
   });
 
   it("a slower day finishes later than the standard would say", () => {
