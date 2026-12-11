@@ -9,7 +9,10 @@
  */
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, Lock, LockOpen } from "lucide-react";
+import { ArrowDown, ArrowUp, GripVertical, Lock, LockOpen } from "lucide-react";
+import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
+import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/contexts/auth-context";
 import { SaveChip } from "@/components/save-chip";
@@ -98,51 +101,76 @@ export function LineOrderLockButton({ unlocked, onToggle, className }: { unlocke
   );
 }
 
-/** The unlocked list: one row per line with up / down. Each move saves. */
+/** One row of the unlocked list: drag it by the grip, or use the arrows. */
+function SortableRow({ line, index, last, onMove }: { line: OrderableLine; index: number; last: boolean; onMove: (delta: -1 | 1) => void }) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: line.key });
+  return (
+    <div
+      ref={setNodeRef}
+      style={{ transform: CSS.Translate.toString(transform), transition }}
+      className={cn("flex items-center gap-2 pl-1 pr-3 py-2 rounded-xl border-2 border-border bg-background", isDragging && "relative z-10 shadow-xl border-primary")}
+    >
+      {/* The grip is the handle. touch-none on it alone: a finger on the grip
+          drags the row; a finger anywhere else still scrolls the page. */}
+      <button type="button" {...attributes} {...listeners} aria-label={`Drag ${line.label} to move it`}
+        className="w-11 h-11 flex items-center justify-center rounded-lg text-muted-foreground hover:bg-secondary/60 cursor-grab active:cursor-grabbing touch-none flex-shrink-0">
+        <GripVertical className="w-6 h-6" />
+      </button>
+      <span className="w-6 text-center text-sm font-bold tabular-nums text-muted-foreground flex-shrink-0">{index + 1}</span>
+      <span className="flex-1 min-w-0 font-medium text-base">
+        {line.label}
+        {line.detail && <span className="ml-2 text-sm font-normal text-muted-foreground tabular-nums">{line.detail}</span>}
+      </span>
+      <button type="button" onClick={() => onMove(-1)} disabled={index === 0} aria-label={`Move ${line.label} up`}
+        className="w-11 h-11 flex items-center justify-center rounded-lg border border-border hover:bg-secondary/60 disabled:opacity-30">
+        <ArrowUp className="w-5 h-5" />
+      </button>
+      <button type="button" onClick={() => onMove(1)} disabled={last} aria-label={`Move ${line.label} down`}
+        className="w-11 h-11 flex items-center justify-center rounded-lg border border-border hover:bg-secondary/60 disabled:opacity-30">
+        <ArrowDown className="w-5 h-5" />
+      </button>
+    </div>
+  );
+}
+
+/** The unlocked list: drag a row to where it belongs (Graeme, 11 Dec 2026:
+ *  "I just want to be able to drag and drop"), or nudge it with the arrows.
+ *  Each move saves. */
 export function LineOrderEditor({ lines, save }: {
   /** Already in the current order. */
   lines: OrderableLine[];
   save: ReturnType<typeof useSubRecipeLineOrder>["save"];
 }) {
   const keys = lines.map(l => l.key);
+  const sensors = useSensors(
+    // Mouse and finger alike; a small move starts the drag, so a tap isn't mistaken for one.
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
   const move = (index: number, delta: -1 | 1) => {
     const next = moveLine(keys, index, delta);
     if (next.join() !== keys.join()) save.mutate(next);
+  };
+  const dropped = (e: DragEndEvent) => {
+    if (!e.over || e.active.id === e.over.id) return;
+    const from = keys.indexOf(String(e.active.id));
+    const to = keys.indexOf(String(e.over.id));
+    if (from >= 0 && to >= 0) save.mutate(arrayMove(keys, from, to));
   };
   const chip = save.isPending ? "saving" : save.isError ? "error" : save.isSuccess ? "saved" : null;
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
-        <span>Put these in the order they go in. This is the order from now on.</span>
+        <span>Drag each one by its grip into the order they go in. This is the order from now on.</span>
         {chip && <SaveChip state={chip} error={save.error?.message} onRetry={() => save.variables && save.mutate(save.variables)} />}
       </div>
-      {lines.map((line, i) => (
-        <div key={line.key} className="flex items-center gap-2 px-3 py-2 rounded-xl border-2 border-border bg-background">
-          <span className="w-7 text-center text-sm font-bold tabular-nums text-muted-foreground">{i + 1}</span>
-          <span className="flex-1 min-w-0 font-medium text-base">
-            {line.label}
-            {line.detail && <span className="ml-2 text-sm font-normal text-muted-foreground tabular-nums">{line.detail}</span>}
-          </span>
-          <button
-            type="button"
-            onClick={() => move(i, -1)}
-            disabled={i === 0}
-            aria-label={`Move ${line.label} up`}
-            className="w-11 h-11 flex items-center justify-center rounded-lg border border-border hover:bg-secondary/60 disabled:opacity-30"
-          >
-            <ArrowUp className="w-5 h-5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => move(i, 1)}
-            disabled={i === lines.length - 1}
-            aria-label={`Move ${line.label} down`}
-            className="w-11 h-11 flex items-center justify-center rounded-lg border border-border hover:bg-secondary/60 disabled:opacity-30"
-          >
-            <ArrowDown className="w-5 h-5" />
-          </button>
-        </div>
-      ))}
+      <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={dropped}>
+        <SortableContext items={keys} strategy={verticalListSortingStrategy}>
+          {lines.map((line, i) => (
+            <SortableRow key={line.key} line={line} index={i} last={i === lines.length - 1} onMove={delta => move(i, delta)} />
+          ))}
+        </SortableContext>
+      </DndContext>
     </div>
   );
 }
