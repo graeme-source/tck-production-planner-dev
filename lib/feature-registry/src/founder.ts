@@ -39,6 +39,9 @@ export const FOUNDER_FEATURES = {
   /** Approve marketing emails (Graeme, 2026-09-30) — not a tab: an ability
    *  inside Sales & Marketing. Founder, or someone he grants it to. */
   approveEmails: "marketing.approve_emails",
+  /** Create (and remove) Klaviyo draft campaigns from the calendar, and
+   *  change the campaign builder's defaults (Graeme, 11 Dec 2026). */
+  buildCampaigns: "marketing.build_campaigns",
   /** Print pack back labels from the wrapping station (Graeme, 2026-10-12)
    *  — his own while he tests it; grantable later without code changes. */
   printBackLabels: "labels.print_back",

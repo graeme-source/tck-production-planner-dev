@@ -109,6 +109,7 @@ export const FEATURE_REGISTRY: FeatureDef[] = [
   // lands in the Finance Inbox — his, and anyone he grants (e.g. the people
   // who do production planning). It never opens Finance itself.
   { key: "finance.add_receipt", name: "Add receipt or invoice", description: "Quick actions → Add receipt or invoice: take a photo or choose one, and it goes straight into the Finance Inbox for the accounts team. Doesn't open Finance itself.", area: "The Business", kind: "ability", minRole: "admin", founderOnly: true },
+  { key: "marketing.build_campaigns", name: "Build Klaviyo campaigns", description: "Sales & Marketing: create (and remove) draft email campaigns in Klaviyo from a phase or product drop, and change the campaign builder's rules and default audiences. Drafts only: nothing is scheduled or sent.", area: "The Business", kind: "ability", minRole: "admin", founderOnly: true },
   { key: "marketing.approve_emails", name: "Approve marketing emails", description: "Sales & Marketing: approve (or undo approval of) planned emails and Klaviyo campaigns before they go out, and get the \"need your approval\" reminder.", area: "The Business", kind: "ability", minRole: "admin", founderOnly: true },
 ];
 
