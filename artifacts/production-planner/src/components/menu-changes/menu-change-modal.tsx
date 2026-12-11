@@ -10,6 +10,7 @@ import { AlertTriangle, Check, Loader2, Trash2, X } from "lucide-react";
 import { useListRecipes } from "@workspace/api-client-react";
 import { cn } from "@/lib/utils";
 import { useEscapeToClose } from "@/components/marketing-calendar/use-escape";
+import { CampaignsButton } from "@/components/marketing-calendar/campaigns/campaigns-button";
 import { KIND_HELP, KIND_LABEL, type MenuChangeKind } from "@/lib/menu-change-text";
 import { useCreateMenuChange, useDeleteMenuChange, usePatchMenuChange, type MenuChange, type MenuChangeInput } from "./api";
 
@@ -136,6 +137,8 @@ export function MenuChangeModal({ change, defaultDay, onClose }: {
             <p className="text-sm text-amber-700 dark:text-amber-400 flex items-center gap-2"><AlertTriangle className="w-4 h-4 flex-shrink-0" /> {problem}</p>
           )}
           {error && <p className="text-sm text-destructive flex items-center gap-2"><AlertTriangle className="w-4 h-4 flex-shrink-0" /> {error.message}</p>}
+          {/* Its emails: opens the campaign builder for this drop's phase (shown to Sales & Marketing only). */}
+          {editing && <CampaignsButton menuChangeId={change.id} />}
         </div>
 
         <div className="flex items-center gap-2 px-4 sm:px-5 py-3 border-t border-border">

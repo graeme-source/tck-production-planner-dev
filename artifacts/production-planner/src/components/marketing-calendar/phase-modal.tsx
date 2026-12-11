@@ -34,6 +34,7 @@ import {
   type Phase,
 } from "./api";
 import { OfferPicker } from "./offer-picker";
+import { CampaignsButton } from "./campaigns/campaigns-button";
 import { PHASE_CLS, firstName, phaseVars, useDefaultPhaseColour } from "./constants";
 
 interface Draft {
@@ -362,6 +363,14 @@ export function PhaseModal({ phaseId, newOn, onClose }: {
               </Field>
             </div>
           </fieldset>
+
+          {/* Plan and write this phase's emails (opens the campaign builder; creates nothing by itself). */}
+          {id != null && !deleted && (
+            <div className="rounded-2xl border border-border p-4 flex flex-wrap items-center gap-3">
+              <p className="flex-1 min-w-[14rem] text-sm text-muted-foreground"><b className="text-foreground">Emails for this phase.</b> Write the series, check it, then create the drafts in Klaviyo when you're happy.</p>
+              <CampaignsButton eventId={id} />
+            </div>
+          )}
 
           {phase && (
             <p className="text-sm text-muted-foreground flex items-center gap-1.5 flex-wrap">

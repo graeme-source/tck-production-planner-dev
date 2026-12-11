@@ -10,7 +10,7 @@ import { useState } from "react";
 import { createPortal } from "react-dom";
 import { Loader2, Maximize2, Monitor, Smartphone, X } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { useEmailPreview, type EmailPreviewVersion } from "./api";
+import { useEmailPreview, type EmailPreviewResponse, type EmailPreviewVersion } from "./api";
 
 const PROBLEM: Record<string, string> = {
   not_connected: "Klaviyo isn't connected, so the email can't be shown here.",
@@ -35,7 +35,17 @@ function Frame({ version, phone, className }: { version: EmailPreviewVersion; ph
 }
 
 export function EmailPreview({ campaignId }: { campaignId: string }) {
-  const q = useEmailPreview(campaignId);
+  return <EmailPreviewView q={useEmailPreview(campaignId)} />;
+}
+
+/** The frame and its controls, for an email from anywhere (Klaviyo, or one
+ *  the campaign builder has written but not yet created there). */
+export function EmailPreviewView({ q, loadingText = "Fetching the email from Klaviyo…", note }: {
+  q: { isLoading: boolean; isError: boolean; data?: EmailPreviewResponse };
+  loadingText?: string;
+  /** Replaces the line under an email shown "as saved in Klaviyo". */
+  note?: string;
+}) {
   const [phone, setPhone] = useState(true);
   const [index, setIndex] = useState(0);
   const [full, setFull] = useState(false);
@@ -47,7 +57,7 @@ export function EmailPreview({ campaignId }: { campaignId: string }) {
       <div className="space-y-2">
         {heading}
         <div className="h-40 rounded-xl border border-border flex items-center justify-center gap-2 text-muted-foreground">
-          <Loader2 className="w-5 h-5 animate-spin" /> Fetching the email from Klaviyo…
+          <Loader2 className="w-5 h-5 animate-spin" /> {loadingText}
         </div>
       </div>
     );
@@ -89,7 +99,7 @@ export function EmailPreview({ campaignId }: { campaignId: string }) {
       <Frame version={version} phone={phone} className="h-[70dvh] rounded-xl border border-border" />
       {!version.rendered && (
         <p className="text-xs text-muted-foreground">
-          Shown as saved in Klaviyo: personal bits such as the customer's name and the unsubscribe link are filled in when it sends.
+          {note ?? "Shown as saved in Klaviyo: personal bits such as the customer's name and the unsubscribe link are filled in when it sends."}
         </p>
       )}
 
