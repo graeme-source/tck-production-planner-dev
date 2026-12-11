@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback, Fragment } from "react";
 import { FillingReportEmbedded } from "@/pages/filling-report";
+import { SectionTabBar } from "@/components/section-tab-bar";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { useSearch, useLocation } from "wouter";
 import { toast } from "@/hooks/use-toast";
@@ -274,85 +275,11 @@ export default function Reports() {
         description={isManagerOrAdmin ? "Breaks, HACCP, documents and the issue log." : "View and respond to reported issues."}
       />
 
-      <div className="flex flex-col md:flex-row gap-6 md:items-start">
-        {/* Left nav — only show when more than one tab */}
+      {/* Finance's tab row (Graeme, 11 Dec 2026) — replaced the side menu. */}
+      <div className="space-y-4">
         {visibleTabs.length > 1 && (
-          <nav className="w-52 flex-shrink-0 sticky top-6 hidden md:block">
-            <ul className="space-y-1">
-              {visibleTabs.map((item) => {
-                const Icon = item.icon;
-                const active = activeTab === item.id;
-                return (
-                  <li key={item.id}>
-                    <button
-                      onClick={() => switchTab(item.id)}
-                      className={cn(
-                        "w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors text-left",
-                        active
-                          ? "bg-primary text-primary-foreground shadow-sm"
-                          : "text-muted-foreground hover:text-foreground hover:bg-secondary/60"
-                      )}
-                    >
-                      <Icon className="w-4 h-4 flex-shrink-0" />
-                      {item.label}
-                    </button>
-                    {item.id === "haccp" && active && (
-                      <ul className="mt-1 ml-4 pl-3 border-l border-border space-y-0.5">
-                        {HACCP_SUB_NAV_ITEMS.map(sub => {
-                          const SubIcon = sub.icon;
-                          const subActive = haccpSubTab === sub.id;
-                          return (
-                            <li key={sub.id}>
-                              <button
-                                onClick={() => switchHaccpSubTab(sub.id)}
-                                className={cn(
-                                  "w-full flex items-center gap-2 px-3 py-2 rounded-lg text-sm transition-colors text-left",
-                                  subActive
-                                    ? "bg-secondary text-foreground font-medium"
-                                    : "text-muted-foreground hover:text-foreground hover:bg-secondary/60"
-                                )}
-                              >
-                                <SubIcon className="w-3.5 h-3.5 flex-shrink-0" />
-                                {sub.label}
-                              </button>
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          </nav>
-        )}
-
-        {/* Mobile: horizontal scroll of the same nav, shown above the content */}
-        {visibleTabs.length > 1 && (
-          <nav className="md:hidden w-full overflow-x-auto pb-2 -mb-2">
-            <ul className="flex gap-1 min-w-max">
-              {visibleTabs.map((item) => {
-                const Icon = item.icon;
-                const active = activeTab === item.id;
-                return (
-                  <li key={item.id}>
-                    <button
-                      onClick={() => switchTab(item.id)}
-                      className={cn(
-                        "flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium transition-colors whitespace-nowrap",
-                        active
-                          ? "bg-primary text-primary-foreground shadow-sm"
-                          : "text-muted-foreground hover:text-foreground hover:bg-secondary/60"
-                      )}
-                    >
-                      <Icon className="w-4 h-4 flex-shrink-0" />
-                      {item.label}
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          </nav>
+          <SectionTabBar label="Reports" active={activeTab} onSelect={switchTab}
+            tabs={visibleTabs.map(t => ({ key: t.id, label: t.label, icon: t.icon }))} />
         )}
 
         {/* Right content panel */}
@@ -384,8 +311,8 @@ export default function Reports() {
           {activeTab === "breaks" && <BreaksTab fromDate={fromDate} toDate={toDate} />}
           {activeTab === "haccp" && (
             <>
-              {/* Mobile HACCP sub-nav — desktop sub-nav lives in the sidebar. */}
-              <nav className="md:hidden w-full overflow-x-auto pb-2 -mb-2">
+              {/* HACCP's own sections, under the tab row at every width. */}
+              <nav className="w-full overflow-x-auto pb-2 -mb-2">
                 <ul className="flex gap-1 min-w-max">
                   {HACCP_SUB_NAV_ITEMS.map(sub => {
                     const SubIcon = sub.icon;
