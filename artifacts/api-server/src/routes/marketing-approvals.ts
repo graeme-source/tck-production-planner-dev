@@ -30,6 +30,7 @@ import { requireFounderArea } from "../middleware/founder-area-access";
 import { userCan } from "../lib/feature-access";
 import { klaviyoCampaignById, klaviyoEmailsForRange, klaviyoUndatedDrafts } from "../lib/klaviyo-campaign-calendar";
 import { withApprovals } from "../lib/marketing-klaviyo-emails";
+import { klaviyoEmailPreview } from "../lib/klaviyo-email-preview";
 
 const router: IRouter = Router();
 router.use(requireFounderArea("founder.sales"));
@@ -85,6 +86,20 @@ router.get("/history", validateQuery(HistoryQuery), async (_req: Request, res: R
   res.json({ history: hist.map(h => ({ id: h.id, action: h.action, summary: h.summary, userName: h.userName, at: h.createdAt.toISOString() })) });
 });
 
+
+// ── The email itself, to read before approving (11 Dec 2026) ───────────────
+// Klaviyo's HTML for the campaign, shown in a sandboxed frame on the
+// calendar. Read-only: nothing is saved or sent (lib/klaviyo-email-preview.ts).
+const PreviewQuery = z.object({ campaignId: z.string().regex(/^[A-Za-z0-9]{1,64}$/, "Not a Klaviyo campaign") });
+router.get("/preview", validateQuery(PreviewQuery), async (_req: Request, res: Response) => {
+  const { campaignId } = res.locals["query"] as z.infer<typeof PreviewQuery>;
+  try {
+    res.json(await klaviyoEmailPreview(campaignId));
+  } catch (err) {
+    console.error("[marketing-approvals] Klaviyo preview failed:", err instanceof Error ? err.message : String(err));
+    res.json({ state: "error" });
+  }
+});
 // ── Approve / undo ─────────────────────────────────────────────────────────
 const TargetBody = z.object({ klaviyoCampaignId: z.string().trim().min(1).max(100) });
 

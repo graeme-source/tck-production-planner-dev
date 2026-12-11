@@ -2,13 +2,15 @@
  * A Klaviyo email, opened from the calendar (2026-10-20). Read-only — it is
  * built and changed in Klaviyo, and the calendar follows within a few
  * minutes. Shows the subject, preview text, send date/time, audience, and
- * its ONE status: Approved or Needs approval. Approvers (the founder or a
+ * the email itself (email-preview.tsx), and its ONE status: Approved or
+ * Needs approval. Approvers (the founder or a
  * marketing.approve_emails grant — the server checks) approve or undo here.
  * Approving is recorded in this app only; nothing is written to Klaviyo.
  *
  * Modal rule: explicit X, card capped at 92dvh with internal scrolling.
  */
 import { EmailResultsBlock } from "./email-results";
+import { EmailPreview } from "./email-preview";
 import { createPortal } from "react-dom";
 import { format, parseISO } from "date-fns";
 import { BadgeCheck, ExternalLink, History, Loader2, Mail, PencilLine, Undo2, Users, X } from "lucide-react";
@@ -75,7 +77,7 @@ export function EmailPanel({ email, canApprove, onClose }: { email: CalEmail; ca
   return createPortal(
     <div className="fixed inset-0 z-[130] bg-black/60 flex items-center justify-center p-2 sm:p-4" onClick={onClose}>
       <div
-        className="bg-card border-2 border-border rounded-2xl shadow-2xl w-full max-w-lg max-h-[92dvh] flex flex-col overflow-hidden"
+        className="bg-card border-2 border-border rounded-2xl shadow-2xl w-full max-w-3xl max-h-[92dvh] flex flex-col overflow-hidden"
         onClick={e => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
@@ -107,6 +109,9 @@ export function EmailPanel({ email, canApprove, onClose }: { email: CalEmail; ca
           </div>
 
           <p className="text-base font-medium">{sendLine(email)}</p>
+
+          {/* The email itself, so it can be read and approved here. */}
+          <EmailPreview campaignId={email.id} />
 
           {email.results && (
             <div className="space-y-1">

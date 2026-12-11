@@ -313,6 +313,23 @@ export function useApprovalHistory(campaignId: string | null) {
   });
 }
 
+export interface EmailPreviewVersion { label: string | null; html: string; rendered: boolean }
+export interface EmailPreviewResponse {
+  state: "ok" | "not_connected" | "deleted" | "no_content" | "error";
+  versions?: EmailPreviewVersion[];
+}
+
+/** The email itself, as Klaviyo has it now (read-only; server caches 3 min). */
+export function useEmailPreview(campaignId: string | null) {
+  return useQuery({
+    enabled: campaignId != null,
+    queryKey: [...APPROVALS_KEY, "preview", campaignId],
+    queryFn: () => calApi<EmailPreviewResponse>(
+      `/marketing-calendar/approvals/preview?campaignId=${encodeURIComponent(campaignId ?? "")}`),
+    staleTime: 60_000,
+  });
+}
+
 /** Approve / undo — recorded in this app only; nothing is written to Klaviyo. */
 export function useSetApproval() {
   const qc = useQueryClient();
