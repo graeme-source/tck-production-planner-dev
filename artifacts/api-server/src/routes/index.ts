@@ -199,6 +199,7 @@ import salesDriversRouter from "./sales-drivers";
 import revenueTargetsRouter from "./revenue-targets";
 import marketingCalendarRouter from "./marketing-calendar";
 import marketingApprovalsRouter from "./marketing-approvals";
+import marketingCampaignsRouter from "./marketing-campaigns";
 import marketingOffersRouter from "./marketing-offers";
 import marketingReasonsRouter from "./marketing-reasons";
 import testBoxesRouter from "./test-boxes";
@@ -571,6 +572,8 @@ router.use("/revenue-targets", revenueTargetsRouter);
 // notes/to-dos on the calendar are retired; their tables stay in the database.
 // Approvals of Klaviyo emails: see founder.sales; approve = "marketing.approve_emails".
 router.use("/marketing-calendar/approvals", marketingApprovalsRouter);
+// Campaign builder (11 Dec 2026): plan + write a phase's emails, Klaviyo drafts only.
+router.use("/marketing-calendar/campaigns", marketingCampaignsRouter);
 // The offer library (same access, guarded inside the router).
 router.use("/marketing-calendar/offers", marketingOffersRouter);
 // Reasons to Buy (18 Nov 2026): same access as the calendar.
