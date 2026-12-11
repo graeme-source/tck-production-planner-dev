@@ -9,6 +9,7 @@ import publicDateLockedProductsRouter from "./public-date-locked-products";
 import ingredientDeclarationsRouter from "./ingredient-declarations";
 import ingredientDeliverySurplusRouter from "./ingredient-delivery-surplus";
 import subRecipesRouter from "./sub-recipes";
+import subRecipeLineOrderRouter from "./sub-recipe-line-order";
 import subRecipeLabelUsageRouter from "./sub-recipe-label-usage";
 import subRecipePrepTimeRouter from "./sub-recipe-prep-time";
 import userToursRouter from "./user-tours";
@@ -358,6 +359,8 @@ router.use("/investor-reports", investorReportsRouter);
 // /:id/standard-prep-minutes paths are matched here.
 router.use("/sub-recipes", subRecipePrepTimeRouter);
 router.use("/sub-recipes", subRecipeLabelUsageRouter);
+// Line order (reorder from the make checklist or the editor, migration 0435).
+router.use("/sub-recipes", subRecipeLineOrderRouter);
 router.use("/sub-recipes", subRecipesRouter);
 // Identity colours (primary + optional secondary, migration 0185) — before
 // the main router so /colours is not taken for a recipe id.

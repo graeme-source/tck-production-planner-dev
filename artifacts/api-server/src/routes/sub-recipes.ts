@@ -1,12 +1,13 @@
 import { Router, type IRouter } from "express";
 import { db, subRecipesTable, subRecipeIngredientsTable, subRecipeSubRecipesTable, ingredientsTable, kanbanItemsTable } from "@workspace/db";
-import { eq, and } from "drizzle-orm";
+import { eq, and, asc, sql } from "drizzle-orm";
 import { CreateSubRecipeBody, UpdateSubRecipeBody } from "@workspace/api-zod";
 import { validate, rawBody } from "../middleware/validate";
 import { reconcileRecipesUsing } from "../lib/quid-store";
 import { computeSubRecipeCosts, getCyclicIds, wouldCreateCycle } from "../lib/sub-recipe-costs";
 import { generateQrCode } from "../lib/qr-code";
 import { kgOrNull } from "@workspace/units";
+import { carryOverOrder, sortLines, type LineIdentity } from "../lib/sub-recipe-line-order";
 import * as z from "zod";
 
 const router: IRouter = Router();
@@ -170,7 +171,9 @@ router.get("/:id", async (req, res) => {
     })
     .from(subRecipeIngredientsTable)
     .leftJoin(ingredientsTable, eq(subRecipeIngredientsTable.ingredientId, ingredientsTable.id))
-    .where(eq(subRecipeIngredientsTable.subRecipeId, id));
+    .where(eq(subRecipeIngredientsTable.subRecipeId, id))
+    // The saved line order (migration 0435), then as typed.
+    .orderBy(sql`${subRecipeIngredientsTable.sortOrder} asc nulls last`, asc(subRecipeIngredientsTable.id));
 
   const mappedItems = items.map(i => ({
     ...i,
@@ -192,7 +195,8 @@ router.get("/:id", async (req, res) => {
     })
     .from(subRecipeSubRecipesTable)
     .leftJoin(subRecipesTable, eq(subRecipeSubRecipesTable.componentSubRecipeId, subRecipesTable.id))
-    .where(eq(subRecipeSubRecipesTable.subRecipeId, id));
+    .where(eq(subRecipeSubRecipesTable.subRecipeId, id))
+    .orderBy(sql`${subRecipeSubRecipesTable.sortOrder} asc nulls last`, asc(subRecipeSubRecipesTable.id));
 
   const [costPerYieldUnitMap, cyclicIds] = await Promise.all([
     computeSubRecipeCosts(),
@@ -263,13 +267,33 @@ router.put("/:id", validate(UpdateSubRecipeBodyExt), async (req, res) => {
 
   if (!updated) { res.status(404).json({ error: "Not found" }); return; }
 
+  // The lines are deleted and written again below, so the saved line order
+  // (migration 0435) is carried across by what each line is.
+  const [oldIngs, oldComps] = await Promise.all([
+    db.select({ id: subRecipeIngredientsTable.id, refId: subRecipeIngredientsTable.ingredientId, quantity: subRecipeIngredientsTable.quantity, sortOrder: subRecipeIngredientsTable.sortOrder })
+      .from(subRecipeIngredientsTable).where(eq(subRecipeIngredientsTable.subRecipeId, id)),
+    db.select({ id: subRecipeSubRecipesTable.id, refId: subRecipeSubRecipesTable.componentSubRecipeId, quantity: subRecipeSubRecipesTable.quantity, sortOrder: subRecipeSubRecipesTable.sortOrder })
+      .from(subRecipeSubRecipesTable).where(eq(subRecipeSubRecipesTable.subRecipeId, id)),
+  ]);
+  const oldLines: LineIdentity[] = sortLines([
+    ...oldIngs.map(o => ({ kind: "ing" as const, id: o.id, sortOrder: o.sortOrder, refId: o.refId, quantity: Number(o.quantity) })),
+    ...oldComps.map(o => ({ kind: "comp" as const, id: o.id, sortOrder: o.sortOrder, refId: o.refId, quantity: Number(o.quantity) })),
+  ]);
+  const newIngs: Array<{ ingredientId: number; quantity: number }> = rawIngredients ?? [];
+  const newComps: Array<{ componentSubRecipeId: number; quantity: number }> = rawComponents ?? [];
+  const positions = carryOverOrder(oldLines, [
+    ...newIngs.map(i => ({ kind: "ing" as const, refId: Number(i.ingredientId), quantity: Number(i.quantity) })),
+    ...newComps.map(c => ({ kind: "comp" as const, refId: Number(c.componentSubRecipeId), quantity: Number(c.quantity) })),
+  ]);
+
   await db.delete(subRecipeIngredientsTable).where(eq(subRecipeIngredientsTable.subRecipeId, id));
   await db.delete(subRecipeSubRecipesTable).where(eq(subRecipeSubRecipesTable.subRecipeId, id));
 
   if (rawIngredients?.length) {
     await db.insert(subRecipeIngredientsTable).values(
-      rawIngredients.map((i: { ingredientId: number; quantity: number; hideFromPrep?: boolean; marinadeForIngredientId?: number | null; marinadeAddAtCooking?: boolean; marinadePrepAtMain?: boolean }) => ({
+      rawIngredients.map((i: { ingredientId: number; quantity: number; hideFromPrep?: boolean; marinadeForIngredientId?: number | null; marinadeAddAtCooking?: boolean; marinadePrepAtMain?: boolean }, idx: number) => ({
         subRecipeId: id,
+        sortOrder: positions[idx],
         ingredientId: i.ingredientId,
         quantity: String(i.quantity),
         hideFromPrep: i.hideFromPrep ?? false,
@@ -282,8 +306,9 @@ router.put("/:id", validate(UpdateSubRecipeBodyExt), async (req, res) => {
 
   if (rawComponents?.length) {
     await db.insert(subRecipeSubRecipesTable).values(
-      rawComponents.map((c: { componentSubRecipeId: number; quantity: number; marinadeForIngredientId?: number | null; marinadeAddAtCooking?: boolean }) => ({
+      rawComponents.map((c: { componentSubRecipeId: number; quantity: number; marinadeForIngredientId?: number | null; marinadeAddAtCooking?: boolean }, idx: number) => ({
         subRecipeId: id,
+        sortOrder: positions[newIngs.length + idx],
         componentSubRecipeId: c.componentSubRecipeId,
         quantity: String(c.quantity),
         marinadeForIngredientId: c.marinadeForIngredientId ?? null,

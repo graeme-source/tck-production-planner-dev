@@ -39,6 +39,8 @@ import { NumberInput } from "@/components/ui/number-input";
 import { basesProgress, isBaseSubRecipe, isBasesSauceLine, progressPct, showPrepRow, tasksLine } from "@/lib/prep-progress";
 import { usePrepSessionCapture, type PrepSessionStation } from "@/hooks/use-prep-session-capture";
 import { londonToday } from "@/lib/hours-worked-view";
+import { applyLineOrder } from "@/lib/line-order";
+import { LineOrderEditor, LineOrderLockButton, useSubRecipeLineOrder } from "@/components/sub-recipe-line-order";
 import { browserStore, clearProgress, loadProgress, progressKey, saveProgress } from "@/lib/sub-recipe-progress";
 
 interface SubRecipePlanRequirement {
@@ -95,6 +97,7 @@ function makeFlowSopAmounts(sr: SubRecipePlanRequirement, batches: number, title
 }
 
 function ScaledIngredientChecklist({
+  subRecipeId,
   ingredients,
   subRecipeComponents,
   batches,
@@ -102,6 +105,9 @@ function ScaledIngredientChecklist({
   onToggle,
   onReplenishComponent,
 }: {
+  /** Whose lines these are — turns on the saved line order and, for a
+   *  manager, the small "Reorder" lock (migration 0435). */
+  subRecipeId?: number | null;
   ingredients: SubRecipePlanRequirement["ingredients"];
   subRecipeComponents: SubRecipePlanRequirement["subRecipeComponents"];
   batches: number;
@@ -112,14 +118,38 @@ function ScaledIngredientChecklist({
    *  without leaving the checklist. */
   onReplenishComponent?: (subRecipeId: number, name: string, required?: { qty: number; unit: string }) => void;
 }) {
-  const allItems = scaledChecklistItems(ingredients, subRecipeComponents);
+  const unorderedItems = scaledChecklistItems(ingredients, subRecipeComponents);
+  // The order the lines go into the recipe, set once by a manager and kept
+  // from then on (Graeme, 11 Dec 2026).
+  const lineOrder = useSubRecipeLineOrder(subRecipeId, unorderedItems.map(i => i.key));
+  const [reordering, setReordering] = useState(false);
+  const allItems = applyLineOrder(unorderedItems, lineOrder.order);
 
   if (allItems.length === 0) {
     return <p className="text-base text-muted-foreground italic py-4 text-center">No ingredients defined for this sub-recipe.</p>;
   }
 
+  const lockButton = lineOrder.canReorder && allItems.length > 1 && (
+    <div className="flex justify-end">
+      <LineOrderLockButton unlocked={reordering} onToggle={() => setReordering(r => !r)} />
+    </div>
+  );
+
+  if (reordering && lineOrder.canReorder) {
+    return (
+      <div className="space-y-2">
+        {lockButton}
+        <LineOrderEditor
+          lines={allItems.map(item => ({ key: item.key, label: item.label, detail: fmtScaledQty(item.qty, item.unit, batches) }))}
+          save={lineOrder.save}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-2">
+      {lockButton}
       {allItems.map(item => {
         const isDone = checked.has(item.key);
         return (
@@ -529,6 +559,7 @@ export function SubRecipeMakeFlow({
         ) : (
           <>
             <ScaledIngredientChecklist
+              subRecipeId={sr?.subRecipeId}
               ingredients={sr?.ingredients ?? []}
               subRecipeComponents={sr?.subRecipeComponents ?? []}
               batches={state.batches}

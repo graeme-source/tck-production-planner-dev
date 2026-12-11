@@ -59,6 +59,10 @@ export const subRecipeIngredientsTable = pgTable("sub_recipe_ingredients", {
   // Prepped (and ticked) at Main Prep instead of on the Raw Meat screen,
   // where it stays as an "add in" line (migration 0431).
   marinadePrepAtMain: boolean("marinade_prep_at_main").notNull().default(false),
+  // Position of this line in the sub-recipe's list (edit screen and make
+  // checklist), shared with sub_recipe_sub_recipes.sort_order. NULL = never
+  // ordered (migration 0435; api-server lib/sub-recipe-line-order.ts).
+  sortOrder: integer("sort_order"),
 });
 
 export const subRecipeSubRecipesTable = pgTable("sub_recipe_sub_recipes", {
@@ -70,6 +74,8 @@ export const subRecipeSubRecipesTable = pgTable("sub_recipe_sub_recipes", {
   // sub-recipe — mirrors recipe_sub_recipes.marinade_for_ingredient_id.
   marinadeForIngredientId: integer("marinade_for_ingredient_id").references(() => ingredientsTable.id, { onDelete: "set null" }),
   marinadeAddAtCooking: boolean("marinade_add_at_cooking").notNull().default(false),
+  // See sub_recipe_ingredients.sort_order (migration 0435).
+  sortOrder: integer("sort_order"),
 });
 
 export const insertSubRecipeSchema = createInsertSchema(subRecipesTable).omit({ id: true, createdAt: true });

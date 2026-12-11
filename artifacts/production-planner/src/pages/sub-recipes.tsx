@@ -20,6 +20,7 @@ import * as z from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { NumberInput } from "@/components/ui/number-input";
+import { SubRecipeLineOrderPanel } from "@/components/sub-recipe-line-order";
 import { SubRecipePrepTimeField } from "@/components/sub-recipe-prep-time-field";
 import { SubRecipeCookChillToggle } from "@/components/cook-chill/sub-recipe-cook-chill-toggle";
 import { EditorDialog } from "@/components/recipe-editor/editor-dialog";
@@ -746,7 +747,17 @@ function EditSubRecipeDialog({
                 // The self-saving panels, each on its tab (components/recipe-editor/editor-shell).
                 panels={detail ? {
                   // Saved cost summary + yield analysis, under the lines.
-                  ingredients: <YieldComparison detail={detail as SubRecipeDetail} />,
+                  ingredients: <>
+                    <YieldComparison detail={detail as SubRecipeDetail} />
+                    {/* Unlock-and-reorder for the make checklist; saves on its own. */}
+                    <SubRecipeLineOrderPanel
+                      subRecipeId={id}
+                      lines={[
+                        ...(detail.ingredients ?? []).map(i => ({ key: `ing-${i.id}`, label: i.ingredientName ?? "", detail: `${Number(i.quantity)} ${i.unit ?? ""}`.trim() })),
+                        ...(detail.subRecipeComponents ?? []).map(c => ({ key: `comp-${c.id}`, label: c.componentSubRecipeName ?? "", detail: `${Number(c.quantity)} ${c.componentYieldUnit ?? ""}`.trim() })),
+                      ]}
+                    />
+                  </>,
                   production: <>
                     <SubRecipePrepTimeField subRecipeId={id} yieldText={`${Number(detail.yield)} ${detail.yieldUnit}`} />
                     <SubRecipeCookChillToggle subRecipeId={id} />
