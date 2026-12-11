@@ -1,4 +1,6 @@
 import { useState, useMemo, useEffect } from "react";
+import { useKeepAwake } from "@/hooks/use-keep-awake";
+import { applyDraftChecks, applyDraftLines, clearReceivingDraft, loadReceivingDraft, saveReceivingDraft } from "@/lib/receiving-draft";
 import { useQueryClient, useQuery, useMutation } from "@tanstack/react-query";
 import { PageHeader } from "@/components/page-header";
 import { VisitorCheckInButton } from "@/components/visitor-check-in-button";
@@ -352,6 +354,11 @@ function ReceivingDialog({
   // Lines filled in from the invoice: saving asks for the physical check.
   const [invoiceAccepted, setInvoiceAccepted] = useState(false);
   useRevokeOnUnmount(issuePhotos);
+  // While a delivery is open: no idle PIN lock, and the screen is asked to
+  // stay on (Graeme, 11 Dec 2026 — he lost a big delivery's use-by dates).
+  useKeepAwake(open);
+  // Set when what he'd typed was put back from the copy kept on this device.
+  const [restoredDraft, setRestoredDraft] = useState(false);
 
   // Suppress the global pull-to-refresh gesture while this dialog is open —
   // a swipe-down inside a long form would otherwise reload the page and
@@ -368,7 +375,14 @@ function ReceivingDialog({
 
   // Reset the dirty flag whenever the dialog (re)opens, so we don't carry
   // a stale "yes you have changes" state from a previous order.
-  useEffect(() => { if (open) { setDirty(false); setInvoiceAccepted(false); } }, [open]);
+  useEffect(() => { if (open) { setDirty(false); setInvoiceAccepted(false); setRestoredDraft(false); } }, [open]);
+
+  // Keep a copy of what's been typed on this device as it's typed, so a
+  // reload, a discarded tab or the PIN pad can't lose it (lib/receiving-draft).
+  useEffect(() => {
+    if (!open || !dirty || lines.length === 0) return;
+    saveReceivingDraft(localStorage, order.id, { lines, chilledTemp, frozenTemp, notes, checkResults }, Date.now());
+  }, [open, dirty, order.id, lines, chilledTemp, frozenTemp, notes, checkResults]);
 
   // User-driven setters — flag dirty so the close-confirm guard can fire.
   const editLines: typeof setLines = (v) => { setDirty(true); setLines(v); };
@@ -448,6 +462,17 @@ function ReceivingDialog({
       setAlsoTell(null);
       setIssuePhotos([]);
       setPhotosConfirmed(false);
+      // Put back anything typed earlier and never saved.
+      const draft = loadReceivingDraft<ReceivingLine, CheckResult>(localStorage, order.id, Date.now());
+      if (draft) {
+        setLines(fresh => applyDraftLines(fresh, draft, l => l.damageReported || l.shelfLifeReported));
+        setCheckResults(fresh => applyDraftChecks(fresh, draft.checkResults ?? []));
+        if (draft.chilledTemp) setChilledTemp(draft.chilledTemp);
+        if (draft.frozenTemp) setFrozenTemp(draft.frozenTemp);
+        if (draft.notes) setNotes(draft.notes);
+        setDirty(true);
+        setRestoredDraft(true);
+      }
     }
   }, [open, order, checks]);
 
@@ -640,6 +665,7 @@ function ReceivingDialog({
       return res.json();
     },
     onSuccess: (data: { shopifySync?: Array<{ ingredientName: string; units: number; newQuantity?: number; error?: string }>; shortReport?: ShortReportOutcome; issues?: DeliveryIssueOutcome | { error: string } | null }) => {
+      clearReceivingDraft(localStorage, order.id);
       // Short shelf life / damaged: say what was reported and who was told —
       // or plainly that nobody was — with the photos that went.
       const iss = data?.issues;
@@ -711,6 +737,8 @@ function ReceivingDialog({
       const ok = window.confirm("You've made changes to this delivery — close without saving?");
       if (!ok) return;
     }
+    // Closed on purpose: the kept copy goes too.
+    clearReceivingDraft(localStorage, order.id);
     onClose();
   };
 
@@ -743,6 +771,11 @@ function ReceivingDialog({
                 return (
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="text-sm text-muted-foreground">PO #{order.id}</span>
+                    {restoredDraft && (
+                      <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900 dark:bg-amber-900/40 dark:text-amber-200" title="This was typed earlier on this device and never saved. Photos have to be taken again.">
+                        Put back what you typed earlier — not saved yet
+                      </span>
+                    )}
                     {order.origin === "unexpected" && <UnexpectedBadge />}
                     {order.originallyExpectedDate && (
                       <span className="text-sm text-muted-foreground">

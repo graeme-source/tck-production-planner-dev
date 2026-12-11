@@ -5,6 +5,7 @@ import { shouldPromptForSensitivePin, peopleGateMode, type SensitiveScope } from
 import { addDeviceUserId } from "@/lib/device-users";
 import { toast } from "@/hooks/use-toast";
 import { idleTimeoutMs, type IdleTimeoutSettings } from "@/lib/idle-timeout";
+import { idleAllowanceMs } from "@/lib/no-lock-hold";
 import { londonDay, crossedLondonMidnight } from "@/lib/day-rollover";
 import { nextStreakStart, shouldDeferCutover, cutoverPassedWhileAway } from "@/lib/pin-cutover-client";
 import { PIN_REQUIRED_EVENT } from "@/lib/pin-required-fetch";
@@ -88,7 +89,9 @@ let idleSettings: IdleTimeoutSettings | null = null;
  *  a dough screen takes that screen's timeout with it. */
 function currentIdleTimeoutMs(): number {
   const path = typeof window !== "undefined" ? window.location.pathname : "/";
-  return idleTimeoutMs(path, idleSettings);
+  // A screen holding unsaved work (a delivery being checked in) is never
+  // idle-locked while it is open — lib/no-lock-hold.ts.
+  return idleAllowanceMs(idleTimeoutMs(path, idleSettings));
 }
 const LAST_ACTIVITY_KEY = "tck_last_activity";
 function readStoredActivity(): number {
